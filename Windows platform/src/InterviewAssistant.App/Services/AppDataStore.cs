@@ -156,6 +156,10 @@ public sealed class AppDataStore
 
     private void EnsureDefaults()
     {
+        Data.Preferences.PrompterRecentBackgroundColors ??= [];
+        Data.Preferences.PrompterRecentFontColors ??= [];
+        if (string.IsNullOrWhiteSpace(Data.Preferences.PrompterFontColor))
+            Data.Preferences.PrompterFontColor = "#FFFFFF";
         foreach (var provider in ProviderCatalog.All)
         {
             _ = GetProviderSettings(provider.Provider);

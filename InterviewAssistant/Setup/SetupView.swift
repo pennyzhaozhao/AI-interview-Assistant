@@ -20,6 +20,7 @@ struct SetupView: View {
     @State private var companyName = ""
     @State private var companyWebsite = ""
     @State private var companyNotes = ""
+    @State private var companyNotesEditorController = MarkdownEditorController()
     @State private var isParsingCompanyWebsite = false
     @State private var companyParseStatus = ""
     @State private var usedDefaultKB = false
@@ -300,19 +301,6 @@ struct SetupView: View {
             labeledField(L.t("Company Notes")) {
                 companyNotesEditor
             }
-            if !companyNotes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(L.t("Markdown Preview"))
-                        .font(.appSmall.weight(.semibold))
-                        .foregroundStyle(Color.appMuted)
-                    MarkdownTextView(markdown: companyNotes, fontSize: 14, color: Color.appText)
-                        .padding(14)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.appField)
-                        .clipShape(RoundedRectangle(cornerRadius: AppRadius.input, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: AppRadius.input, style: .continuous).stroke(Color.appBorder))
-                }
-            }
             if !companyParseStatus.isEmpty {
                 Text(companyParseStatus)
                     .font(.appSmall)
@@ -340,19 +328,13 @@ struct SetupView: View {
     }
 
     private var companyNotesEditor: some View {
-        ZStack(alignment: .topLeading) {
-            TextEditor(text: $companyNotes)
-                .scrollContentBackground(.hidden)
-                .frame(minHeight: isCompact ? 140 : 170)
-
-            if companyNotes.isEmpty {
-                Text(L.t("You can write: business, products, target users, competitors, compensation structure, what interviewers may care about, and why you want to join."))
-                    .font(.appBody)
-                    .foregroundStyle(Color.appMuted)
-                    .padding(.top, 8)
-                    .padding(.leading, 5)
-                    .allowsHitTesting(false)
-            }
+        VStack(spacing: 0) {
+            MarkdownFormatToolbar(controller: companyNotesEditorController)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+            Divider()
+            MarkdownTextEditor(text: $companyNotes, controller: companyNotesEditorController)
+                .frame(minHeight: isCompact ? 190 : 240)
         }
         .darkField()
     }

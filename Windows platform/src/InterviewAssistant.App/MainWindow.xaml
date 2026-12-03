@@ -28,12 +28,10 @@
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="{Binding SidebarWidth}" />
-                    <ColumnDefinition Width="1" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <Border Grid.Column="0" Background="{DynamicResource SidebarBrush}" />
-                <Border Grid.Column="1" Background="{DynamicResource BorderBrush}" />
-                <Border Grid.Column="2" Background="{DynamicResource TitleBarBrush}" />
+                <Border Grid.Column="1" Background="{DynamicResource TitleBarBrush}" />
                 <TextBlock Text="Interview AI" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="18,0,0,0" />
                 <StackPanel Grid.ColumnSpan="3" Orientation="Horizontal" HorizontalAlignment="Right" shell:WindowChrome.IsHitTestVisibleInChrome="True">
                     <Button Width="46" Height="46" Content="—" Style="{StaticResource WindowButtonStyle}" Click="MinimizeButton_Click" />
@@ -46,7 +44,6 @@
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="{Binding SidebarWidth}" />
-                <ColumnDefinition Width="1" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
@@ -93,9 +90,7 @@
                 </Grid>
             </Border>
 
-            <Border Grid.Column="1" Background="{DynamicResource BorderBrush}" />
-
-            <Grid Grid.Column="2" Background="{DynamicResource BackgroundBrush}">
+            <Grid Grid.Column="1" Background="{DynamicResource BackgroundBrush}">
                 <Ellipse Width="700" Height="700" Fill="{DynamicResource AccentGlowBrush}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-410,-250,0" IsHitTestVisible="False" />
                 <ContentControl Content="{Binding CurrentPage}" />
             </Grid>

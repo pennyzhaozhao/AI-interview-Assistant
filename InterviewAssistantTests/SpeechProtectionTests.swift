@@ -2,6 +2,14 @@ import XCTest
 @testable import InterviewAssistant
 
 final class SpeechProtectionTests: XCTestCase {
+    func testFillerOnlyUtterancesAreIgnored() {
+        for filler in ["嗯", "哦。", "嗯嗯", "啊", "好的", "um", "uh...", "yeah"] {
+            XCTAssertTrue(SpeechProtectionPolicy.isFillerOnly(filler), filler)
+        }
+        XCTAssertFalse(SpeechProtectionPolicy.isFillerOnly("嗯，你能介绍一下这个项目吗？"))
+        XCTAssertFalse(SpeechProtectionPolicy.isFillerOnly("okay, tell me about yourself"))
+    }
+
     func testStrongQuestionRequiresWordingAndPause() {
         XCTAssertTrue(SpeechProtectionPolicy.isStrongQuestionSignal("可以介绍一下这个项目吗？", gapSincePreviousUtterance: 5.1))
         XCTAssertFalse(SpeechProtectionPolicy.isStrongQuestionSignal("可以介绍一下这个项目吗？", gapSincePreviousUtterance: 3.0))

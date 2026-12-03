@@ -16,7 +16,7 @@ namespace InterviewAssistant.Windows;
 
 public partial class PrompterWindow : Window
 {
-    private const double ExpandedWidth = 600;
+    private const double DefaultExpandedWidth = 600;
     private const double DefaultExpandedHeight = 240;
     private const double CompactWidth = 80;
     private const double CompactHeight = 37;
@@ -34,11 +34,16 @@ public partial class PrompterWindow : Window
     private int _turnIndex = -1;
     private bool _isCompact;
     private bool _hasUserMoved;
-    private PrompterAudioMode _audioMode = PrompterAudioMode.Microphone;
+    private PrompterAudioMode _audioMode = PrompterAudioMode.SystemAudio;
     private bool _isResizing;
     private double _expandedHeight = DefaultExpandedHeight;
+    private double _expandedWidth = DefaultExpandedWidth;
     private double _resizeStartScreenY;
     private double _resizeStartHeight;
+    private double _resizeStartScreenX;
+    private double _resizeStartWidth;
+    private bool _isHorizontalResizing;
+    private bool _resizeFromLeft;
     private int _waveStep;
     private string _codeLanguage = "python";
     private bool _showingError;
@@ -59,6 +64,7 @@ public partial class PrompterWindow : Window
     private bool _aiEnabled = true;
     private bool _captureWarningShown;
     private bool _useRegionFallback;
+    private readonly bool _isThemePreview;
 
     static PrompterWindow()
     {
@@ -88,32 +94,56 @@ public partial class PrompterWindow : Window
 
     public PrompterWindow(InterviewSessionModel session) : this(session, false) { }
 
-    private PrompterWindow(InterviewSessionModel session, bool directorMode)
+    public static PrompterWindow CreateThemePreview() => new(
+        new InterviewSessionModel
+        {
+            Title = "Prompter theme preview",
+            Role = "Interview preview",
+            Turns =
+            [
+                new ConversationTurnModel
+                {
+                    Question = "Tell me about a project you are proud of.",
+                    Answer = "I led the project from discovery through launch, coordinated the team, and improved the key metric by 28%.",
+                    SpeakerLabel = "assistant"
+                }
+            ]
+        },
+        false,
+        true);
+
+    private PrompterWindow(InterviewSessionModel session, bool directorMode, bool themePreview = false)
     {
         _session = session;
+        _isThemePreview = themePreview;
         _isDirectorMode = directorMode || string.Equals(session.Kind, "director", StringComparison.OrdinalIgnoreCase);
         InitializeComponent();
         // A WPF tooltip owns a separate native popup window, which can leak into screen sharing even
         // when this prompter window is capture-excluded. Never open tooltips anywhere in the panel.
         AddHandler(ToolTipService.ToolTipOpeningEvent, new ToolTipEventHandler((_, args) => args.Handled = true));
-        _audioMode = Enum.TryParse<PrompterAudioMode>(_store.Data.Preferences.PrompterAudioMode, true, out var savedAudioMode)
-            ? savedAudioMode
-            : PrompterAudioMode.Microphone;
+        _audioMode = PrompterAudioMode.SystemAudio;
+        _store.Data.Preferences.PrompterAudioMode = PrompterAudioMode.SystemAudio.ToString();
+        _expandedWidth = Math.Clamp(_store.Data.Preferences.PrompterWidth, 360, 1000);
+        _expandedHeight = Math.Clamp(_store.Data.Preferences.PrompterHeight, 180, 620);
+        _answerFontSize = Math.Clamp(_store.Data.Preferences.PrompterFontSize, 12, 30);
+        SetWindowSize(_expandedWidth, _expandedHeight);
+        ApplyPrompterAppearance();
         ApplyAudioModeVisuals();
-        if (_store.Data.Preferences.HidePrompterFromCapture && !CaptureExclusion.LayeredWindowsSupported)
+        if (!_isThemePreview && _store.Data.Preferences.HidePrompterFromCapture && !CaptureExclusion.LayeredWindowsSupported)
         {
             // Compatibility mode: layered windows cannot be hidden from capture on this PC.
             AllowsTransparency = false;
             CodeLanguagePopup.AllowsTransparency = false;
         }
-        Loaded += PrompterWindow_Loaded;
+        if (_isThemePreview) Loaded += ThemePreview_Loaded;
+        else Loaded += PrompterWindow_Loaded;
         SizeChanged += (_, _) =>
         {
             PositionAtTopCenter();
             UpdateFallbackRegion();
         };
         CodeLanguagePopup.Opened += (_, _) => PreparePopupWindow();
-        IsVisibleChanged += (_, _) => { if (IsVisible) ApplyCaptureExclusion(); };
+        IsVisibleChanged += (_, _) => { if (IsVisible && !_isThemePreview) ApplyCaptureExclusion(); };
         _waveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         _waveTimer.Tick += (_, _) => AnimateWaveform();
         _waveTimer.Start();
@@ -142,15 +172,18 @@ public partial class PrompterWindow : Window
         KnowledgeCountText.Text = session.ActiveKnowledgeBaseIds.Count.ToString();
         ApplyPrompterMode(refreshContent: false);
         _store.Changed += StoreChanged;
-        _speechRecognition.Recognized += SpeechRecognition_Recognized;
-        _speechRecognition.PartialRecognized += SpeechRecognition_PartialRecognized;
-        _speechRecognition.StatusChanged += SpeechRecognition_StatusChanged;
-        // Like macOS: when a voice is selected in Settings › Voices, the candidate's own speech is ignored.
-        _speechRecognition.FilterCandidateVoice = _audioMode == PrompterAudioMode.Microphone;
-        _speechRecognition.CandidateSpeechDetected += SpeechRecognition_CandidateSpeechDetected;
-        // Content filter: also ignore microphone transcripts that read like the candidate's own answer.
-        _speechRecognition.SelfSpeechFiltered += SpeechRecognition_SelfSpeechFiltered;
-        _speechRecognition.AnswerTextProvider = CurrentAnswerForSpeechFilter;
+        if (!_isThemePreview)
+        {
+            _speechRecognition.Recognized += SpeechRecognition_Recognized;
+            _speechRecognition.PartialRecognized += SpeechRecognition_PartialRecognized;
+            _speechRecognition.StatusChanged += SpeechRecognition_StatusChanged;
+            // Like macOS: when a voice is selected in Settings › Voices, the candidate's own speech is ignored.
+            _speechRecognition.FilterCandidateVoice = _audioMode == PrompterAudioMode.Microphone;
+            _speechRecognition.CandidateSpeechDetected += SpeechRecognition_CandidateSpeechDetected;
+            // Content filter: also ignore microphone transcripts that read like the candidate's own answer.
+            _speechRecognition.SelfSpeechFiltered += SpeechRecognition_SelfSpeechFiltered;
+            _speechRecognition.AnswerTextProvider = CurrentAnswerForSpeechFilter;
+        }
         RefreshTurns(showLatest: true);
     }
 
@@ -170,8 +203,9 @@ public partial class PrompterWindow : Window
             UpdateFallbackRegion();
         }
         var extendedStyle = NativeMethods.GetWindowLong(_windowHandle, NativeMethods.GwlExStyle);
-        _ = NativeMethods.SetWindowLong(_windowHandle, NativeMethods.GwlExStyle, extendedStyle | NativeMethods.WsExToolWindow | NativeMethods.WsExNoActivate);
-        ApplyCaptureExclusion();
+        var previewStyle = _isThemePreview ? NativeMethods.WsExTransparent : 0;
+        _ = NativeMethods.SetWindowLong(_windowHandle, NativeMethods.GwlExStyle, extendedStyle | NativeMethods.WsExToolWindow | NativeMethods.WsExNoActivate | previewStyle);
+        if (!_isThemePreview) ApplyCaptureExclusion();
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -192,7 +226,7 @@ public partial class PrompterWindow : Window
         _speechRecognition.AnswerTextProvider = null;
         _speechRecognition.Dispose();
         if (_windowHandle != nint.Zero) _ = NativeMethods.SetWindowDisplayAffinity(_windowHandle, 0);
-        if (_session.EndedAt is null && _session.Turns.Count > 0)
+        if (!_isThemePreview && _session.EndedAt is null && _session.Turns.Count > 0)
         {
             _session.EndedAt = DateTimeOffset.Now;
             _session.UpdatedAt = DateTimeOffset.Now;
@@ -318,6 +352,15 @@ public partial class PrompterWindow : Window
         fadeTarget.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
     }
 
+    private void ThemePreview_Loaded(object sender, RoutedEventArgs e)
+    {
+        PositionAtTopCenter();
+        RefreshTurns(showLatest: true);
+        var fadeTarget = AllowsTransparency ? (UIElement)this : (UIElement)Content;
+        fadeTarget.Opacity = 0;
+        fadeTarget.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));
+    }
+
     private void ApplyCaptureExclusion()
     {
         if (_windowHandle == nint.Zero) return;
@@ -388,8 +431,21 @@ public partial class PrompterWindow : Window
 
     private void StoreChanged()
     {
-        if (Dispatcher.CheckAccess()) ApplyCaptureExclusion();
-        else Dispatcher.BeginInvoke(new Action(ApplyCaptureExclusion));
+        void Apply()
+        {
+            if (!_isThemePreview) ApplyCaptureExclusion();
+            ApplyPrompterAppearance();
+            _answerFontSize = Math.Clamp(_store.Data.Preferences.PrompterFontSize, 12, 30);
+            _expandedWidth = Math.Clamp(_store.Data.Preferences.PrompterWidth, 360, 1000);
+            _expandedHeight = Math.Clamp(_store.Data.Preferences.PrompterHeight, 180, 620);
+            if (!_isCompact && !_isResizing && !_isHorizontalResizing)
+            {
+                SetWindowSize(_expandedWidth, _expandedHeight);
+                RefreshTurns(false);
+            }
+        }
+        if (Dispatcher.CheckAccess()) Apply();
+        else Dispatcher.BeginInvoke(new Action(Apply));
     }
 
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -560,7 +616,7 @@ public partial class PrompterWindow : Window
         if (!_isCompact) return;
         _isCompact = false;
         CompactIsland.Visibility = Visibility.Collapsed;
-        SetWindowSize(ExpandedWidth, _expandedHeight);
+        SetWindowSize(_expandedWidth, _expandedHeight);
         ExpandedIsland.Opacity = 0;
         ExpandedIsland.Visibility = Visibility.Visible;
         ExpandedIsland.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(170)));
@@ -803,9 +859,8 @@ public partial class PrompterWindow : Window
     {
         SetAudioMode(_audioMode switch
         {
-            PrompterAudioMode.Microphone => PrompterAudioMode.SystemAudio,
             PrompterAudioMode.SystemAudio => PrompterAudioMode.Muted,
-            _ => PrompterAudioMode.Microphone
+            _ => PrompterAudioMode.SystemAudio
         });
     }
 
@@ -822,6 +877,7 @@ public partial class PrompterWindow : Window
 
     private void SetAudioMode(PrompterAudioMode mode)
     {
+        if (mode == PrompterAudioMode.Microphone) mode = PrompterAudioMode.SystemAudio;
         _audioMode = mode;
         _speechRecognition.FilterCandidateVoice = mode == PrompterAudioMode.Microphone;
         ApplyAudioModeVisuals();
@@ -836,6 +892,24 @@ public partial class PrompterWindow : Window
         }
         _store.Data.Preferences.PrompterAudioMode = _audioMode.ToString();
         _store.ScheduleSave();
+    }
+
+    private void ApplyPrompterAppearance()
+    {
+        try
+        {
+            var color = (Color)ColorConverter.ConvertFromString(_store.Data.Preferences.PrompterBackgroundColor);
+            color.A = (byte)Math.Round(Math.Clamp(_store.Data.Preferences.PrompterBackgroundOpacity, 0.2, 1) * 255);
+            ExpandedIsland.Background = new SolidColorBrush(color);
+            var fontColor = (Color)ColorConverter.ConvertFromString(_store.Data.Preferences.PrompterFontColor);
+            Resources["IslandPrimary"] = new SolidColorBrush(fontColor);
+            fontColor.A = 174;
+            Resources["IslandSecondary"] = new SolidColorBrush(fontColor);
+        }
+        catch
+        {
+            ExpandedIsland.Background = new SolidColorBrush(Color.FromArgb(0xE8, 0, 0, 0));
+        }
     }
 
     private void CodeButton_Click(object sender, RoutedEventArgs e)
@@ -1145,9 +1219,9 @@ public partial class PrompterWindow : Window
         // Without a drop shadow the menu popup is not layered, so it can be hidden from capture in compatibility mode.
         PrepareMenu(menu);
         var smaller = new MenuItem { Header = Localized("Smaller text", "缩小字体") };
-        smaller.Click += (_, _) => { _answerFontSize = Math.Max(12, _answerFontSize - 1); RefreshTurns(false); };
+        smaller.Click += (_, _) => { _answerFontSize = Math.Max(12, _answerFontSize - 1); _store.Data.Preferences.PrompterFontSize = _answerFontSize; _store.ScheduleSave(); RefreshTurns(false); };
         var larger = new MenuItem { Header = Localized("Larger text", "放大字体") };
-        larger.Click += (_, _) => { _answerFontSize = Math.Min(28, _answerFontSize + 1); RefreshTurns(false); };
+        larger.Click += (_, _) => { _answerFontSize = Math.Min(30, _answerFontSize + 1); _store.Data.Preferences.PrompterFontSize = _answerFontSize; _store.ScheduleSave(); RefreshTurns(false); };
         var auto = new MenuItem { Header = Localized("Auto-scroll", "自动滚动"), IsCheckable = true, IsChecked = _autoScroll };
         auto.Click += (_, _) => _autoScroll = auto.IsChecked;
         var ai = new MenuItem { Header = Localized("AI answers enabled", "启用 AI 回答"), IsCheckable = true, IsChecked = _aiEnabled };
@@ -1168,10 +1242,44 @@ public partial class PrompterWindow : Window
     private void ResizeHandle_MouseMove(object sender, MouseEventArgs e)
     {
         if (!_isResizing || e.LeftButton != MouseButtonState.Pressed) return;
-        _expandedHeight = Math.Clamp(_resizeStartHeight + PointToScreen(e.GetPosition(this)).Y - _resizeStartScreenY, 180, 520); Height = _expandedHeight;
+        _expandedHeight = Math.Clamp(_resizeStartHeight + PointToScreen(e.GetPosition(this)).Y - _resizeStartScreenY, 180, 620); Height = _expandedHeight;
     }
 
-    private void ResizeHandle_MouseLeftButtonUp(object sender, MouseButtonEventArgs e) { _isResizing = false; Mouse.Capture(null); e.Handled = true; }
+    private void ResizeHandle_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        _isResizing = false;
+        Mouse.Capture(null);
+        _store.Data.Preferences.PrompterHeight = _expandedHeight;
+        _store.ScheduleSave();
+        e.Handled = true;
+    }
+
+    private void HorizontalResizeHandle_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _isHorizontalResizing = true;
+        _resizeFromLeft = (sender as FrameworkElement)?.Tag as string == "Left";
+        _resizeStartScreenX = PointToScreen(e.GetPosition(this)).X;
+        _resizeStartWidth = ActualWidth;
+        Mouse.Capture((IInputElement)sender);
+        e.Handled = true;
+    }
+
+    private void HorizontalResizeHandle_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_isHorizontalResizing || e.LeftButton != MouseButtonState.Pressed) return;
+        var delta = PointToScreen(e.GetPosition(this)).X - _resizeStartScreenX;
+        _expandedWidth = Math.Clamp(_resizeStartWidth + (_resizeFromLeft ? -delta : delta), 360, 1000);
+        Width = _expandedWidth;
+    }
+
+    private void HorizontalResizeHandle_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        _isHorizontalResizing = false;
+        Mouse.Capture(null);
+        _store.Data.Preferences.PrompterWidth = _expandedWidth;
+        _store.ScheduleSave();
+        e.Handled = true;
+    }
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
 }
 

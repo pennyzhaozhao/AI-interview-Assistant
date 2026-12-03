@@ -384,9 +384,14 @@ final class FloatingWindowController<Content: View>: NSWindowController {
     init(rootView: Content) {
         let screen = NSScreen.main ?? NSScreen.screens.first!
         let screenFrame = screen.frame
-        // Keep the expanded island at the requested 600 x 240 pt size. The
-        // SwiftUI content accounts for the menu-bar/notch inset internally.
-        let panelSize = NSSize(width: 600, height: 240)
+        // Restore the saved prompter dimensions. SwiftUI accounts for the menu-bar/notch inset.
+        let defaults = UserDefaults.standard
+        let savedWidth = defaults.double(forKey: AppPreferenceKey.prompterWidth)
+        let savedHeight = defaults.double(forKey: AppPreferenceKey.prompterHeight)
+        let panelSize = NSSize(
+            width: min(max(savedWidth > 0 ? savedWidth : 600, 360), 1000),
+            height: min(max(savedHeight > 0 ? savedHeight : 240, 180), 620)
+        )
         let origin = NSPoint(
             x: screenFrame.midX - panelSize.width / 2,
             y: screenFrame.maxY - panelSize.height

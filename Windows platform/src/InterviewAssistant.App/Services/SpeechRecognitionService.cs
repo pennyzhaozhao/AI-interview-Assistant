@@ -197,6 +197,7 @@ public sealed class SpeechRecognitionService : IDisposable
     /// </summary>
     private void Route(string text, SpeakerLabel label)
     {
+        if (UtteranceIntentClassifier.IsFillerOnly(text)) return;
         if (FilterCandidateVoice)
         {
             string answer;

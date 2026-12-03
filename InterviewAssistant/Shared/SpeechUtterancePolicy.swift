@@ -40,6 +40,13 @@ enum SpeechProtectionPolicy {
     /// treated as a new interviewer question while an answer is on screen.
     static let strongQuestionMinimumGap: TimeInterval = 3.5
 
+    static func isFillerOnly(_ text: String) -> Bool {
+        let core = text.lowercased().filter { !$0.isWhitespace && !$0.isPunctuation }
+        guard !core.isEmpty else { return true }
+        if core.allSatisfy({ "嗯哦噢啊呃额唔诶哎哈".contains($0) }) { return true }
+        return ["好", "好的", "对", "是", "行", "ok", "okay", "um", "uh", "hmm", "mm", "yeah", "yep"].contains(core)
+    }
+
     /// Phase-one behavior can be disabled independently while tuning in production.
     static var heuristicsEnabled: Bool {
         UserDefaults.standard.object(forKey: AppPreferenceKey.speechHeuristicsEnabled) as? Bool ?? true

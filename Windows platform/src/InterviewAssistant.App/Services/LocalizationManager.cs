@@ -76,7 +76,26 @@ public sealed class LocalizationManager : INotifyPropertyChanged
         ["JobDescriptionPlaceholder"] = "Paste the job description here…",
         ["CompanyPlaceholder"] = "e.g. Acme Inc.",
         ["CompanyWebsitePlaceholder"] = "https://…",
-        ["CompanyNotesPlaceholder"] = "Notes, business, compensation, and anything worth reviewing before the interview…"
+        ["CompanyNotesPlaceholder"] = "Notes, business, compensation, and anything worth reviewing before the interview…",
+        ["PROMPTER THEME"] = "PROMPTER THEME",
+        ["PrompterThemeEntryHint"] = "Customize the prompt board colors, text, and size",
+        ["Prompter preview"] = "Prompter preview",
+        ["Live preview is displayed below the camera"] = "Live preview is displayed below the camera",
+        ["Changes are reflected in the floating prompt board immediately."] = "Changes are reflected in the floating prompt board immediately.",
+        ["Background color"] = "Background color",
+        ["Font color"] = "Font color",
+        ["Add color"] = "Add color",
+        ["Delete color"] = "Delete color",
+        ["Restore default style"] = "Restore default style",
+        ["Pick from screen"] = "Pick from screen",
+        ["Choose color"] = "Choose color",
+        ["Current color"] = "Current color",
+        ["Hue"] = "Hue",
+        ["Confirm"] = "Confirm",
+        ["Opacity"] = "Opacity",
+        ["Font size"] = "Font size",
+        ["Width"] = "Width",
+        ["Height"] = "Height"
     };
 
     private static readonly IReadOnlyDictionary<string, string> Chinese = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -352,7 +371,26 @@ public sealed class LocalizationManager : INotifyPropertyChanged
         ["JobDescriptionPlaceholder"] = "请粘贴职位描述…",
         ["CompanyPlaceholder"] = "例如：某某公司",
         ["CompanyWebsitePlaceholder"] = "https://…",
-        ["CompanyNotesPlaceholder"] = "公司资料、业务、薪资结构，以及面试前值得复习的内容…"
+        ["CompanyNotesPlaceholder"] = "公司资料、业务、薪资结构，以及面试前值得复习的内容…",
+        ["PROMPTER THEME"] = "提示板主题",
+        ["PrompterThemeEntryHint"] = "调整提示板的颜色、文字与尺寸",
+        ["Prompter preview"] = "提示板预览",
+        ["Live preview is displayed below the camera"] = "实时预览已显示在摄像头下方",
+        ["Changes are reflected in the floating prompt board immediately."] = "设置变化会立即反映到悬浮提示板。",
+        ["Background color"] = "背景颜色",
+        ["Font color"] = "字体颜色",
+        ["Add color"] = "添加颜色",
+        ["Delete color"] = "删除颜色",
+        ["Restore default style"] = "恢复默认样式",
+        ["Pick from screen"] = "从屏幕取色",
+        ["Choose color"] = "选择颜色",
+        ["Current color"] = "当前颜色",
+        ["Hue"] = "色相",
+        ["Confirm"] = "确定",
+        ["Opacity"] = "透明度",
+        ["Font size"] = "字体大小",
+        ["Width"] = "宽度",
+        ["Height"] = "高度"
     };
 
     public static LocalizationManager Instance { get; } = new();

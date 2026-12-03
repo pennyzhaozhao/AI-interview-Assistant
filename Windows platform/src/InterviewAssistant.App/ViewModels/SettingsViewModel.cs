@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Net.WebSockets;
 using System.Speech.Recognition;
 using System.Windows.Input;
+using System.Windows.Media;
 using InterviewAssistant.Infrastructure;
 using InterviewAssistant.Models;
 using InterviewAssistant.Services;
@@ -35,6 +36,12 @@ public sealed class SettingsViewModel : PageViewModel
     private string _status = "";
     private StatusKind _statusKind;
     private StatusKind _speechStatusKind;
+    private string _prompterBackgroundColor = "#000000";
+    private string _prompterFontColor = "#FFFFFF";
+    private double _prompterBackgroundOpacity = 0.91;
+    private double _prompterFontSize = 16;
+    private double _prompterWidth = 600;
+    private double _prompterHeight = 240;
 
     public SettingsViewModel() : base("Settings", "Configure AI, speech, privacy and appearance.")
     {
@@ -56,6 +63,12 @@ public sealed class SettingsViewModel : PageViewModel
         _hideTaskbarIconDuringInterview = _store.Data.Preferences.HideTaskbarIconDuringInterview;
         _language = DecodeLanguage(_store.Data.Preferences.Language);
         _theme = DecodeTheme(_store.Data.Preferences.Theme);
+        _prompterBackgroundColor = _store.Data.Preferences.PrompterBackgroundColor;
+        _prompterFontColor = _store.Data.Preferences.PrompterFontColor;
+        _prompterBackgroundOpacity = _store.Data.Preferences.PrompterBackgroundOpacity;
+        _prompterFontSize = _store.Data.Preferences.PrompterFontSize;
+        _prompterWidth = _store.Data.Preferences.PrompterWidth;
+        _prompterHeight = _store.Data.Preferences.PrompterHeight;
         _mockInterviewLanguageCode = NormalizeSpeechLanguage(_store.Data.Preferences.MockInterviewLanguage);
         _interviewerLanguageCode = NormalizeSpeechLanguage(_store.Data.Preferences.InterviewerLanguage);
         RefreshSpeechLanguages();
@@ -186,6 +199,90 @@ public sealed class SettingsViewModel : PageViewModel
             SavePreference(p => p.Theme = storedValue);
             ThemeManager.Apply(storedValue, animate: true);
         }
+    }
+
+    public string PrompterBackgroundColor
+    {
+        get => _prompterBackgroundColor;
+        set
+        {
+            var normalized = NormalizeHex(value);
+            if (!SetProperty(ref _prompterBackgroundColor, normalized)) return;
+            SavePreference(p => p.PrompterBackgroundColor = normalized);
+            OnPropertyChanged(nameof(PrompterPreviewBrush));
+        }
+    }
+
+    public double PrompterBackgroundOpacity
+    {
+        get => _prompterBackgroundOpacity;
+        set
+        {
+            value = Math.Clamp(value, 0.2, 1);
+            if (!SetProperty(ref _prompterBackgroundOpacity, value)) return;
+            SavePreference(p => p.PrompterBackgroundOpacity = value);
+            OnPropertyChanged(nameof(PrompterPreviewBrush));
+        }
+    }
+
+    public string PrompterFontColor
+    {
+        get => _prompterFontColor;
+        set
+        {
+            var normalized = NormalizeHex(value, "#FFFFFF");
+            if (!SetProperty(ref _prompterFontColor, normalized)) return;
+            SavePreference(p => p.PrompterFontColor = normalized);
+            OnPropertyChanged(nameof(PrompterFontPreviewBrush));
+            OnPropertyChanged(nameof(PrompterSecondaryPreviewBrush));
+        }
+    }
+
+    public double PrompterFontSize
+    {
+        get => _prompterFontSize;
+        set { value = Math.Clamp(value, 12, 30); if (SetProperty(ref _prompterFontSize, value)) SavePreference(p => p.PrompterFontSize = value); }
+    }
+
+    public double PrompterWidth
+    {
+        get => _prompterWidth;
+        set { value = Math.Clamp(value, 360, 1000); if (SetProperty(ref _prompterWidth, value)) SavePreference(p => p.PrompterWidth = value); }
+    }
+
+    public double PrompterHeight
+    {
+        get => _prompterHeight;
+        set { value = Math.Clamp(value, 180, 620); if (SetProperty(ref _prompterHeight, value)) SavePreference(p => p.PrompterHeight = value); }
+    }
+
+    public Brush PrompterPreviewBrush
+    {
+        get
+        {
+            var color = (Color)ColorConverter.ConvertFromString(NormalizeHex(PrompterBackgroundColor));
+            color.A = (byte)Math.Round(PrompterBackgroundOpacity * 255);
+            return new SolidColorBrush(color);
+        }
+    }
+
+    public Brush PrompterFontPreviewBrush => new SolidColorBrush((Color)ColorConverter.ConvertFromString(NormalizeHex(PrompterFontColor, "#FFFFFF")));
+    public Brush PrompterSecondaryPreviewBrush
+    {
+        get
+        {
+            var color = (Color)ColorConverter.ConvertFromString(NormalizeHex(PrompterFontColor, "#FFFFFF"));
+            color.A = 174;
+            return new SolidColorBrush(color);
+        }
+    }
+
+    private static string NormalizeHex(string? value, string fallback = "#000000")
+    {
+        var clean = (value ?? "").Trim();
+        if (!clean.StartsWith('#')) clean = "#" + clean;
+        try { _ = (Color)ColorConverter.ConvertFromString(clean); return clean.ToUpperInvariant(); }
+        catch { return fallback; }
     }
 
     public string MockInterviewLanguage

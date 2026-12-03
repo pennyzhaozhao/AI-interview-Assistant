@@ -3,6 +3,8 @@ import SwiftData
 import UniformTypeIdentifiers
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
 
 // MARK: - Settings Hub
@@ -21,7 +23,6 @@ struct SettingsView: View {
     @State private var showingStorageMessage = false
     @State private var storageMessage = ""
     @State private var storageRefreshID = UUID()
-    @State private var showingVoiceSettings = false
     #if os(macOS)
     @State private var showingFeedbackCenter = false
     @State private var feedbackRecords: [SupportFeedbackRecord] = []
@@ -35,14 +36,9 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            if showingVoiceSettings {
-                SpeakerEnrollmentView {
-                    showingVoiceSettings = false
-                }
-            } else {
-                settingsRoot
-            }
+            settingsRoot
         }
+        .background(Color.appBG.ignoresSafeArea())
     }
 
     private var settingsRoot: some View {
@@ -55,6 +51,7 @@ struct SettingsView: View {
             .padding(.bottom, 140)
             .frame(maxWidth: 1040, alignment: .leading)
         }
+        .scrollContentBackground(.hidden)
         .frame(maxWidth: .infinity)
         .background(Color.appBG.ignoresSafeArea())
         .navigationTitle(L.t("Settings"))
@@ -96,6 +93,17 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 22) {
             settingsSection(L.t("Appearance")) {
                 preferenceCard
+            }
+
+            settingsSection(L.t("Prompter Theme")) {
+                SettingsCardLink(
+                    title: L.t("Prompter Theme"),
+                    subtitle: L.t("Customize the prompt board appearance and size"),
+                    icon: "rectangle.on.rectangle.angled",
+                    tint: Color.appPrimary
+                ) {
+                    PrompterThemeSettingsView()
+                }
             }
 
             settingsSection(L.t("Data Storage")) {
@@ -161,29 +169,6 @@ struct SettingsView: View {
                             .toggleStyle(.switch)
                     }
                     #endif
-                }
-            }
-
-            settingsSection(L.t("Speaker Recognition")) {
-                VStack(alignment: .leading, spacing: 12) {
-                Button {
-                    showingVoiceSettings = true
-                } label: {
-                    HStack(spacing: 14) {
-                        iconTile("waveform.badge.mic", tint: Color.appPrimary)
-                        Text(L.t("Set Up Voices"))
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(Color.appText)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color.appMuted.opacity(0.8))
-                    }
-                    .frame(minHeight: 72)
-                    .padding(.horizontal, 16)
-                    .background(cardBackground(radius: 20))
-                }
-                .buttonStyle(.plain)
                 }
             }
 
@@ -851,6 +836,298 @@ private struct FeedbackComposerView: View {
 }
 #endif
 
+private struct PrompterThemeSettingsView: View {
+    @AppStorage(AppPreferenceKey.prompterBackgroundColor) private var backgroundHex = "#000000"
+    @AppStorage(AppPreferenceKey.prompterFontColor) private var fontHex = "#FFFFFF"
+    @AppStorage(AppPreferenceKey.prompterBackgroundOpacity) private var opacity = 0.91
+    @AppStorage(AppPreferenceKey.prompterFontSize) private var fontSize = 17.0
+    @AppStorage(AppPreferenceKey.prompterWidth) private var boardWidth = 600.0
+    @AppStorage(AppPreferenceKey.prompterHeight) private var boardHeight = 240.0
+    @AppStorage(AppPreferenceKey.prompterRecentBackgroundColors) private var recentBackgrounds = ""
+    @AppStorage(AppPreferenceKey.prompterRecentFontColors) private var recentFonts = ""
+    #if os(macOS)
+    @State private var previewPanel: NSPanel?
+    #endif
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                SettingsBackButton()
+                HStack(spacing: 12) {
+                    Image(systemName: "rectangle.on.rectangle.angled")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(Color.appPrimary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L.t("Live preview is displayed below the camera"))
+                            .font(.system(size: 16, weight: .semibold))
+                        Text(L.t("Changes are reflected in the floating prompt board immediately."))
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.appMuted)
+                    }
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(cardBackground(radius: 20))
+                colorEditor(title: L.t("Background Color"), hex: $backgroundHex, recent: $recentBackgrounds)
+                colorEditor(title: L.t("Font Color"), hex: $fontHex, recent: $recentFonts)
+                VStack(spacing: 14) {
+                    valueSlider(L.t("Opacity"), value: $opacity, range: 0.2...1, suffix: "%", multiplier: 100)
+                    valueSlider(L.t("Font Size"), value: $fontSize, range: 12...30, suffix: " pt")
+                    valueSlider(L.t("Width"), value: $boardWidth, range: 360...1000, suffix: " pt")
+                    valueSlider(L.t("Height"), value: $boardHeight, range: 180...620, suffix: " pt")
+                    HStack {
+                        Button(L.t("Restore Default Style")) { restoreDefaults() }
+                            .buttonStyle(.bordered)
+                        Spacer()
+                    }
+                }
+                .padding(18)
+                .background(cardBackground(radius: 20))
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 18)
+            .frame(maxWidth: 1040, alignment: .leading)
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.appBG.ignoresSafeArea())
+        .navigationTitle(L.t("Prompter Theme"))
+        .onAppear {
+            #if os(macOS)
+            showFloatingPreview()
+            #endif
+        }
+        .onDisappear {
+            #if os(macOS)
+            previewPanel?.close()
+            previewPanel = nil
+            #endif
+        }
+        .onChange(of: boardWidth) { _, _ in resizeFloatingPreview() }
+        .onChange(of: boardHeight) { _, _ in resizeFloatingPreview() }
+    }
+
+    private func colorEditor(title: String, hex: Binding<String>, recent: Binding<String>) -> some View {
+        let color = Binding<Color>(
+            get: { Color(hex: normalized(hex.wrappedValue)) },
+            set: { hex.wrappedValue = colorHex($0) }
+        )
+        let colors = decoded(recent.wrappedValue)
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Text(title).font(.system(size: 16, weight: .semibold))
+                Spacer()
+                ColorPicker("", selection: color, supportsOpacity: false)
+                    .labelsHidden()
+                    .help(title)
+                TextField("#000000", text: hex)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 13, design: .monospaced))
+                    .frame(width: 104)
+                    .onSubmit { hex.wrappedValue = normalized(hex.wrappedValue) }
+                Button(L.t("Add Color")) {
+                    let value = normalized(hex.wrappedValue)
+                    hex.wrappedValue = value
+                    recent.wrappedValue = encoded(([value] + colors.filter { $0 != value }).prefix(12))
+                }
+                .buttonStyle(.bordered)
+            }
+            if !colors.isEmpty {
+                HStack(spacing: 10) {
+                    Text(L.t("Saved Colors"))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.appMuted)
+                    ForEach(colors, id: \.self) { saved in
+                        Button { hex.wrappedValue = saved } label: {
+                            Circle()
+                                .fill(Color(hex: saved))
+                                .frame(width: 28, height: 28)
+                                .overlay(Circle().stroke(Color.appMuted.opacity(0.35), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .help(saved)
+                        .contextMenu {
+                            Button(role: .destructive) {
+                                recent.wrappedValue = encoded(colors.filter { $0 != saved })
+                            } label: {
+                                Label(L.t("Delete Color"), systemImage: "trash")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(18)
+        .background(cardBackground(radius: 20))
+    }
+
+    private func valueSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, suffix: String, multiplier: Double = 1) -> some View {
+        HStack(spacing: 12) {
+            Text(title).frame(width: 90, alignment: .leading)
+            Slider(value: value, in: range)
+            Text("\(Int(value.wrappedValue * multiplier))\(suffix)")
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(Color.appMuted)
+                .frame(width: 72, alignment: .trailing)
+        }
+    }
+
+    private func decoded(_ value: String) -> [String] { value.split(separator: "|").map(String.init) }
+    private func encoded<S: Sequence>(_ values: S) -> String where S.Element == String { values.joined(separator: "|") }
+    private func normalized(_ value: String) -> String {
+        let raw = value.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "").uppercased()
+        guard raw.count == 6, raw.allSatisfy({ $0.isHexDigit }) else { return "#000000" }
+        return "#\(raw)"
+    }
+    private func colorHex(_ color: Color) -> String {
+        #if os(macOS)
+        let converted = NSColor(color).usingColorSpace(.sRGB) ?? NSColor.black
+        #else
+        let converted = UIColor(color)
+        #endif
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        converted.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        return String(format: "#%02X%02X%02X", Int(red * 255), Int(green * 255), Int(blue * 255))
+    }
+
+    private func restoreDefaults() {
+        backgroundHex = "#000000"
+        fontHex = "#FFFFFF"
+        opacity = 0.91
+        fontSize = 17
+        boardWidth = 600
+        boardHeight = 240
+    }
+
+    private func resizeFloatingPreview() {
+        #if os(macOS)
+        guard let panel = previewPanel, let screen = panel.screen ?? NSScreen.main else { return }
+        let width = min(boardWidth, screen.frame.width)
+        let height = min(boardHeight, screen.frame.height)
+        panel.setFrame(
+            NSRect(x: screen.frame.midX - width / 2, y: screen.frame.maxY - height, width: width, height: height),
+            display: true,
+            animate: false
+        )
+        #endif
+    }
+
+    #if os(macOS)
+    private func showFloatingPreview() {
+        guard previewPanel == nil, let screen = NSScreen.main else { return }
+        let width = min(boardWidth, screen.frame.width)
+        let height = min(boardHeight, screen.frame.height)
+        let panel = PrompterThemePreviewPanel(
+            contentRect: NSRect(x: screen.frame.midX - width / 2, y: screen.frame.maxY - height, width: width, height: height),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .screenSaver
+        panel.hidesOnDeactivate = false
+        panel.ignoresMouseEvents = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.contentView = NSHostingView(rootView: PrompterThemeFloatingPreview())
+        previewPanel = panel
+        panel.orderFrontRegardless()
+        panel.setFrame(
+            NSRect(x: screen.frame.midX - width / 2, y: screen.frame.maxY - height, width: width, height: height),
+            display: true,
+            animate: false
+        )
+    }
+    #endif
+}
+
+#if os(macOS)
+private final class PrompterThemePreviewPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    /// Preview panels must use the full screen frame, not `visibleFrame`, so the
+    /// dynamic-island ears occupy the menu-bar/notch area exactly like the real prompter.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+}
+
+private struct PrompterThemeFloatingPreview: View {
+    @AppStorage(AppPreferenceKey.prompterBackgroundColor) private var backgroundHex = "#000000"
+    @AppStorage(AppPreferenceKey.prompterFontColor) private var fontHex = "#FFFFFF"
+    @AppStorage(AppPreferenceKey.prompterBackgroundOpacity) private var opacity = 0.91
+    @AppStorage(AppPreferenceKey.prompterFontSize) private var fontSize = 17.0
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            TextreamDynamicIslandShape(topInset: 16, bottomRadius: 18, dockProgress: 1)
+                .fill(Color(hex: backgroundHex).opacity(opacity))
+
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 37)
+                HStack(spacing: 10) {
+                    previewHistoryArrow("chevron.left")
+                    Text(L.t("Tell me about a project you are proud of."))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color(hex: fontHex).opacity(0.67))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    WaveformView(level: 0.6, active: true, tint: Color(hex: "#F4EA2A"))
+                        .frame(width: 120, height: 20)
+                    previewHistoryArrow("chevron.right")
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+
+                ScrollView(.vertical, showsIndicators: true) {
+                    Text(L.t("I led the project from discovery through launch and improved the key metric by 28%."))
+                        .font(.system(size: fontSize, weight: .semibold))
+                        .foregroundStyle(Color(hex: fontHex))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+
+                HStack(spacing: 6) {
+                    previewToolbarButton("camera.viewfinder", tint: Color(hex: "#F4EA2A"))
+                    previewToolbarButton("chevron.left.forwardslash.chevron.right", tint: Color(hex: "#F4EA2A"))
+                    previewToolbarButton("waveform", tint: Color(hex: "#F4EA2A"))
+                    previewToolbarButton("folder.fill", tint: Color(hex: "#F4EA2A"))
+                    previewToolbarButton("arrow.triangle.2.circlepath", tint: Color(hex: "#F4EA2A"))
+                    Spacer(minLength: 6)
+                    previewToolbarButton("minus", tint: Color(hex: fontHex).opacity(0.76))
+                    previewToolbarButton("xmark", tint: Color(hex: fontHex).opacity(0.76))
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 48)
+
+                Capsule().fill(Color.white.opacity(0.72)).frame(width: 56, height: 5).frame(height: 16)
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    private func previewHistoryArrow(_ systemImage: String) -> some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(Color(hex: "#F4EA2A").opacity(0.28))
+            .frame(width: 26, height: 26)
+            .overlay(Circle().stroke(Color(hex: "#F4EA2A").opacity(0.28), lineWidth: 1.5))
+    }
+
+    private func previewToolbarButton(_ systemImage: String, tint: Color) -> some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(tint)
+            .frame(width: 34, height: 28)
+            .background(Color.white.opacity(0.14))
+            .clipShape(Capsule())
+    }
+}
+#endif
+
 private struct SettingsCardLink<Destination: View>: View {
     let title: String
     let subtitle: String
@@ -952,8 +1229,10 @@ struct AboutView: View {
     }
 
     private var aboutContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+        ZStack {
+            Color.appBG.ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
                 SettingsBackButton()
                 VStack(spacing: 16) {
                     Image(systemName: "sparkles")
@@ -1056,9 +1335,11 @@ struct AboutView: View {
                 .padding(18)
                 .background(cardBackground(radius: 20))
             }
-            .padding(20)
-            .padding(.bottom, 120)
-            .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
+                .padding(.bottom, 120)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollContentBackground(.hidden)
         }
         .frame(maxWidth: .infinity)
         .background(Color.appBG.ignoresSafeArea())
@@ -1111,30 +1392,34 @@ struct SimplePolicyView: View {
     var onBack: (() -> Void)? = nil
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                SettingsBackButton(title: "About", action: onBack)
-                Text(L.t(title))
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(Color.appText)
-                VStack(alignment: .leading, spacing: 18) {
-                    ForEach(sections, id: \.heading) { section in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(section.heading)
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(Color.appText)
-                            Text(section.body)
-                                .font(.system(size: 14))
-                                .foregroundStyle(Color.appMuted)
-                                .lineSpacing(3)
+        ZStack {
+            Color.appBG.ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    SettingsBackButton(title: "About", action: onBack)
+                    Text(L.t(title))
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(Color.appText)
+                    VStack(alignment: .leading, spacing: 18) {
+                        ForEach(sections, id: \.heading) { section in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(section.heading)
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(Color.appText)
+                                Text(section.body)
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(Color.appMuted)
+                                    .lineSpacing(3)
+                            }
                         }
                     }
+                    .padding(20)
+                    .background(cardBackground(radius: 22))
                 }
                 .padding(20)
-                .background(cardBackground(radius: 22))
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .scrollContentBackground(.hidden)
         }
         .frame(maxWidth: .infinity)
         .background(Color.appBG.ignoresSafeArea())

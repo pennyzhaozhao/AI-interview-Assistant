@@ -5,6 +5,7 @@ using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using InterviewAssistant.Infrastructure;
 
 namespace InterviewAssistant.Services;
 
@@ -25,6 +26,7 @@ public static class ThemeManager
             snapshot = CrossFadeAdorner.TryCreate(window, root);
 
         SwapDictionary(useLight);
+        CardRenderCache.RefreshAll();
 
         snapshot?.FadeOut(TimeSpan.FromMilliseconds(260));
     }

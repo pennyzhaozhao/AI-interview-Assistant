@@ -308,6 +308,7 @@ final class ReceiverCoordinator {
     private func enqueueSpeechQuestion(_ utterance: RecognizedUtterance) {
         let clean = utterance.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
+        guard !SpeechProtectionPolicy.isFillerOnly(clean) else { return }
         let previousEnd = lastSpeechUtteranceEndedAt
         lastSpeechUtteranceEndedAt = utterance.endedAt
         let utteranceStart = utterance.endedAt.addingTimeInterval(-utterance.durationSeconds)

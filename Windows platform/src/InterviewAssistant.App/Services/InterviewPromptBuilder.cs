@@ -44,7 +44,9 @@ public static class InterviewPromptBuilder
         if (!string.IsNullOrWhiteSpace(jd)) builder.AppendLine().AppendLine("Job description:").AppendLine(jd.Trim());
         if (!string.IsNullOrWhiteSpace(workspace.CompanyName)) builder.AppendLine().AppendLine($"Company: {workspace.CompanyName.Trim()}");
         if (!string.IsNullOrWhiteSpace(workspace.CompanyWebsite)) builder.AppendLine($"Company website: {workspace.CompanyWebsite.Trim()}");
-        if (!string.IsNullOrWhiteSpace(workspace.CompanyNotes)) builder.AppendLine().AppendLine("Company research notes:").AppendLine(Truncate(workspace.CompanyNotes.Trim(), 4000));
+        // Keep the complete Markdown note here. The final prompt is budgeted later by
+        // PromptTokenBudget.Fit, so an arbitrary character cap would discard valid long notes twice.
+        if (!string.IsNullOrWhiteSpace(workspace.CompanyNotes)) builder.AppendLine().AppendLine("Company research notes:").AppendLine(workspace.CompanyNotes.Trim());
         return builder.ToString().Trim();
     }
 

@@ -50,8 +50,17 @@ public static class UtteranceIntentClassifier
     /// <summary>Extra margin required when the voiceprint labelled the speaker as the interviewer.</summary>
     public const double InterviewerLabelBonus = 1.5;
 
+    public static bool IsFillerOnly(string text)
+    {
+        var core = new string(text.Trim().ToLowerInvariant().Where(c => !char.IsWhiteSpace(c) && !char.IsPunctuation(c)).ToArray());
+        if (core.Length == 0) return true;
+        if (core.All(c => "嗯哦噢啊呃额唔诶哎哈".Contains(c))) return true;
+        return core is "好" or "好的" or "对" or "是" or "行" or "ok" or "okay" or "um" or "uh" or "hmm" or "mm" or "yeah" or "yep";
+    }
+
     public static bool ShouldDrop(string text, string currentAnswer, SpeakerLabel speaker, string level)
     {
+        if (IsFillerOnly(text)) return true;
         if (speaker == SpeakerLabel.Candidate || SpeechContentFilterLevels.DropMargin(level) is not { } margin) return false;
         if (speaker == SpeakerLabel.Interviewer) margin += InterviewerLabelBonus;
         return Assess(text, currentAnswer).Margin >= margin;

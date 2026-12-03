@@ -30,7 +30,13 @@
     <SolidColorBrush x:Key="WarningSoftBrush" Color="#28F59E0B" />
     <SolidColorBrush x:Key="PrompterBrush" Color="#F2111827" />
     <SolidColorBrush x:Key="TitleBarBrush" Color="#E6111827" />
-    <SolidColorBrush x:Key="SidebarBrush" Color="#990B1020" />
+    <!-- macOS parity: Acrylic/blur comes from the DWM backdrop; this tint mirrors
+         NSVisualEffectView(.sidebar) + appBG at a perceptually equivalent opacity. -->
+    <LinearGradientBrush x:Key="SidebarBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#D1111827" Offset="0" />
+        <GradientStop Color="#CC0D1323" Offset="0.46" />
+        <GradientStop Color="#D10B1020" Offset="1" />
+    </LinearGradientBrush>
     <RadialGradientBrush x:Key="AccentGlowBrush">
         <GradientStop Color="#146366F1" Offset="0" />
         <GradientStop Color="#006366F1" Offset="1" />
