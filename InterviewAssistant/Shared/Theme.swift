@@ -95,6 +95,7 @@ enum AppPreferenceKey {
     static let speechHeuristicsEnabled = "speech_heuristics_enabled"
     static let speechContentFilterLevel = "speech_content_filter_level"
     static let speechTurnEndPauseSeconds = "speech_turn_end_pause_seconds"
+    static let captureCandidateAnswerContext = "capture_candidate_answer_context"
     static let speakerRecognitionEnabled = "speaker_recognition_enabled"
     static let speakerRecognitionSensitivity = "speaker_recognition_sensitivity"
     static let speakerRecognitionDebugLogging = "speaker_recognition_debug_logging"
@@ -538,6 +539,8 @@ enum L {
         "Shortcuts work while the prompter is open. Answer New Question only works while the new-question bar is shown, and Delete / Submit only while you are taking screenshots; otherwise the key combinations stay with other apps. Press Esc to cancel recording.": "快捷键在提示板打开时生效。“切换新问题”只在出现新问题提示条时生效，“删除前一张截图 / 提交截图”只在截图过程中生效；其余时间这些按键仍交给其他应用使用。录制时按 Esc 取消。",
         "Pause Before Answering": "停顿多久后开始回答",
         "The interviewer's speech is treated as one question until they stay quiet this long. Use the manual trigger to answer right away.": "面试官停顿不超过这个时长时，前后的话都算同一个问题；停顿超过后才开始生成回答。需要立刻回答时可以用手动触发。",
+        "Capture My Answers as Context": "采集我的回答作为上下文",
+        "The prompter still answers only system audio. Microphone speech is kept in a limited session cache so AI can understand follow-up questions.": "提示板仍然只回答扬声器中的系统声音。麦克风内容只会保存在限长的本次会话缓存中，帮助 AI 理解后续追问。",
         "%.1f s": "%.1f 秒",
         "Standard": "标准",
         "Strict": "严格",

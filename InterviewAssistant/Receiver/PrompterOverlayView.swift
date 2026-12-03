@@ -2040,9 +2040,12 @@ struct PrompterOverlayView: View {
         let recognizedText = screenshotCapture.finishAndMerge().trimmingCharacters(in: .whitespacesAndNewlines)
         // Every captured image goes to a vision-capable model, which also covers questions
         // whose options are figures (and figure-only questions OCR cannot read at all).
-        let imagesForModel = coordinator.canSendImagesToAI
-            ? capturedImages.compactMap { ReceiverCoordinator.jpegForModel($0) }
-            : []
+        // Director mode always transmits the original screenshot. It must not depend
+        // on whether the configured AI model supports vision input.
+        let capturedJPEG = capturedImages.compactMap { ReceiverCoordinator.jpegForModel($0) }
+        let imagesForModel = coordinator.mode == .director
+            ? capturedJPEG
+            : (coordinator.canSendImagesToAI ? capturedJPEG : [])
         guard !recognizedText.isEmpty || !imagesForModel.isEmpty else {
             coordinator.aiText = L.t("No clear question was recognized. Try capturing a larger region.")
             coordinator.confidence = 0.18

@@ -55,6 +55,8 @@ public sealed class AppPreferences
     public string SpeechContentFilterLevel { get; set; } = "strict";
     /// <summary>Seconds of silence that end an interviewer turn before the AI answers (macOS default 3.5).</summary>
     public double SpeechTurnEndPauseSeconds { get; set; } = 3.5;
+    /// <summary>Transcribe the candidate microphone into a bounded, session-only follow-up context. System audio remains the only answer trigger.</summary>
+    public bool CaptureCandidateAnswerContext { get; set; }
     /// <summary>Model lists last fetched from each provider (key: AIProvider name), newest first.</summary>
     public Dictionary<string, List<string>> FetchedModels { get; set; } = [];
     public Dictionary<string, DateTimeOffset> FetchedModelsAt { get; set; } = [];

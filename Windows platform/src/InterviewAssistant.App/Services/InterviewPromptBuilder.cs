@@ -15,7 +15,7 @@ public static class InterviewPromptBuilder
     // ───────────────────────── language ─────────────────────────
 
     /// <summary>
-    /// Resolves Settings › Interviewer Speech Language ("zh-Hans" / "en" / "followApp")
+    /// Resolves Settings › Interviewer Language ("zh-Hans" / "en" / "followApp")
     /// to the answer language code used by the macOS app ("zh-CN" or "en-US").
     /// </summary>
     public static string AnswerLanguageCode(AppPreferences preferences)

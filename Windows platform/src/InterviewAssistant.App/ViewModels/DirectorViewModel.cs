@@ -25,7 +25,7 @@ public sealed class DirectorViewModel : PageViewModel
     public DirectorViewModel() : base("Director Mode", "Host a prompt board or connect as a controller")
     {
         LocalIp = DirectorConnectionService.GetLocalIPv4Address();
-        ControllerQrCode = CreateQrCode($"http://{LocalIp}:9999");
+        ControllerQrCode = CreateQrCode($"http://{LocalIp}:9999/?v=director-image-2");
         ConnectCommand = new AsyncRelayCommand(ConnectAsync);
         SendCommand = new AsyncRelayCommand(SendAsync);
         ClearCommand = new RelayCommand(() => Draft = "");
@@ -179,6 +179,23 @@ public sealed class DirectorViewModel : PageViewModel
         Receive(packet);
     }
 
+    public void PublishHostScreenshot(string path)
+    {
+        if (!File.Exists(path)) return;
+        var packet = new DirectorPacket
+        {
+            Kind = "question",
+            QuestionID = Guid.NewGuid().ToString("N"),
+            Text = LocalizationManager.Text("Screenshot"),
+            ImageBase64 = Convert.ToBase64String(File.ReadAllBytes(path)),
+            ImageMimeType = "image/png",
+            SourceImagePath = path
+        };
+        packet.ImageURL = $"/api/image?id={packet.QuestionID}";
+        _host.Publish(packet);
+        Receive(packet);
+    }
+
     public void PublishHostState(bool open, string mode)
     {
         HostBoardOpen = open;
@@ -235,17 +252,19 @@ public sealed class DirectorViewModel : PageViewModel
             Status = LocalizationManager.Instance.IsChinese ? "已收到控制端回答" : "Answer received from controller";
             return;
         }
-        if ((packet.Kind != "question" && packet.Kind != "snapshot") || string.IsNullOrWhiteSpace(packet.QuestionID) || packet.Text is null) return;
+        if ((packet.Kind != "question" && packet.Kind != "snapshot") || string.IsNullOrWhiteSpace(packet.QuestionID)) return;
 
         var question = Questions.FirstOrDefault(item => item.Id == packet.QuestionID);
         if (question is null)
         {
-            question = new RemoteQuestionViewModel(packet.QuestionID, packet.Text);
+            question = new RemoteQuestionViewModel(packet.QuestionID, packet.Text ?? "", DecodeImage(packet.ImageBase64), packet.ImageBase64);
             Questions.Add(question);
         }
         else
         {
-            question.Text = packet.Text;
+            question.Text = packet.Text ?? "";
+            question.Image = DecodeImage(packet.ImageBase64);
+            question.ImageBase64 = packet.ImageBase64;
         }
         SelectedQuestion = question;
     }
@@ -278,11 +297,30 @@ public sealed class DirectorViewModel : PageViewModel
         image.Freeze();
         return image;
     }
+
+    private static BitmapImage? DecodeImage(string? base64)
+    {
+        if (string.IsNullOrWhiteSpace(base64)) return null;
+        try
+        {
+            using var stream = new MemoryStream(Convert.FromBase64String(base64));
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = stream;
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch { return null; }
+    }
 }
 
-public sealed class RemoteQuestionViewModel(string id, string text) : ObservableObject
+public sealed class RemoteQuestionViewModel(string id, string text, BitmapImage? image = null, string? imageBase64 = null) : ObservableObject
 {
     private string _text = text;
+    private BitmapImage? _image = image;
+    private string? _imageBase64 = imageBase64;
     public string Id { get; } = id;
     public ObservableCollection<string> Answers { get; } = [];
     public string Text
@@ -290,4 +328,15 @@ public sealed class RemoteQuestionViewModel(string id, string text) : Observable
         get => _text;
         set => SetProperty(ref _text, value);
     }
+    public BitmapImage? Image
+    {
+        get => _image;
+        set
+        {
+            if (!SetProperty(ref _image, value)) return;
+            OnPropertyChanged(nameof(HasImage));
+        }
+    }
+    public bool HasImage => Image is not null;
+    public string? ImageBase64 { get => _imageBase64; set => SetProperty(ref _imageBase64, value); }
 }

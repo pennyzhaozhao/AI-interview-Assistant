@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -9,6 +10,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using InterviewAssistant.Infrastructure;
 using InterviewAssistant.Models;
+using InterviewAssistant.Rag;
 using InterviewAssistant.Services;
 using InterviewAssistant.ViewModels;
 
@@ -25,6 +27,7 @@ public partial class PrompterWindow : Window
     private readonly AppDataStore _store = AppServices.Current.DataStore;
     private readonly InterviewSessionModel _session;
     private readonly SpeechRecognitionService _speechRecognition = new();
+    private readonly SpeechRecognitionService _candidateContextRecognition = new();
     private readonly SemaphoreSlim _speechSubmissionGate = new(1, 1);
     private bool _isDirectorMode;
     private readonly DispatcherTimer _waveTimer;
@@ -65,6 +68,10 @@ public partial class PrompterWindow : Window
     private bool _captureWarningShown;
     private bool _useRegionFallback;
     private readonly bool _isThemePreview;
+    private readonly List<string> _candidateAnswerFragments = [];
+    private readonly List<string> _recentInterviewerFragments = [];
+    private readonly Dictionary<string, Guid> _directorTurnIds = new(StringComparer.OrdinalIgnoreCase);
+    private bool _candidateContextPreference;
 
     static PrompterWindow()
     {
@@ -122,6 +129,7 @@ public partial class PrompterWindow : Window
         // when this prompter window is capture-excluded. Never open tooltips anywhere in the panel.
         AddHandler(ToolTipService.ToolTipOpeningEvent, new ToolTipEventHandler((_, args) => args.Handled = true));
         _audioMode = PrompterAudioMode.SystemAudio;
+        _candidateContextPreference = _store.Data.Preferences.CaptureCandidateAnswerContext;
         _store.Data.Preferences.PrompterAudioMode = PrompterAudioMode.SystemAudio.ToString();
         _expandedWidth = Math.Clamp(_store.Data.Preferences.PrompterWidth, 360, 1000);
         _expandedHeight = Math.Clamp(_store.Data.Preferences.PrompterHeight, 180, 620);
@@ -183,6 +191,7 @@ public partial class PrompterWindow : Window
             // Content filter: also ignore microphone transcripts that read like the candidate's own answer.
             _speechRecognition.SelfSpeechFiltered += SpeechRecognition_SelfSpeechFiltered;
             _speechRecognition.AnswerTextProvider = CurrentAnswerForSpeechFilter;
+            _candidateContextRecognition.Recognized += CandidateContextRecognition_Recognized;
         }
         RefreshTurns(showLatest: true);
     }
@@ -192,6 +201,7 @@ public partial class PrompterWindow : Window
     public event Action<PrompterAudioMode>? AudioInputChanged;
     public event Action<bool>? DirectorModeChanged;
     public event Action<string>? DirectorQuestionCaptured;
+    public event Action<string>? DirectorScreenshotCaptured;
 
     protected override void OnSourceInitialized(EventArgs e)
     {
@@ -225,6 +235,8 @@ public partial class PrompterWindow : Window
         _speechRecognition.SelfSpeechFiltered -= SpeechRecognition_SelfSpeechFiltered;
         _speechRecognition.AnswerTextProvider = null;
         _speechRecognition.Dispose();
+        _candidateContextRecognition.Recognized -= CandidateContextRecognition_Recognized;
+        _candidateContextRecognition.Dispose();
         if (_windowHandle != nint.Zero) _ = NativeMethods.SetWindowDisplayAffinity(_windowHandle, 0);
         if (!_isThemePreview && _session.EndedAt is null && _session.Turns.Count > 0)
         {
@@ -345,7 +357,7 @@ public partial class PrompterWindow : Window
         PositionAtTopCenter();
         ApplyCaptureExclusion();
         Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(ApplyCaptureExclusion));
-        if (_audioMode != PrompterAudioMode.Muted) _ = _speechRecognition.StartAsync(SpeechLanguageCode(), _audioMode == PrompterAudioMode.SystemAudio);
+        if (_audioMode != PrompterAudioMode.Muted) _ = StartAudioRecognitionAsync();
         // Window.Opacity only works on layered windows; in compatibility mode fade the content instead.
         var fadeTarget = AllowsTransparency ? (UIElement)this : (UIElement)Content;
         fadeTarget.Opacity = 0;
@@ -435,6 +447,12 @@ public partial class PrompterWindow : Window
         {
             if (!_isThemePreview) ApplyCaptureExclusion();
             ApplyPrompterAppearance();
+            var captureCandidateContext = _store.Data.Preferences.CaptureCandidateAnswerContext;
+            if (_candidateContextPreference != captureCandidateContext)
+            {
+                _candidateContextPreference = captureCandidateContext;
+                if (!_isThemePreview && IsLoaded && _audioMode == PrompterAudioMode.SystemAudio) _ = SyncCandidateContextRecognitionAsync();
+            }
             _answerFontSize = Math.Clamp(_store.Data.Preferences.PrompterFontSize, 12, 30);
             _expandedWidth = Math.Clamp(_store.Data.Preferences.PrompterWidth, 360, 1000);
             _expandedHeight = Math.Clamp(_store.Data.Preferences.PrompterHeight, 180, 620);
@@ -566,6 +584,7 @@ public partial class PrompterWindow : Window
             maxTokens = 900;
         }
         system = InterviewPromptBuilder.AppendCustomInstructions(system, data.KnowledgeBases, activeIds);
+        system += CandidateAnswerContextPromptBlock();
         system += InterviewPromptBuilder.OutputLanguageMandate(language);
         // Prepared answers outrank the generic templates and go last so they take precedence over the
         // answer-length guidance; leave room for a long prepared answer.
@@ -668,6 +687,15 @@ public partial class PrompterWindow : Window
         AnswerScroller.Visibility = Visibility.Collapsed;
         PreparingPanel.Visibility = Visibility.Visible;
         var captured = _screenshotSegments.ToArray();
+        if (_isDirectorMode)
+        {
+            _screenshotSegments.Clear();
+            PrompterHotkeys.SetScreenshotSession(false);
+            _screenshotBusy = false;
+            // Director controllers need the original pixels, not an OCR reconstruction.
+            DirectorScreenshotCaptured?.Invoke(captured[^1].Path);
+            return;
+        }
         var recognized = new List<(string Path, string Text)>();
         try
         {
@@ -689,7 +717,6 @@ public partial class PrompterWindow : Window
         PrompterHotkeys.SetScreenshotSession(false);
         _screenshotBusy = false;
         var question = string.Join("\n\n", segments.Select((item, index) => $"[Screenshot {index + 1}]\n{item.Text}"));
-        if (_isDirectorMode) { DirectorQuestionCaptured?.Invoke(question); return; }
         await SubmitQuestionAsync(question, fromScreenshot: true);
         if (_turnIndex >= 0 && _turnIndex < _session.Turns.Count)
         {
@@ -831,28 +858,63 @@ public partial class PrompterWindow : Window
         if (!_isDirectorMode && packet.Kind is not "state") return;
         Dispatcher.Invoke(() =>
         {
-            if (packet.Kind == "question" && !string.IsNullOrWhiteSpace(packet.Text))
+            if (packet.Kind == "question" && (!string.IsNullOrWhiteSpace(packet.Text) || !string.IsNullOrWhiteSpace(packet.ImageBase64)))
             {
-                _session.Turns.Add(new ConversationTurnModel { Question = packet.Text, SpeakerLabel = "interviewer" });
+                var screenshotPath = StableDirectorScreenshotPath(packet);
+                var turn = new ConversationTurnModel
+                {
+                    Question = string.IsNullOrWhiteSpace(packet.Text) ? Localized("Screenshot", "截图") : packet.Text,
+                    SpeakerLabel = "interviewer",
+                    Category = Localized("Director Mode", "导演模式"),
+                    ScreenshotPath = screenshotPath,
+                    ScreenshotPaths = screenshotPath is null ? [] : [screenshotPath]
+                };
+                _session.Turns.Add(turn);
                 _turnIndex = _session.Turns.Count - 1;
+                if (!string.IsNullOrWhiteSpace(packet.QuestionID)) _directorTurnIds[packet.QuestionID] = turn.Id;
                 _session.UpdatedAt = DateTimeOffset.Now;
                 _store.ScheduleSave();
                 RenderTurn(_turnIndex);
             }
             else if (packet.Kind == "answer" && !string.IsNullOrWhiteSpace(packet.Text))
             {
+                if (!string.IsNullOrWhiteSpace(packet.QuestionID) && _directorTurnIds.TryGetValue(packet.QuestionID, out var turnId))
+                {
+                    var matchedIndex = _session.Turns.FindIndex(turn => turn.Id == turnId);
+                    if (matchedIndex >= 0) _turnIndex = matchedIndex;
+                }
                 if (_turnIndex < 0 || _turnIndex >= _session.Turns.Count)
                 {
                     _session.Turns.Add(new ConversationTurnModel { Question = Localized("Director response", "导演回答") });
                     _turnIndex = _session.Turns.Count - 1;
                 }
-                _session.Turns[_turnIndex].Answer = packet.Text;
+                var existing = _session.Turns[_turnIndex].Answer;
+                _session.Turns[_turnIndex].Answer = string.IsNullOrWhiteSpace(existing)
+                    ? packet.Text
+                    : existing + "\n\n---\n\n" + packet.Text;
                 _session.Turns[_turnIndex].SpeakerLabel = "director";
                 _session.UpdatedAt = DateTimeOffset.Now;
                 _store.ScheduleSave();
                 RenderTurn(_turnIndex);
             }
         });
+    }
+
+    private string? StableDirectorScreenshotPath(DirectorPacket packet)
+    {
+        if (!string.IsNullOrWhiteSpace(packet.SourceImagePath) && File.Exists(packet.SourceImagePath))
+            return packet.SourceImagePath;
+        if (string.IsNullOrWhiteSpace(packet.ImageBase64)) return null;
+        try
+        {
+            var directory = Path.Combine(_store.DataDirectory, "Screenshots", "Director");
+            Directory.CreateDirectory(directory);
+            var extension = packet.ImageMimeType?.Contains("png", StringComparison.OrdinalIgnoreCase) == true ? ".png" : ".jpg";
+            var path = Path.Combine(directory, $"{packet.QuestionID ?? Guid.NewGuid().ToString("N")}{extension}");
+            File.WriteAllBytes(path, Convert.FromBase64String(packet.ImageBase64));
+            return path;
+        }
+        catch { return null; }
     }
 
     private void AudioButton_Click(object sender, RoutedEventArgs e)
@@ -882,8 +944,12 @@ public partial class PrompterWindow : Window
         _speechRecognition.FilterCandidateVoice = mode == PrompterAudioMode.Microphone;
         ApplyAudioModeVisuals();
         AudioInputChanged?.Invoke(mode);
-        if (mode != PrompterAudioMode.Muted) _ = _speechRecognition.StartAsync(SpeechLanguageCode(), mode == PrompterAudioMode.SystemAudio);
-        else _speechRecognition.Stop();
+        if (mode != PrompterAudioMode.Muted) _ = StartAudioRecognitionAsync();
+        else
+        {
+            _speechRecognition.Stop();
+            _candidateContextRecognition.Stop();
+        }
         if (mode == PrompterAudioMode.Muted)
         {
             foreach (var bar in new[] { Wave1, Wave2, Wave3, Wave4, Wave5, Wave6 }) bar.Height = 3;
@@ -1001,8 +1067,12 @@ public partial class PrompterWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(ModeButton, _isDirectorMode
             ? Localized("Switch to AI mode", "切换到 AI 模式")
             : Localized("Switch to Director mode", "切换到导演模式"));
-        if (_audioMode == PrompterAudioMode.Muted) _speechRecognition.Stop();
-        else if (IsLoaded) _ = _speechRecognition.StartAsync(SpeechLanguageCode(), _audioMode == PrompterAudioMode.SystemAudio);
+        if (_audioMode == PrompterAudioMode.Muted)
+        {
+            _speechRecognition.Stop();
+            _candidateContextRecognition.Stop();
+        }
+        else if (IsLoaded) _ = StartAudioRecognitionAsync();
         if (refreshContent) RefreshTurns(showLatest: true);
     }
 
@@ -1014,6 +1084,23 @@ public partial class PrompterWindow : Window
     }
 
     private TimeSpan EndOfTurnPause => TimeSpan.FromSeconds(Math.Clamp(_store.Data.Preferences.SpeechTurnEndPauseSeconds, 1.0, 8.0));
+
+    private async Task StartAudioRecognitionAsync()
+    {
+        _candidateContextRecognition.Stop();
+        if (_audioMode == PrompterAudioMode.Muted) return;
+        var started = await _speechRecognition.StartAsync(SpeechLanguageCode(), systemAudio: true);
+        if (started) await SyncCandidateContextRecognitionAsync();
+    }
+
+    private async Task SyncCandidateContextRecognitionAsync()
+    {
+        _candidateContextRecognition.Stop();
+        if (_audioMode != PrompterAudioMode.SystemAudio || !_store.Data.Preferences.CaptureCandidateAnswerContext) return;
+        await _candidateContextRecognition.StartAsync(SpeechLanguageCode(), systemAudio: false);
+        if (_audioMode != PrompterAudioMode.SystemAudio || !_store.Data.Preferences.CaptureCandidateAnswerContext)
+            _candidateContextRecognition.Stop();
+    }
 
     private void SpeechRecognition_Recognized(string text)
     {
@@ -1029,6 +1116,7 @@ public partial class PrompterWindow : Window
             DirectorQuestionCaptured?.Invoke(text);
             return;
         }
+        RememberInterviewerSpeech(text);
         var now = DateTimeOffset.UtcNow;
         var gap = _lastRecognizedSpeechAt is { } previous ? now - previous : TimeSpan.MaxValue;
         _lastRecognizedSpeechAt = now;
@@ -1134,6 +1222,61 @@ public partial class PrompterWindow : Window
 
     private static string NormalizeSpeech(string value) =>
         new(value.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+
+    private void CandidateContextRecognition_Recognized(string text)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(() => CandidateContextRecognition_Recognized(text)));
+            return;
+        }
+        if (_audioMode != PrompterAudioMode.SystemAudio || !_store.Data.Preferences.CaptureCandidateAnswerContext) return;
+        var clean = text.Trim();
+        if (clean.Length < 2 || UtteranceIntentClassifier.IsFillerOnly(clean) || IsLikelySystemAudioEcho(clean)) return;
+        if (_candidateAnswerFragments.Count > 0)
+        {
+            var last = _candidateAnswerFragments[^1];
+            if (last.Contains(clean, StringComparison.OrdinalIgnoreCase) || clean.Contains(last, StringComparison.OrdinalIgnoreCase))
+                _candidateAnswerFragments[^1] = clean.Length >= last.Length ? clean : last;
+            else
+                _candidateAnswerFragments.Add(clean);
+        }
+        else _candidateAnswerFragments.Add(clean);
+        while (_candidateAnswerFragments.Count > 1 && string.Join("\n", _candidateAnswerFragments).Length > 6_000)
+            _candidateAnswerFragments.RemoveAt(0);
+    }
+
+    private void RememberInterviewerSpeech(string text)
+    {
+        _recentInterviewerFragments.Add(text);
+        if (_recentInterviewerFragments.Count > 6)
+            _recentInterviewerFragments.RemoveRange(0, _recentInterviewerFragments.Count - 6);
+    }
+
+    private bool IsLikelySystemAudioEcho(string text)
+    {
+        var candidate = NormalizeSpeech(text);
+        var interviewer = NormalizeSpeech(string.Join(" ", _recentInterviewerFragments));
+        if (candidate.Length < 4 || interviewer.Length < 4) return false;
+        if (interviewer.Contains(candidate, StringComparison.OrdinalIgnoreCase)) return true;
+        var pieces = candidate.Chunk(Math.Max(3, candidate.Length / 3)).Select(chars => new string(chars)).ToArray();
+        return pieces.Length > 0 && pieces.Count(piece => interviewer.Contains(piece, StringComparison.OrdinalIgnoreCase)) >= Math.Max(1, pieces.Length - 1);
+    }
+
+    private string CandidateAnswerContextPromptBlock()
+    {
+        if (!_store.Data.Preferences.CaptureCandidateAnswerContext || _candidateAnswerFragments.Count == 0) return "";
+        var recent = PromptTokenBudget.Fit(string.Join("\n", _candidateAnswerFragments.TakeLast(12)), 900);
+        if (string.IsNullOrWhiteSpace(recent)) return "";
+        return $"""
+
+
+            Candidate's recent spoken answers (temporary session context):
+            {recent}
+
+            Use this only to resolve follow-up references such as “he”, “it”, “that approach”, or “how did they do it”. The current system-audio transcript is always the interviewer's question. Do not answer the candidate transcript itself and do not invent details beyond it.
+            """;
+    }
 
     private void SpeechRecognition_CandidateSpeechDetected(string text)
     {

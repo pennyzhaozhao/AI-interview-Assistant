@@ -11,6 +11,7 @@ final class ReceiverCoordinator {
     struct DirectorQuestion: Identifiable, Equatable {
         let id: String
         var text: String
+        var imageData: Data?
         var answers: [String]
         let createdAt: Date
 
@@ -60,6 +61,9 @@ final class ReceiverCoordinator {
     private var activeSpeechAnswerStartedAt: Date?
     private var activeSpeechSpeaker: SpeakerLabel = .unknown
     private var lastSpeechUtteranceEndedAt: Date?
+    private var candidateAnswerFragments: [String] = []
+    private var recentInterviewerFragments: [String] = []
+    private var directorHistoryTurns: [String: ConversationTurn] = [:]
     var pendingInterruptQuestion: String?
     private var pendingInterruptSpeaker: SpeakerLabel = .unknown
     private let speechContinuationMergeWindow: TimeInterval = 10.0
@@ -84,6 +88,10 @@ final class ReceiverCoordinator {
 
     let speech = SpeechEngine()
     let volcanoSpeech = VolcanoASREngine()
+    /// Separate microphone route. Its transcripts only enrich follow-up context;
+    /// they never enter `enqueueSpeechQuestion` and therefore cannot trigger an AI answer.
+    let candidateContextSpeech = SpeechEngine()
+    let candidateContextVolcanoSpeech = VolcanoASREngine()
     let tcp = TCPLineConnection()
     let directorServer: TCPLineServer
     private let ownsDirectorServer: Bool
@@ -114,6 +122,14 @@ final class ReceiverCoordinator {
             Task { @MainActor in
                 self?.enqueueSpeechQuestion(utterance)
             }
+        }
+        candidateContextSpeech.capturesCandidateAnswers = true
+        candidateContextVolcanoSpeech.capturesCandidateAnswers = true
+        candidateContextSpeech.onRecognizedUtterance = { [weak self] utterance in
+            Task { @MainActor in self?.rememberCandidateAnswer(utterance.text) }
+        }
+        candidateContextVolcanoSpeech.onRecognizedUtterance = { [weak self] utterance in
+            Task { @MainActor in self?.rememberCandidateAnswer(utterance.text) }
         }
         tcp.onLine = { [weak self] line in
             Task { @MainActor in
@@ -149,6 +165,7 @@ final class ReceiverCoordinator {
         self.modelContext = modelContext
         mode = initialMode
         directorQuestions = []
+        directorHistoryTurns = [:]
         if !directorServer.isRunning {
             directorServer.start()
         }
@@ -183,6 +200,8 @@ final class ReceiverCoordinator {
         activeSpeechAnswerStartedAt = nil
         activeSpeechSpeaker = .unknown
         lastSpeechUtteranceEndedAt = nil
+        candidateAnswerFragments = []
+        recentInterviewerFragments = []
         // Pre-build mock memory once at session start so AI calls don't hit SwiftData every time
         cachedMockMemory = nil
         cachedMockMemory = buildMockTrainingMemory()
@@ -210,6 +229,8 @@ final class ReceiverCoordinator {
         lastSpeechUtteranceEndedAt = nil
         speech.stop()
         volcanoSpeech.stop()
+        candidateContextSpeech.stop()
+        candidateContextVolcanoSpeech.stop()
         activeASRProvider = nil
         tcp.disconnect()
         if ownsDirectorServer {
@@ -269,6 +290,8 @@ final class ReceiverCoordinator {
             if !didStart {
                 activeASRProvider = nil
                 aiEnabled = false
+            } else if aiEnabled {
+                await startCandidateAnswerContextCapture()
             }
         } else {
             disableAI()
@@ -295,7 +318,43 @@ final class ReceiverCoordinator {
         activeSpeechSpeaker = .unknown
         speech.stop()
         volcanoSpeech.stop()
+        candidateContextSpeech.stop()
+        candidateContextVolcanoSpeech.stop()
         activeASRProvider = nil
+    }
+
+    private var shouldCaptureCandidateAnswerContext: Bool {
+        UserDefaults.standard.bool(forKey: AppPreferenceKey.captureCandidateAnswerContext)
+            && audioSource == .system
+    }
+
+    private func startCandidateAnswerContextCapture() async {
+        candidateContextSpeech.stop()
+        candidateContextVolcanoSpeech.stop()
+        guard shouldCaptureCandidateAnswerContext, aiEnabled else { return }
+        switch activeOrPreferredASRProvider {
+        case .apple:
+            candidateContextSpeech.languageCode = effectiveSpeechLanguageCode
+            candidateContextSpeech.audioSource = .microphone
+            _ = await candidateContextSpeech.start()
+            if !aiEnabled || !shouldCaptureCandidateAnswerContext { candidateContextSpeech.stop() }
+        case .volcano:
+            var config = VolcanoASREngine.builtinConfig(language: effectiveSpeechLanguageCode)
+            config.hotWords = extractHotWords(from: session?.context ?? "")
+            candidateContextVolcanoSpeech.languageCode = effectiveSpeechLanguageCode
+            candidateContextVolcanoSpeech.audioSource = .microphone
+            candidateContextVolcanoSpeech.updateConfig(config)
+            let started = await candidateContextVolcanoSpeech.start()
+            if !started, aiEnabled, shouldCaptureCandidateAnswerContext {
+                candidateContextSpeech.languageCode = effectiveSpeechLanguageCode
+                candidateContextSpeech.audioSource = .microphone
+                _ = await candidateContextSpeech.start()
+            }
+            if !aiEnabled || !shouldCaptureCandidateAnswerContext {
+                candidateContextVolcanoSpeech.stop()
+                candidateContextSpeech.stop()
+            }
+        }
     }
 
     private func startAppleSpeech() async -> Bool {
@@ -317,6 +376,7 @@ final class ReceiverCoordinator {
             speech.statusText = L.t("🙋 You are answering")
             return
         }
+        if audioSource == .system { rememberInterviewerSpeech(clean) }
         let isMicrophoneHeuristicEnabled = audioSource == .microphone && SpeechProtectionPolicy.heuristicsEnabled
         if isMicrophoneHeuristicEnabled,
            utterance.speaker == .unknown,
@@ -618,14 +678,39 @@ final class ReceiverCoordinator {
     }
 
     @discardableResult
-    private func appendControllerQuestion(_ clean: String) -> DirectorQuestion {
+    private func appendControllerQuestion(_ clean: String, imageData: Data? = nil) -> DirectorQuestion {
         if let last = directorQuestions.last,
-           last.text.trimmingCharacters(in: .whitespacesAndNewlines) == clean {
+           last.text.trimmingCharacters(in: .whitespacesAndNewlines) == clean,
+           last.imageData == imageData {
             return last
         }
-        let item = DirectorQuestion(id: UUID().uuidString, text: clean, answers: [], createdAt: .now)
+        let item = DirectorQuestion(id: UUID().uuidString, text: clean, imageData: imageData, answers: [], createdAt: .now)
         directorQuestions.append(item)
-        directorServer.send(DirectorPacket(kind: .question, questionID: item.id, text: clean, mode: mode, hostBoardOpen: true))
+        if mode == .director {
+            let turn = ConversationTurn(
+                question: clean,
+                answer: "",
+                category: L.t("Director Mode"),
+                speakerLabel: .interviewer,
+                screenshotData: imageData,
+                session: session
+            )
+            session?.turns.append(turn)
+            modelContext?.insert(turn)
+            directorHistoryTurns[item.id] = turn
+            session?.updatedAt = .now
+            try? modelContext?.save()
+        }
+        directorServer.send(DirectorPacket(
+            kind: .question,
+            questionID: item.id,
+            text: clean,
+            imageBase64: imageData?.base64EncodedString(),
+            imageMimeType: imageData == nil ? nil : "image/jpeg",
+            imageURL: imageData == nil ? nil : "/image?id=\(item.id)",
+            mode: mode,
+            hostBoardOpen: true
+        ))
         return item
     }
 
@@ -636,6 +721,11 @@ final class ReceiverCoordinator {
             let targetID = packet.questionID ?? directorQuestions.last?.id
             guard let targetID, let index = directorQuestions.firstIndex(where: { $0.id == targetID }) else { return }
             directorQuestions[index].answers.append(text)
+            if let turn = directorHistoryTurns[targetID] {
+                turn.answer = directorQuestions[index].renderedAnswer
+                session?.updatedAt = .now
+                try? modelContext?.save()
+            }
             if index == directorQuestions.indices.last && mode == .director {
                 lastQuestion = directorQuestions[index].text
                 prompterText = lastQuestion
@@ -653,7 +743,16 @@ final class ReceiverCoordinator {
 
     private func directorSnapshot() -> DirectorPacket {
         let last = directorQuestions.last
-        return DirectorPacket(kind: .snapshot, questionID: last?.id, text: last?.text, mode: mode, hostBoardOpen: true)
+        return DirectorPacket(
+            kind: .snapshot,
+            questionID: last?.id,
+            text: last?.text,
+            imageBase64: last?.imageData?.base64EncodedString(),
+            imageMimeType: last?.imageData == nil ? nil : "image/jpeg",
+            imageURL: last?.imageData == nil ? nil : "/image?id=\(last?.id ?? "latest")",
+            mode: mode,
+            hostBoardOpen: true
+        )
     }
 
     #if os(macOS)
@@ -676,17 +775,23 @@ final class ReceiverCoordinator {
     /// - Parameter imagesJPEG: the captured screenshots, sent with the question to providers that
     ///   accept images, so figure options and the real option layout are visible to the model.
     func askScreenshotQuestion(rawText: String, imagesJPEG: [Data] = []) async {
-        let images = canSendImagesToAI ? imagesJPEG : []
         var trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if mode == .director, let screenshot = imagesJPEG.last {
+            let label = L.t("Screenshot")
+            _ = appendControllerQuestion(label, imageData: screenshot)
+            lastQuestion = label
+            prompterText = label
+            aiText = ""
+            lastUpdatedAt = .now
+            return
+        }
+        let images = canSendImagesToAI ? imagesJPEG : []
         // A pure figure question can have no OCR text at all; the attached image carries it.
         if trimmed.isEmpty, !images.isEmpty {
             trimmed = L.t("(The question is in the attached screenshot.)")
         }
         guard !trimmed.isEmpty else { return }
-        if mode == .director {
-            publishDirectorQuestion(trimmed)
-            return
-        }
+        if mode == .director { publishDirectorQuestion(trimmed); return }
         let answerLanguageCode = configuredAnswerLanguageCode
         let screenshotData = currentScreenshotPNGData()
         pendingCodeRawQuestion = trimmed
@@ -834,6 +939,7 @@ final class ReceiverCoordinator {
             }
             // Per-knowledge-base custom instructions (the user's own answer preferences).
             prompt += KnowledgeFormatter.instructionsBlock(knowledgeBases, activeIDs: session.activeKBIds)
+            prompt += candidateAnswerContextPromptBlock()
             let answerLanguageCode = configuredAnswerLanguageCode
             prompt += answerLanguageCode == "zh-CN"
                 ? "\n\nOUTPUT LANGUAGE (MANDATORY): Use Simplified Chinese for the entire answer. The captured question may be in English, but the answer must still be Chinese."
@@ -918,6 +1024,51 @@ final class ReceiverCoordinator {
             rawValue: UserDefaults.standard.string(forKey: AppPreferenceKey.interviewerLanguage) ?? ""
         ) ?? .followApp
         return configuredLanguage.speechCode(appLanguage: appLanguage)
+    }
+
+    private func rememberInterviewerSpeech(_ text: String) {
+        recentInterviewerFragments.append(text)
+        if recentInterviewerFragments.count > 6 {
+            recentInterviewerFragments.removeFirst(recentInterviewerFragments.count - 6)
+        }
+    }
+
+    private func rememberCandidateAnswer(_ text: String) {
+        guard shouldCaptureCandidateAnswerContext, aiEnabled else { return }
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.count > 1, !SpeechProtectionPolicy.isFillerOnly(clean) else { return }
+        let interviewerAudio = recentInterviewerFragments.joined(separator: " ")
+        if !interviewerAudio.isEmpty,
+           SpeechProtectionPolicy.answerOverlap(clean, interviewerAudio) >= 0.72 {
+            return
+        }
+        if let last = candidateAnswerFragments.last,
+           last.localizedCaseInsensitiveContains(clean) || clean.localizedCaseInsensitiveContains(last) {
+            candidateAnswerFragments[candidateAnswerFragments.count - 1] = clean.count >= last.count ? clean : last
+        } else {
+            candidateAnswerFragments.append(clean)
+        }
+        while candidateAnswerFragments.joined(separator: "\n").count > 6_000,
+              candidateAnswerFragments.count > 1 {
+            candidateAnswerFragments.removeFirst()
+        }
+    }
+
+    private func candidateAnswerContextPromptBlock() -> String {
+        guard shouldCaptureCandidateAnswerContext, !candidateAnswerFragments.isEmpty else { return "" }
+        let recent = PromptTokenBudget.fit(
+            candidateAnswerFragments.suffix(12).joined(separator: "\n"),
+            maxTokens: 900
+        )
+        guard !recent.isEmpty else { return "" }
+        return """
+
+
+        Candidate's recent spoken answers (temporary session context):
+        \(recent)
+
+        Use this only to resolve follow-up references such as “he”, “it”, “that approach”, or “how did they do it”. The current system-audio transcript is always the interviewer's question. Do not answer the candidate transcript itself and do not invent details beyond it.
+        """
     }
 
     private func enrichedSystemPrompt(for session: InterviewSession, question: String) async -> (prompt: String, preparedAnswers: [PreparedQA]) {

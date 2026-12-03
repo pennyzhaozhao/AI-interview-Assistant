@@ -32,7 +32,6 @@ struct SetupView: View {
     @State private var showMockOptions = false
     @State private var mockQuestionCount = 6
     @State private var mockQuestionCountText = "6"
-    @AppStorage(AppPreferenceKey.mockInterviewLanguage) private var mockInterviewLanguageRaw = MockInterviewLanguage.followApp.rawValue
     @AppStorage(AppPreferenceKey.interviewerLanguage) private var interviewerLanguageRaw = MockInterviewLanguage.followApp.rawValue
     #if os(macOS)
     @AppStorage(AppPreferenceKey.hideDockIcon) private var hideDockIcon = false
@@ -229,8 +228,8 @@ struct SetupView: View {
         mockQuestionCountText = "\(mockQuestionCount)"
     }
 
-    private var mockInterviewLanguage: MockInterviewLanguage {
-        MockInterviewLanguage(rawValue: mockInterviewLanguageRaw) ?? .followApp
+    private var interviewerLanguage: MockInterviewLanguage {
+        MockInterviewLanguage(rawValue: interviewerLanguageRaw) ?? .followApp
     }
 
     private func openMockInterview(questionCount: Int) {
@@ -246,7 +245,7 @@ struct SetupView: View {
                 role: role,
                 jobDescription: jobDescription,
                 activeKBIds: activeIDs,
-                language: mockInterviewLanguage,
+                language: interviewerLanguage,
                 questionCount: questionCount
             )
         )

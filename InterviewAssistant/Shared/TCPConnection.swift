@@ -26,6 +26,11 @@ struct DirectorPacket: Codable, Sendable {
     var kind: Kind
     var questionID: String? = nil
     var text: String? = nil
+    /// Original screenshot payload. Kept separate from OCR text so controllers can
+    /// display the exact pixels captured by the Host.
+    var imageBase64: String? = nil
+    var imageMimeType: String? = nil
+    var imageURL: String? = nil
     var mode: DirectorMode? = nil
     var hostBoardOpen: Bool? = nil
     var createdAt: Date = .now
@@ -203,6 +208,8 @@ final class TCPLineServer {
     private let port: UInt16
     private let advertisesBonjour: Bool
     private var restartTask: Task<Void, Never>?
+    private var imagePayloads: [String: (data: Data, mimeType: String)] = [:]
+    private var imagePayloadOrder: [String] = []
 
     init(port: UInt16 = 9999, advertisesBonjour: Bool = true) {
         self.port = port
@@ -266,9 +273,22 @@ final class TCPLineServer {
     }
 
     func send(_ packet: DirectorPacket) {
+        cacheImage(from: packet)
         guard let data = try? JSONEncoder.director.encode(packet),
               let line = String(data: data, encoding: .utf8) else { return }
         sendLine(line)
+    }
+
+    private func cacheImage(from packet: DirectorPacket) {
+        guard let id = packet.questionID,
+              let encoded = packet.imageBase64,
+              let data = Data(base64Encoded: encoded) else { return }
+        imagePayloads[id] = (data, packet.imageMimeType ?? "image/jpeg")
+        imagePayloadOrder.removeAll { $0 == id }
+        imagePayloadOrder.append(id)
+        while imagePayloadOrder.count > 40 {
+            imagePayloads.removeValue(forKey: imagePayloadOrder.removeFirst())
+        }
     }
 
     func stop() {
@@ -366,10 +386,27 @@ final class TCPLineServer {
         let body = String(text[bodyStart...])
         guard body.utf8.count >= contentLength else { return false }
 
-        if method == "GET" && path == "/" {
+        if method == "GET" && (path == "/" || path.hasPrefix("/?")) {
             sendHTTP(200, contentType: "text/html; charset=utf-8", body: Self.controllerWebPage, on: connection)
+        } else if method == "GET" && path.hasPrefix("/image") {
+            let requestedID = path.components(separatedBy: "id=").dropFirst().first?
+                .components(separatedBy: "&").first
+            let cached = requestedID.flatMap { imagePayloads[$0] }
+            let packet = stateProvider?() ?? DirectorPacket(kind: .snapshot)
+            let fallbackData = packet.imageBase64.flatMap { Data(base64Encoded: $0) }
+            guard let body = cached?.data ?? fallbackData else {
+                sendHTTP(404, contentType: "text/plain", body: "Image not found", on: connection)
+                return true
+            }
+            sendHTTPData(200, contentType: cached?.mimeType ?? packet.imageMimeType ?? "image/jpeg", body: body, on: connection)
         } else if method == "GET" && path == "/state" {
-            let packet = stateProvider?() ?? DirectorPacket(kind: .snapshot, mode: .director, hostBoardOpen: false)
+            var packet = stateProvider?() ?? DirectorPacket(kind: .snapshot, mode: .director, hostBoardOpen: false)
+            // Keep polling responses small and let the browser fetch image bytes separately.
+            // This is substantially more reliable on mobile Safari than a large Base64 JSON field.
+            if packet.imageBase64 != nil {
+                packet.imageURL = "/image?id=\(packet.questionID ?? "latest")"
+                packet.imageBase64 = nil
+            }
             let payload = (try? JSONEncoder.director.encode(packet)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
             sendHTTP(200, contentType: "application/json", body: payload, on: connection)
         } else if method == "POST" && path == "/send",
@@ -384,9 +421,12 @@ final class TCPLineServer {
     }
 
     private func sendHTTP(_ status: Int, contentType: String, body: String, on connection: NWConnection) {
-        let bodyData = Data(body.utf8)
+        sendHTTPData(status, contentType: contentType, body: Data(body.utf8), on: connection)
+    }
+
+    private func sendHTTPData(_ status: Int, contentType: String, body bodyData: Data, on connection: NWConnection) {
         let reason = status == 200 ? "OK" : "Not Found"
-        let header = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: \(contentType)\r\nContent-Length: \(bodyData.count)\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+        let header = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: \(contentType)\r\nContent-Length: \(bodyData.count)\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store, no-cache, must-revalidate\r\nPragma: no-cache\r\nConnection: close\r\n\r\n"
         var response = Data(header.utf8)
         response.append(bodyData)
         connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
@@ -394,9 +434,9 @@ final class TCPLineServer {
 
     private static let controllerWebPageEnglish = """
     <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Director Mode</title>
-    <style>*{box-sizing:border-box}body{margin:0;background:#f7f8fb;color:#111;font:16px -apple-system,BlinkMacSystemFont,sans-serif}.wrap{max-width:760px;margin:auto;padding:24px}h1{font-size:34px}.status{color:#ef3434;font-weight:700}.card{background:#fff;border-radius:16px;padding:20px;margin:16px 0;box-shadow:0 8px 30px #0000000d}.q{min-height:110px;font-size:20px;white-space:pre-wrap}.nav{display:flex;justify-content:space-between;align-items:center}textarea{width:100%;min-height:180px;border:1px solid #ddd;border-radius:12px;padding:14px;font:16px ui-monospace,monospace}button{border:0;border-radius:10px;background:#111;color:#fff;padding:12px 22px;font-weight:700}.muted{color:#777;font-size:13px}</style></head>
-    <body><main class="wrap"><h1>Director Mode</h1><div id="status" class="status">Connecting…</div><section class="card"><div class="nav"><button onclick="move(-1)">‹</button><b>Question</b><button onclick="move(1)">›</button></div><p id="question" class="q"></p><div id="count" class="muted"></div></section><section class="card"><textarea id="answer" placeholder="Send Markdown content…"></textarea><div class="nav"><span class="muted">Markdown supported</span><button onclick="sendAnswer()">Send</button></div></section></main>
-    <script>let history=[],index=-1,last='',mode='director',boardOpen=false;async function refresh(){try{let s=await(await fetch('/state',{cache:'no-store'})).json();mode=s.mode||'director';boardOpen=s.hostBoardOpen===true;document.getElementById('status').textContent=boardOpen?(mode==='ai'?'Host opened the prompt board · AI mode':'Host opened the prompt board · Director mode'):'Host closed the prompt board';if(s.questionID&&s.questionID!==last){last=s.questionID;history.push({id:s.questionID,text:s.text||''});index=history.length-1;render()}}catch(e){document.getElementById('status').textContent='Disconnected'}}function render(){let q=history[index];document.getElementById('question').textContent=q?.text||'';document.getElementById('count').textContent=history.length?`${index+1} / ${history.length}`:''}function move(n){index=Math.max(0,Math.min(history.length-1,index+n));render()}async function sendAnswer(){if(!boardOpen){alert('Host closed the prompt board');return}if(mode==='ai'){alert('Host is in AI mode');return}let q=history[index],v=document.getElementById('answer').value.trim();if(!v)return;let d=new Date().toISOString().split('.')[0]+'Z';await fetch('/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'answer',questionID:q?.id,text:v,createdAt:d})});document.getElementById('answer').value=''}setInterval(refresh,800);refresh()</script></body></html>
+    <style>*{box-sizing:border-box}body{margin:0;background:#f7f8fb;color:#111;font:16px -apple-system,BlinkMacSystemFont,sans-serif}.wrap{max-width:760px;margin:auto;padding:24px}h1{font-size:34px}.status{color:#ef3434;font-weight:700}.card{background:#fff;border-radius:16px;padding:20px;margin:16px 0;box-shadow:0 8px 30px #0000000d}.q{min-height:110px;font-size:20px;white-space:pre-wrap}.shot{display:block;width:100%;max-height:58vh;object-fit:contain;border-radius:12px;background:#111;cursor:zoom-in}.nav{display:flex;justify-content:space-between;align-items:center}textarea{width:100%;min-height:180px;border:1px solid #ddd;border-radius:12px;padding:14px;font:16px ui-monospace,monospace}button{border:0;border-radius:10px;background:#111;color:#fff;padding:12px 22px;font-weight:700}.muted{color:#777;font-size:13px}.lightbox{position:fixed;inset:0;background:#000d;display:none;align-items:center;justify-content:center;padding:20px;z-index:20;cursor:zoom-out}.lightbox.open{display:flex}.lightbox img{max-width:100%;max-height:100%;object-fit:contain}</style></head>
+    <body><main class="wrap"><h1>Director Mode</h1><div id="status" class="status">Connecting…</div><section class="card"><div class="nav"><button onclick="move(-1)">‹</button><b>Question</b><button onclick="move(1)">›</button></div><div id="question" class="q"></div><div id="count" class="muted"></div></section><section class="card"><textarea id="answer" placeholder="Send Markdown content…"></textarea><div class="nav"><span class="muted">Markdown supported</span><button onclick="sendAnswer()">Send</button></div></section></main><div id="lightbox" class="lightbox" onclick="closeImage()"><img id="fullImage" alt="Screenshot"></div>
+    <script>let history=[],index=-1,last='',mode='director',boardOpen=false;async function refresh(){try{let s=await(await fetch('/state',{cache:'no-store'})).json();mode=s.mode||'director';boardOpen=s.hostBoardOpen===true;document.getElementById('status').textContent=boardOpen?(mode==='ai'?'Host opened the prompt board · AI mode':'Host opened the prompt board · Director mode'):'Host closed the prompt board';if(s.questionID&&s.questionID!==last){last=s.questionID;history.push({id:s.questionID,text:s.text||'',imageBase64:s.imageBase64||'',imageMimeType:s.imageMimeType||'image/jpeg',imageURL:s.imageURL||''});index=history.length-1;render()}}catch(e){document.getElementById('status').textContent='Disconnected'}}function imageSource(q){if(q?.imageURL)return q.imageURL+'&v='+encodeURIComponent(q.id);return q?.imageBase64?`data:${q.imageMimeType};base64,${q.imageBase64}`:''}function render(){let q=history[index],box=document.getElementById('question'),src=imageSource(q);box.replaceChildren();if(src){let img=document.createElement('img');img.className='shot';img.alt='Screenshot';img.src=src;img.onclick=()=>openImage(img.src);img.onerror=()=>{box.textContent=q?.text||'Screenshot failed to load'};box.appendChild(img)}else{box.textContent=q?.text||''}document.getElementById('count').textContent=history.length?`${index+1} / ${history.length}`:''}function openImage(src){document.getElementById('fullImage').src=src;document.getElementById('lightbox').classList.add('open')}function closeImage(){document.getElementById('lightbox').classList.remove('open')}function move(n){index=Math.max(0,Math.min(history.length-1,index+n));render()}async function sendAnswer(){if(!boardOpen){alert('Host closed the prompt board');return}if(mode==='ai'){alert('Host is in AI mode');return}let q=history[index],v=document.getElementById('answer').value.trim();if(!v)return;let d=new Date().toISOString().split('.')[0]+'Z';await fetch('/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'answer',questionID:q?.id,text:v,createdAt:d})});document.getElementById('answer').value=''}setInterval(refresh,800);refresh()</script></body></html>
     """
 
     private static var controllerWebPage: String {

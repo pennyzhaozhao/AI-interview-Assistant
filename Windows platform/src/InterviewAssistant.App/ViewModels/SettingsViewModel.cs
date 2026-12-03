@@ -19,9 +19,9 @@ public sealed class SettingsViewModel : PageViewModel
     private string _apiKey = "";
     private bool _hidePrompterFromCapture = true;
     private bool _hideTaskbarIconDuringInterview;
+    private bool _captureCandidateAnswerContext;
     private string _language = "English";
     private string _theme = "Dark";
-    private string _mockInterviewLanguageCode = "followApp";
     private string _interviewerLanguageCode = "followApp";
     private bool _refreshingSpeechLanguages;
     private string _screenshotMode = "Preset region";
@@ -61,6 +61,7 @@ public sealed class SettingsViewModel : PageViewModel
         LoadSelectedProvider();
         _hidePrompterFromCapture = _store.Data.Preferences.HidePrompterFromCapture;
         _hideTaskbarIconDuringInterview = _store.Data.Preferences.HideTaskbarIconDuringInterview;
+        _captureCandidateAnswerContext = _store.Data.Preferences.CaptureCandidateAnswerContext;
         _language = DecodeLanguage(_store.Data.Preferences.Language);
         _theme = DecodeTheme(_store.Data.Preferences.Theme);
         _prompterBackgroundColor = _store.Data.Preferences.PrompterBackgroundColor;
@@ -69,7 +70,6 @@ public sealed class SettingsViewModel : PageViewModel
         _prompterFontSize = _store.Data.Preferences.PrompterFontSize;
         _prompterWidth = _store.Data.Preferences.PrompterWidth;
         _prompterHeight = _store.Data.Preferences.PrompterHeight;
-        _mockInterviewLanguageCode = NormalizeSpeechLanguage(_store.Data.Preferences.MockInterviewLanguage);
         _interviewerLanguageCode = NormalizeSpeechLanguage(_store.Data.Preferences.InterviewerLanguage);
         RefreshSpeechLanguages();
         _screenshotMode = DecodeScreenshotMode(_store.Data.Preferences.ScreenshotMode);
@@ -285,19 +285,6 @@ public sealed class SettingsViewModel : PageViewModel
         catch { return fallback; }
     }
 
-    public string MockInterviewLanguage
-    {
-        get => SpeechLanguageName(_mockInterviewLanguageCode);
-        set
-        {
-            var code = SpeechLanguageCode(value);
-            if (code is null || code == _mockInterviewLanguageCode) return;
-            _mockInterviewLanguageCode = code;
-            OnPropertyChanged();
-            SavePreference(p => p.MockInterviewLanguage = code);
-        }
-    }
-
     public string InterviewerLanguage
     {
         get => SpeechLanguageName(_interviewerLanguageCode);
@@ -336,7 +323,6 @@ public sealed class SettingsViewModel : PageViewModel
             foreach (var name in pauseNames) SpeechTurnPauseNames.Add(name);
         }
         _refreshingSpeechLanguages = false;
-        OnPropertyChanged(nameof(MockInterviewLanguage));
         OnPropertyChanged(nameof(InterviewerLanguage));
         OnPropertyChanged(nameof(ResumeAIMode));
         OnPropertyChanged(nameof(SpeechTurnPause));
@@ -432,6 +418,16 @@ public sealed class SettingsViewModel : PageViewModel
     {
         get => _hideTaskbarIconDuringInterview;
         set { if (SetProperty(ref _hideTaskbarIconDuringInterview, value)) SavePreference(p => p.HideTaskbarIconDuringInterview = value); }
+    }
+
+    public bool CaptureCandidateAnswerContext
+    {
+        get => _captureCandidateAnswerContext;
+        set
+        {
+            if (!SetProperty(ref _captureCandidateAnswerContext, value)) return;
+            SavePreference(p => p.CaptureCandidateAnswerContext = value);
+        }
     }
 
     public string SpeechRecognitionEngine

@@ -14,10 +14,10 @@ struct SettingsView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage(AppPreferenceKey.themeMode) private var themeMode = AppThemeMode.dark.rawValue
     @AppStorage(AppPreferenceKey.language) private var language = AppLanguage.english.rawValue
-    @AppStorage(AppPreferenceKey.mockInterviewLanguage) private var mockInterviewLanguageRaw = MockInterviewLanguage.followApp.rawValue
     @AppStorage(AppPreferenceKey.interviewerLanguage) private var interviewerLanguageRaw = MockInterviewLanguage.followApp.rawValue
     @AppStorage(AppPreferenceKey.resumeAIProcessing) private var resumeAIProcessingRaw = ResumeAIMode.ask.rawValue
     @AppStorage(AppPreferenceKey.speechTurnEndPauseSeconds) private var speechTurnEndPauseSeconds = SpeechTurnPolicy.defaultEndOfTurnPause
+    @AppStorage(AppPreferenceKey.captureCandidateAnswerContext) private var captureCandidateAnswerContext = false
     @State private var showingStoragePicker = false
     @State private var showingClearDataConfirmation = false
     @State private var showingStorageMessage = false
@@ -112,15 +112,7 @@ struct SettingsView: View {
 
             settingsSection(L.t("AI")) {
                 VStack(alignment: .leading, spacing: 12) {
-                    preferenceCardRow(title: L.t("Mock Interviewer Language"), icon: "person.wave.2", tint: Color.appPrimary) {
-                        PremiumMenuPicker(
-                            selection: $mockInterviewLanguageRaw,
-                            options: MockInterviewLanguage.allCases.map { ($0.rawValue, $0.title) },
-                            minWidth: preferencePickerWidth
-                        )
-                    }
-
-                    preferenceCardRow(title: L.t("Interviewer Speech Language"), icon: "waveform.and.mic", tint: Color.appPrimary) {
+                    preferenceCardRow(title: L.t("Interviewer Language"), icon: "waveform.and.mic", tint: Color.appPrimary) {
                         PremiumMenuPicker(
                             selection: $interviewerLanguageRaw,
                             options: MockInterviewLanguage.allCases.map { ($0.rawValue, $0.title) },
@@ -129,6 +121,8 @@ struct SettingsView: View {
                     }
 
                     speechTurnPauseCard
+
+                    candidateAnswerContextCard
 
                     preferenceCardRow(title: L.t("Organize uploaded resumes with AI"), icon: "person.text.rectangle", tint: Color.appPrimary) {
                         PremiumMenuPicker(
@@ -358,6 +352,23 @@ struct SettingsView: View {
                 )
             }
             Text(L.t("The interviewer's speech is treated as one question until they stay quiet this long. Use the manual trigger to answer right away."))
+                .font(.system(size: 12))
+                .foregroundStyle(Color.appMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(cardBackground(radius: 20))
+    }
+
+    private var candidateAnswerContextCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            preferenceRow(title: L.t("Capture My Answers as Context"), icon: "waveform.and.mic", tint: Color.appPrimary) {
+                Toggle("", isOn: $captureCandidateAnswerContext)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+            }
+            Text(L.t("The prompter still answers only system audio. Microphone speech is kept in a limited session cache so AI can understand follow-up questions."))
                 .font(.system(size: 12))
                 .foregroundStyle(Color.appMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -891,6 +902,7 @@ private struct PrompterThemeSettingsView: View {
         .scrollContentBackground(.hidden)
         .background(Color.appBG.ignoresSafeArea())
         .navigationTitle(L.t("Prompter Theme"))
+        .navigationBarBackButtonHidden(true)
         .onAppear {
             #if os(macOS)
             showFloatingPreview()
