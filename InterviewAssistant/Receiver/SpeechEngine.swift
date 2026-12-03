@@ -28,6 +28,9 @@ final class SpeechEngine {
     var onRecognizedText: ((String) -> Void)?
     var onRecognizedUtterance: ((RecognizedUtterance) -> Void)?
     var answerTextProvider: (() -> String)?
+    /// Candidate-context capture transcribes the microphone without routing it through
+    /// the normal interviewer/candidate rejection path. Its owner never submits these results as questions.
+    var capturesCandidateAnswers = false
     var canForceTrigger: Bool { !speechBuffer.isEmpty }
 
     /// Recreated on every start so it picks up the current input device. A long-lived engine keeps
@@ -462,7 +465,7 @@ final class SpeechEngine {
             var speaker: SpeakerLabel = .unknown
             var speakerScore: Float?
             var interviewerSamples: [Float]?
-            if self.audioSource == .microphone {
+            if self.audioSource == .microphone && !self.capturesCandidateAnswers {
                 let overlap = Float(SpeechProtectionPolicy.answerOverlap("", self.answerTextProvider?() ?? ""))
                 if let result = await SpeakerVerificationService.shared.analyze(
                     buffers: buffers.map(SendablePCMBuffer.init),
@@ -486,6 +489,7 @@ final class SpeechEngine {
             }
             if let text, text.trimmingCharacters(in: .whitespacesAndNewlines).count > 1 {
                 if self.audioSource == .microphone,
+                   !self.capturesCandidateAnswers,
                    interviewerSamples == nil,
                    speaker != .interviewer {
                     let overlap = Float(SpeechProtectionPolicy.answerOverlap(text, self.answerTextProvider?() ?? ""))

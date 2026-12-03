@@ -116,7 +116,12 @@ public sealed class InterviewHistoryItem(InterviewSessionModel model) : Observab
     public string QuestionCountText => LocalizationManager.Instance.IsChinese
         ? $"{QuestionCount} 个问题"
         : $"{QuestionCount} {(QuestionCount == 1 ? "question" : "questions")}";
-    public string Kind => LocalizationManager.Text(model.Kind == "mock" ? "Mock Interview" : "Formal Interview");
+    public string Kind => LocalizationManager.Text(model.Kind switch
+    {
+        "mock" => "Mock Interview",
+        "director" => "Director Mode",
+        _ => "Formal Interview"
+    });
     public bool IsMock => model.Kind == "mock";
     public string ScoreText => $"{model.OverallScore}/100";
     public string StrengthsText => model.StrengthsText;

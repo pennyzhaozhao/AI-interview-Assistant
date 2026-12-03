@@ -47,6 +47,18 @@
             </Style>
           </Button.Style>
         </Button>
+        <Button Content="{loc:Loc Key=Director Mode}" Command="{Binding SetKindCommand}" CommandParameter="director" Padding="14,0" Height="34" Margin="4,0,0,0">
+          <Button.Style>
+            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding SelectedKind}" Value="director">
+                  <Setter Property="Background" Value="{DynamicResource PrimaryBrush}"/>
+                  <Setter Property="Foreground" Value="White"/>
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </Button.Style>
+        </Button>
       </StackPanel>
       <Grid Grid.Row="2" Margin="0,18,0,0">
         <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource InputStyle}" Padding="42,11,14,11"/>

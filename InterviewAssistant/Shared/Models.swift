@@ -4,6 +4,7 @@ import SwiftData
 enum InterviewSessionKind: String, CaseIterable, Identifiable {
     case formal
     case mock
+    case director
 
     var id: String { rawValue }
 
@@ -11,6 +12,7 @@ enum InterviewSessionKind: String, CaseIterable, Identifiable {
         switch self {
         case .formal: return L.t("Formal Interview")
         case .mock: return L.t("Mock Interview")
+        case .director: return L.t("Director Mode")
         }
     }
 }

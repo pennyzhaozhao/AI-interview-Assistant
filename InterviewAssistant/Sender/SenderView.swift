@@ -4,12 +4,15 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
 
 struct SenderView: View {
     private struct RemoteQuestion: Identifiable, Equatable {
         let id: String
         let text: String
+        let imageData: Data?
         var answers: [String] = []
     }
 
@@ -31,6 +34,7 @@ struct SenderView: View {
     @State private var hostSession: InterviewSession?
     @State private var hostBoardActive = false
     @State private var contentWidth: CGFloat = 1000
+    @State private var previewImage: DirectorImagePreview?
     #if os(macOS)
     @State private var floatingReceiver: NSWindowController?
     #endif
@@ -97,6 +101,9 @@ struct SenderView: View {
             }
         }
         #endif
+        .sheet(item: $previewImage) { item in
+            DirectorReceivedImageView(data: item.data)
+        }
     }
 
     private var header: some View {
@@ -185,8 +192,17 @@ struct SenderView: View {
             }
             HStack(spacing: 16) {
                 navButton("chevron.left", enabled: selectedQuestion > 0) { selectedQuestion -= 1 }
-                Text(currentQuestion?.text ?? "").font(.system(size: isCompact ? 20 : 27, weight: .medium))
-                    .frame(maxWidth: .infinity, minHeight: 100, alignment: .leading).textSelection(.enabled)
+                Group {
+                    if let data = currentQuestion?.imageData, let image = directorPlatformImage(data: data) {
+                        Button { previewImage = DirectorImagePreview(data: data) } label: {
+                            image.resizable().scaledToFit().frame(maxHeight: 420)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                        }.buttonStyle(.plain)
+                    } else {
+                        Text(currentQuestion?.text ?? "").font(.system(size: isCompact ? 20 : 27, weight: .medium))
+                            .frame(maxWidth: .infinity, minHeight: 100, alignment: .leading).textSelection(.enabled)
+                    }
+                }.frame(maxWidth: .infinity)
                 navButton("chevron.right", enabled: selectedQuestion + 1 < questions.count) { selectedQuestion += 1 }
             }
             Text(questions.isEmpty ? L.t("Waiting for the Host to hear or capture a question") : "\(selectedQuestion + 1) / \(questions.count)")
@@ -245,7 +261,7 @@ struct SenderView: View {
             return L.t("Waiting for host connection")
         }
     }
-    private var controllerURL: String { "http://\(localIP):9999" }
+    private var controllerURL: String { "http://\(localIP):9999/?v=director-image-2" }
     private var isCompact: Bool { horizontalSizeClass == .compact }
     /// IP card and web-controller card side by side unless the content area is too narrow.
     private var usesTwoColumns: Bool { !isCompact && contentWidth >= 720 }
@@ -288,11 +304,13 @@ struct SenderView: View {
             showToast(mode == .ai ? L.t("User switched to AI mode") : L.t("User switched to Director mode"))
         }
         guard packet.kind == .question || packet.kind == .snapshot,
-              let id = packet.questionID, let text = packet.text else { return }
+              let id = packet.questionID else { return }
+        let text = packet.text ?? ""
+        let imageData = packet.imageBase64.flatMap { Data(base64Encoded: $0) }
         if let index = questions.firstIndex(where: { $0.id == id }) {
-            questions[index] = RemoteQuestion(id: id, text: text, answers: questions[index].answers)
+            questions[index] = RemoteQuestion(id: id, text: text, imageData: imageData, answers: questions[index].answers)
         } else {
-            questions.append(RemoteQuestion(id: id, text: text)); selectedQuestion = questions.count - 1
+            questions.append(RemoteQuestion(id: id, text: text, imageData: imageData)); selectedQuestion = questions.count - 1
         }
     }
 
@@ -311,7 +329,7 @@ struct SenderView: View {
 
     @MainActor private func startHostBoard() {
         hostBoardActive = true
-        let session = InterviewSession(title: "Director Mode", role: "Director Mode")
+        let session = InterviewSession(title: "Director Mode", role: "Director Mode", kind: .director)
         modelContext.insert(session); try? modelContext.save(); hostSession = session
         #if os(macOS)
         NSApp.windows.compactMap { $0 as? PrompterPanel }.forEach { $0.close() }
@@ -337,6 +355,42 @@ struct SenderView: View {
                 landingServer.send(DirectorPacket(kind: .snapshot, mode: .director, hostBoardOpen: false))
             }
         }
+    }
+}
+
+private struct DirectorImagePreview: Identifiable {
+    let id = UUID()
+    let data: Data
+}
+
+private func directorPlatformImage(data: Data) -> Image? {
+    #if os(macOS)
+    guard let image = NSImage(data: data) else { return nil }
+    return Image(nsImage: image)
+    #else
+    guard let image = UIImage(data: data) else { return nil }
+    return Image(uiImage: image)
+    #endif
+}
+
+private struct DirectorReceivedImageView: View {
+    let data: Data
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+            if let image = directorPlatformImage(data: data) {
+                image.resizable().scaledToFit().padding(24)
+            }
+            Button { dismiss() } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 30)).foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+            .padding(18)
+        }
+        .frame(minWidth: 520, minHeight: 360)
     }
 }
 

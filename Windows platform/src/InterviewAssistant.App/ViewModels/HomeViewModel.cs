@@ -148,7 +148,7 @@ public sealed class HomeViewModel : PageViewModel
                 : Role.Trim(),
             JobDescription.Trim(),
             _store.Data.Workspace.ActiveKnowledgeBaseIds.ToArray(),
-            _store.Data.Preferences.MockInterviewLanguage,
+            _store.Data.Preferences.InterviewerLanguage,
             Math.Clamp(questionCount, 3, 10)));
     }
 

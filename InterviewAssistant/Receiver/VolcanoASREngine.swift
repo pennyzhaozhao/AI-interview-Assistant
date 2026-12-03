@@ -78,6 +78,9 @@ final class VolcanoASREngine {
     var onRecognizedText: ((String) -> Void)?
     var onRecognizedUtterance: ((RecognizedUtterance) -> Void)?
     var answerTextProvider: (() -> String)?
+    /// Used by the separate microphone-only session-context channel. Its results are
+    /// recorded as candidate context and never submitted to the answer generator directly.
+    var capturesCandidateAnswers = false
     var canForceTrigger: Bool { isSpeaking || hasSentAudio }
     private(set) var lastErrorText = ""
 
@@ -973,6 +976,17 @@ final class VolcanoASREngine {
         currentVADRMSValues = []
 
         Task { @MainActor in
+            if self.capturesCandidateAnswers {
+                let utterance = RecognizedUtterance(
+                    text: clean,
+                    meanVoiceRMS: meanRMS,
+                    peakVoiceRMS: peakRMS,
+                    durationSeconds: duration
+                )
+                self.onRecognizedUtterance?(utterance)
+                self.onRecognizedText?(clean)
+                return
+            }
             var label: SpeakerLabel = .unknown
             var score: Float?
             if let result = await SpeakerVerificationService.shared.classify(
