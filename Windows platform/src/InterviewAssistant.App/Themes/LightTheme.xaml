@@ -30,7 +30,13 @@
     <SolidColorBrush x:Key="WarningSoftBrush" Color="#18C47A12" />
     <SolidColorBrush x:Key="PrompterBrush" Color="#F2FFFFFF" />
     <SolidColorBrush x:Key="TitleBarBrush" Color="#F2F9FAFC" />
-    <SolidColorBrush x:Key="SidebarBrush" Color="#8FF9FAFC" />
+    <!-- Stronger tint than raw Acrylic prevents wallpaper colors from overpowering
+         the sidebar, matching macOS's active sidebar material. -->
+    <LinearGradientBrush x:Key="SidebarBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#E0FFFFFF" Offset="0" />
+        <GradientStop Color="#D8FAFBFD" Offset="0.46" />
+        <GradientStop Color="#DCF9FAFC" Offset="1" />
+    </LinearGradientBrush>
     <RadialGradientBrush x:Key="AccentGlowBrush">
         <GradientStop Color="#122F6BFF" Offset="0" />
         <GradientStop Color="#002F6BFF" Offset="1" />

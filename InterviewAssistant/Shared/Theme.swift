@@ -99,6 +99,14 @@ enum AppPreferenceKey {
     static let speakerRecognitionSensitivity = "speaker_recognition_sensitivity"
     static let speakerRecognitionDebugLogging = "speaker_recognition_debug_logging"
     static let prompterAudioMode = "prompter_audio_mode"
+    static let prompterBackgroundColor = "prompter_background_color"
+    static let prompterFontColor = "prompter_font_color"
+    static let prompterBackgroundOpacity = "prompter_background_opacity"
+    static let prompterFontSize = "prompter_font_size"
+    static let prompterWidth = "prompter_width"
+    static let prompterHeight = "prompter_height"
+    static let prompterRecentBackgroundColors = "prompter_recent_background_colors"
+    static let prompterRecentFontColors = "prompter_recent_font_colors"
     /// Resume upload: "ask" each time, always "ai", or "raw" (original text only). See ResumeAIMode.
     static let resumeAIProcessing = "resume_ai_processing"
 }
@@ -534,6 +542,23 @@ enum L {
         "Standard": "标准",
         "Strict": "严格",
         "Speaker Recognition": "说话人识别",
+        "Prompter Theme": "提示板主题",
+        "Customize the prompt board appearance and size": "调整提示板的颜色、文字与尺寸",
+        "Prompter Preview": "提示板预览",
+        "Background Color": "背景颜色",
+        "Font Color": "字体颜色",
+        "Add Color": "添加颜色",
+        "Saved Colors": "已保存颜色",
+        "Delete Color": "删除颜色",
+        "Live preview is displayed below the camera": "实时预览已显示在摄像头下方",
+        "Changes are reflected in the floating prompt board immediately.": "设置变化会立即反映到悬浮提示板。",
+        "Restore Default Style": "恢复默认样式",
+        "Opacity": "透明度",
+        "Font Size": "字体大小",
+        "Width": "宽度",
+        "Height": "高度",
+        "Tell me about a project you are proud of.": "介绍一个你最自豪的项目。",
+        "I led the project from discovery through launch and improved the key metric by 28%.": "我带领项目从调研推进到上线，并将核心指标提升了 28%。",
         "Set Up Voices": "设置声音",
         "Back to Settings": "返回设置",
         "Voices": "声音",

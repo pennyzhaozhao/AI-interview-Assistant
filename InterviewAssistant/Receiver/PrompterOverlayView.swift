@@ -49,8 +49,14 @@ struct PrompterOverlayView: View {
     @State private var density: DensityMode = .balanced
     @State private var showCodeLanguageEditor = false
     @State private var showJumpToLatest = false
-    @State private var audioMode: OverlayAudioMode = .microphone
-    @AppStorage(AppPreferenceKey.prompterAudioMode) private var storedAudioMode = OverlayAudioMode.microphone.rawValue
+    @State private var audioMode: OverlayAudioMode = .system
+    @AppStorage(AppPreferenceKey.prompterAudioMode) private var storedAudioMode = OverlayAudioMode.system.rawValue
+    @AppStorage(AppPreferenceKey.prompterBackgroundColor) private var prompterBackgroundColor = "#000000"
+    @AppStorage(AppPreferenceKey.prompterFontColor) private var prompterFontColor = "#FFFFFF"
+    @AppStorage(AppPreferenceKey.prompterBackgroundOpacity) private var prompterBackgroundOpacity = 0.91
+    @AppStorage(AppPreferenceKey.prompterFontSize) private var prompterFontSize = 17.0
+    @AppStorage(AppPreferenceKey.prompterWidth) private var savedPrompterWidth = 600.0
+    @AppStorage(AppPreferenceKey.prompterHeight) private var savedPrompterHeight = 240.0
     @State private var screenshotSubmissionState: ScreenshotSubmissionState = .idle
     @State private var islandExpansion: CGFloat = 0
     @State private var islandContentVisible = false
@@ -58,6 +64,8 @@ struct PrompterOverlayView: View {
     @State private var expandedIslandHeight: CGFloat = 240
     @State private var resizeStartHeight: CGFloat?
     @State private var resizeStartMouseY: CGFloat?
+    @State private var resizeStartWidth: CGFloat?
+    @State private var resizeStartMouseX: CGFloat?
     @State private var browsedTurnIndex: Int?
     @State private var modeToast: String?
     #if os(macOS)
@@ -98,7 +106,7 @@ struct PrompterOverlayView: View {
 
                 ZStack(alignment: .top) {
                     islandShape
-                        .fill(Color.black.opacity(0.78))
+                        .fill(Color(hex: prompterBackgroundColor).opacity(prompterBackgroundOpacity))
                         .overlay {
                             // Floating cards get a hairline so they read against any background.
                             islandShape
@@ -121,7 +129,14 @@ struct PrompterOverlayView: View {
                 #if os(macOS)
                 .overlay {
                     if islandContentVisible {
-                        islandEdgeDragRegions(sideInset: currentTopInset)
+                        ZStack {
+                            islandEdgeDragRegions(sideInset: currentTopInset)
+                            HStack(spacing: 0) {
+                                horizontalResizeHandle(fromLeft: true)
+                                Spacer(minLength: 0)
+                                horizontalResizeHandle(fromLeft: false)
+                            }
+                        }
                     }
                 }
                 #endif
@@ -156,8 +171,10 @@ struct PrompterOverlayView: View {
         #endif
         .onAppear {
             applyDensity(.balanced)
+            coordinator.fontSize = prompterFontSize
             syncPinnedState()
-            let restoredAudioMode = OverlayAudioMode(rawValue: storedAudioMode) ?? .microphone
+            let restoredAudioMode: OverlayAudioMode = .system
+            storedAudioMode = OverlayAudioMode.system.rawValue
             audioMode = restoredAudioMode
             if restoredAudioMode == .system {
                 coordinator.setAudioSource(.system)
@@ -286,7 +303,7 @@ struct PrompterOverlayView: View {
             historyArrow(direction: -1)
             Text(currentQuestion.isEmpty ? L.t("Waiting for interview question...") : currentQuestion)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color(hex: "#AAAAAA"))
+                .foregroundStyle(Color(hex: prompterFontColor).opacity(0.67))
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 0)
@@ -319,15 +336,15 @@ struct PrompterOverlayView: View {
                 } else if hasVisibleAnswer {
                     AnswerRenderer(
                         text: cleanAnswer,
-                        fontSize: 17,
-                        primary: .white,
-                        secondary: Color(hex: "#AAAAAA"),
+                        fontSize: prompterFontSize,
+                        primary: Color(hex: prompterFontColor),
+                        secondary: Color(hex: prompterFontColor).opacity(0.67),
                         isPreparing: false
                     )
                 } else {
                     Text(coordinator.mode == .director ? L.t("Waiting for answer") : L.t("Waiting for AI answer..."))
                         .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(Color(hex: "#777777"))
+                        .foregroundStyle(Color(hex: prompterFontColor).opacity(0.46))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -410,7 +427,7 @@ struct PrompterOverlayView: View {
                 .fill(Color.white.opacity(0.72))
                 .frame(width: 56, height: 5)
             #if os(macOS)
-            ResizeCursorTrackingView()
+            ResizeCursorTrackingView(horizontal: false)
             #endif
         }
         .frame(width: 64, height: 16)
@@ -418,6 +435,33 @@ struct PrompterOverlayView: View {
         .gesture(islandHeightDragGesture)
         .accessibilityLabel(L.t("Resize prompt height"))
     }
+
+    #if os(macOS)
+    private func horizontalResizeHandle(fromLeft: Bool) -> some View {
+        ZStack { Color.clear; ResizeCursorTrackingView(horizontal: true) }
+            .frame(width: 18)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 1).onChanged { _ in
+                    let width = resizeStartWidth ?? (currentPrompterWindow()?.frame.width ?? CGFloat(savedPrompterWidth))
+                    if resizeStartWidth == nil {
+                        resizeStartWidth = width
+                        resizeStartMouseX = NSEvent.mouseLocation.x
+                    }
+                    let delta = NSEvent.mouseLocation.x - (resizeStartMouseX ?? NSEvent.mouseLocation.x)
+                    let newWidth = min(max(width + (fromLeft ? -delta : delta), 360), 1000)
+                    (currentPrompterWindow() as? PrompterPanel)?.resizeIsland(
+                        to: NSSize(width: newWidth, height: currentPrompterWindow()?.frame.height ?? CGFloat(savedPrompterHeight))
+                    )
+                }.onEnded { _ in
+                    if let width = currentPrompterWindow()?.frame.width { savedPrompterWidth = width }
+                    resizeStartWidth = nil
+                    resizeStartMouseX = nil
+                }
+            )
+            .accessibilityLabel(L.t("Resize prompt width"))
+    }
+    #endif
 
     private var islandHeightDragGesture: some Gesture {
         DragGesture(minimumDistance: 1)
@@ -435,7 +479,7 @@ struct PrompterOverlayView: View {
                 let screenHeight = currentPrompterWindow()?.screen?.frame.height ?? 900
                 let newHeight = min(max(startHeight + startMouseY - NSEvent.mouseLocation.y, 180), screenHeight)
                 (currentPrompterWindow() as? PrompterPanel)?.resizeIsland(
-                    to: NSSize(width: 600, height: newHeight)
+                    to: NSSize(width: currentPrompterWindow()?.frame.width ?? CGFloat(savedPrompterWidth), height: newHeight)
                 )
                 #endif
             }
@@ -443,6 +487,7 @@ struct PrompterOverlayView: View {
                 #if os(macOS)
                 if let height = currentPrompterWindow()?.frame.height {
                     expandedIslandHeight = height
+                    savedPrompterHeight = height
                 }
                 #endif
                 resizeStartHeight = nil
@@ -480,7 +525,7 @@ struct PrompterOverlayView: View {
         }
         #if os(macOS)
         (currentPrompterWindow() as? PrompterPanel)?.resizeIsland(
-            to: NSSize(width: 600, height: max(180, expandedIslandHeight)),
+            to: NSSize(width: savedPrompterWidth, height: max(180, savedPrompterHeight)),
             animated: true
         )
         #endif
@@ -688,9 +733,9 @@ struct PrompterOverlayView: View {
             storedAudioMode = audioMode.rawValue
             coordinator.disableAI()
         case .muted:
-            audioMode = .microphone
+            audioMode = .system
             storedAudioMode = audioMode.rawValue
-            coordinator.setAudioSource(.microphone)
+            coordinator.setAudioSource(.system)
             if !coordinator.aiEnabled { await coordinator.toggleAI() }
         }
     }
@@ -1801,11 +1846,11 @@ struct PrompterOverlayView: View {
     }
 
     private var overlayTextPrimary: Color {
-        isLightTheme ? Color(hex: "#111827") : Color.white
+        Color(hex: prompterFontColor)
     }
 
     private var overlayTextSecondary: Color {
-        isLightTheme ? Color(hex: "#4B5563") : Color.white.opacity(0.72)
+        Color(hex: prompterFontColor).opacity(0.72)
     }
 
     private var questionBackground: Color {
@@ -1870,9 +1915,9 @@ struct PrompterOverlayView: View {
     private func setAudio(_ source: AudioSource) {
         Task { @MainActor in
             coordinator.disableAI()
-            audioMode = source == .system ? .system : .microphone
+            audioMode = .system
             storedAudioMode = audioMode.rawValue
-            coordinator.setAudioSource(source)
+            coordinator.setAudioSource(.system)
             await coordinator.toggleAI()
         }
     }
@@ -2123,19 +2168,31 @@ private extension View {
 
 #if os(macOS)
 private struct ResizeCursorTrackingView: NSViewRepresentable {
+    let horizontal: Bool
+
     func makeNSView(context: Context) -> ResizeCursorNSView {
-        ResizeCursorNSView()
+        ResizeCursorNSView(horizontal: horizontal)
     }
 
     func updateNSView(_ nsView: ResizeCursorNSView, context: Context) {
+        nsView.horizontal = horizontal
         nsView.window?.invalidateCursorRects(for: nsView)
     }
 }
 
 private final class ResizeCursorNSView: NSView {
+    var horizontal: Bool
+
+    init(horizontal: Bool) {
+        self.horizontal = horizontal
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
     override func resetCursorRects() {
         super.resetCursorRects()
-        addCursorRect(bounds, cursor: .resizeUpDown)
+        addCursorRect(bounds, cursor: horizontal ? .resizeLeftRight : .resizeUpDown)
     }
 
     override func viewDidMoveToWindow() {
@@ -2331,7 +2388,7 @@ private struct ScreenshotLoadingIndicator: View {
     }
 }
 
-private struct WaveformView: View {
+struct WaveformView: View {
     let level: Double
     let active: Bool
     let tint: Color
@@ -2435,7 +2492,7 @@ private struct DeleteCaptureDetailShape: Shape {
 /// corners. At `dockProgress == 0` it is a floating card with all four corners
 /// rounded. In between, the ears retract first and the top corners then round
 /// off, so the outline never self-intersects while it morphs.
-private struct TextreamDynamicIslandShape: Shape {
+struct TextreamDynamicIslandShape: Shape {
     var topInset: CGFloat = 16
     var bottomRadius: CGFloat = 18
     var dockProgress: CGFloat = 1

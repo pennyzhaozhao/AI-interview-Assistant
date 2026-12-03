@@ -25,6 +25,26 @@ public static class CardRenderCache
     public static void SetIsEnabled(DependencyObject element, bool value) => element.SetValue(IsEnabledProperty, value);
     public static bool GetIsEnabled(DependencyObject element) => (bool)element.GetValue(IsEnabledProperty);
 
+    /// <summary>Theme resources are dynamic, but a BitmapCache keeps the old pixels. Rebuild every
+    /// opted-in card after a theme swap so dark mode can never retain a light card.</summary>
+    public static void RefreshAll()
+    {
+        if (Application.Current is null) return;
+        foreach (Window window in Application.Current.Windows) RefreshTree(window);
+    }
+
+    private static void RefreshTree(DependencyObject node)
+    {
+        if (node is FrameworkElement element && GetIsEnabled(element))
+        {
+            element.ClearValue(UIElement.CacheModeProperty);
+            Apply(element);
+            element.InvalidateVisual();
+        }
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(node); index++)
+            RefreshTree(VisualTreeHelper.GetChild(node, index));
+    }
+
     private static void OnIsEnabledChanged(DependencyObject dependencyObject, DependencyPropertyChangedEventArgs args)
     {
         if (dependencyObject is not FrameworkElement element) return;

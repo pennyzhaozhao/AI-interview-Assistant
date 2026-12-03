@@ -82,8 +82,6 @@ struct ContentView: View {
         HStack(spacing: 0) {
             if mockLaunchConfig == nil {
                 sidebar
-                Divider()
-                    .overlay(Color.appBorder)
             }
             currentScreen
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -91,6 +89,7 @@ struct ContentView: View {
                 .id(isSidebarCollapsed)
         }
         .frame(minWidth: 1180, minHeight: 760)
+        .background(appBackground)
         .animation(.easeInOut(duration: 0.2), value: isSidebarCollapsed)
     }
 

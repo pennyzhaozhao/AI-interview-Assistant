@@ -195,8 +195,19 @@ public static class MarkdownEditing
 /// </summary>
 public sealed class MarkdownEditor : TextEditor
 {
+    public static readonly DependencyProperty MarkdownProperty = DependencyProperty.Register(
+        nameof(Markdown), typeof(string), typeof(MarkdownEditor),
+        new FrameworkPropertyMetadata("", FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, OnMarkdownChanged));
+
     private readonly MarkdownColorizer _colorizer = new();
     private int _activeLine = -1;
+    private bool _syncingMarkdown;
+
+    public string Markdown
+    {
+        get => (string)GetValue(MarkdownProperty);
+        set => SetValue(MarkdownProperty, value);
+    }
 
     public MarkdownEditor()
     {
@@ -216,10 +227,25 @@ public sealed class MarkdownEditor : TextEditor
         TextArea.Margin = new Thickness(4, 6, 4, 6);
         TextArea.SelectionCornerRadius = 2;
 
-        TextChanged += (_, _) => { _colorizer.UpdateCodeBlocks(Document); TextArea.TextView.Redraw(); };
+        TextChanged += (_, _) =>
+        {
+            _colorizer.UpdateCodeBlocks(Document);
+            TextArea.TextView.Redraw();
+            if (!_syncingMarkdown) SetCurrentValue(MarkdownProperty, Text);
+        };
         TextArea.Caret.PositionChanged += (_, _) => UpdateActiveLine();
         TextArea.PreviewKeyDown += OnPreviewKeyDown;
         Loaded += (_, _) => { _colorizer.UpdateCodeBlocks(Document); UpdateActiveLine(force: true); };
+    }
+
+    private static void OnMarkdownChanged(DependencyObject dependencyObject, DependencyPropertyChangedEventArgs args)
+    {
+        if (dependencyObject is not MarkdownEditor editor || editor._syncingMarkdown) return;
+        var value = args.NewValue as string ?? "";
+        if (editor.Text == value) return;
+        editor._syncingMarkdown = true;
+        editor.Text = value;
+        editor._syncingMarkdown = false;
     }
 
     public void Apply(MarkdownFormatAction action)

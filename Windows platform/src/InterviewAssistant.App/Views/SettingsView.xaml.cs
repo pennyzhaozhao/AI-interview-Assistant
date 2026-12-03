@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Animation;
@@ -14,6 +15,8 @@ public partial class SettingsView : UserControl
     private bool _isChangingTheme;
     private ViewModels.SettingsViewModel? _subscribedViewModel;
     private SupportFeedbackImage? _feedbackImage;
+    private bool? _screenColorTargetIsFont;
+    private InterviewAssistant.Windows.PrompterWindow? _prompterThemePreview;
 
     public SettingsView()
     {
@@ -24,6 +27,8 @@ public partial class SettingsView : UserControl
             if (Keyboard.FocusedElement is TextBox { Tag: InterviewAssistant.Windows.PrompterShortcut } box && !box.IsMouseOver)
                 Keyboard.ClearFocus();
         };
+        PreviewMouseDown += PickScreenColorOnNextClick;
+        Unloaded += (_, _) => ClosePrompterThemePreview();
     }
 
     // ───────────────────────── Keyboard shortcuts ─────────────────────────
@@ -42,6 +47,176 @@ public partial class SettingsView : UserControl
         Keyboard.ClearFocus();
         ShortcutsPanel.Visibility = Visibility.Collapsed;
         SettingsRootPanel.Visibility = Visibility.Visible;
+    }
+
+    private void ShowPrompterTheme_Click(object sender, MouseButtonEventArgs e)
+    {
+        SettingsRootPanel.Visibility = Visibility.Collapsed;
+        PrompterThemePanel.Visibility = Visibility.Visible;
+        UpdatePrompterThemeControls();
+        if (DataContext is ViewModels.SettingsViewModel)
+        {
+            _prompterThemePreview = InterviewAssistant.Windows.PrompterWindow.CreateThemePreview();
+            _prompterThemePreview.Closed += (_, _) => _prompterThemePreview = null;
+            _prompterThemePreview.Show();
+        }
+    }
+
+    private void BackFromPrompterTheme_Click(object sender, RoutedEventArgs e)
+    {
+        Keyboard.ClearFocus();
+        PrompterThemePanel.Visibility = Visibility.Collapsed;
+        ClosePrompterThemePreview();
+        SettingsRootPanel.Visibility = Visibility.Visible;
+    }
+
+    private void ClosePrompterThemePreview()
+    {
+        var preview = _prompterThemePreview;
+        _prompterThemePreview = null;
+        preview?.Close();
+    }
+
+    private void PickBackgroundColor_Click(object sender, RoutedEventArgs e) => PickPrompterColor(font: false);
+    private void PickFontColor_Click(object sender, RoutedEventArgs e) => PickPrompterColor(font: true);
+    private void PickBackgroundFromScreen_Click(object sender, RoutedEventArgs e) => BeginScreenColorPick(font: false);
+    private void PickFontFromScreen_Click(object sender, RoutedEventArgs e) => BeginScreenColorPick(font: true);
+    private void AddBackgroundColor_Click(object sender, RoutedEventArgs e) => AddRecentPrompterColor(font: false);
+    private void AddFontColor_Click(object sender, RoutedEventArgs e) => AddRecentPrompterColor(font: true);
+
+    private void RestoreDefaultPrompterStyle_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not ViewModels.SettingsViewModel viewModel) return;
+        viewModel.PrompterBackgroundColor = "#000000";
+        viewModel.PrompterFontColor = "#FFFFFF";
+        viewModel.PrompterBackgroundOpacity = 0.91;
+        viewModel.PrompterFontSize = 17;
+        viewModel.PrompterWidth = 600;
+        viewModel.PrompterHeight = 240;
+        UpdatePrompterThemeControls();
+    }
+
+    private void PickPrompterColor(bool font)
+    {
+        if (DataContext is not ViewModels.SettingsViewModel viewModel) return;
+        var current = font ? viewModel.PrompterFontColor : viewModel.PrompterBackgroundColor;
+        var initial = (Color)ColorConverter.ConvertFromString(current);
+        var dialog = new InterviewAssistant.Windows.AppColorPickerWindow(initial) { Owner = Window.GetWindow(this) };
+        if (dialog.ShowDialog() != true) return;
+        var selected = dialog.SelectedColor;
+        var value = $"#{selected.R:X2}{selected.G:X2}{selected.B:X2}";
+        if (font) viewModel.PrompterFontColor = value;
+        else viewModel.PrompterBackgroundColor = value;
+        UpdatePrompterThemeControls();
+    }
+
+    private void BeginScreenColorPick(bool font)
+    {
+        _screenColorTargetIsFont = font;
+        Cursor = Cursors.Cross;
+        Mouse.Capture(this, CaptureMode.Element);
+    }
+
+    private void PickScreenColorOnNextClick(object sender, MouseButtonEventArgs e)
+    {
+        if (_screenColorTargetIsFont is not bool font || DataContext is not ViewModels.SettingsViewModel viewModel) return;
+        e.Handled = true;
+        _screenColorTargetIsFont = null;
+        Cursor = null;
+        Mouse.Capture(null);
+        if (!GetCursorPos(out var point)) return;
+        var desktop = GetDC(IntPtr.Zero);
+        if (desktop == IntPtr.Zero) return;
+        var pixel = GetPixel(desktop, point.X, point.Y);
+        ReleaseDC(IntPtr.Zero, desktop);
+        if (pixel == 0xFFFFFFFF) return;
+        var value = FromColorRef(pixel);
+        if (font) viewModel.PrompterFontColor = value;
+        else viewModel.PrompterBackgroundColor = value;
+        UpdatePrompterThemeControls();
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint { public int X; public int Y; }
+    private static string FromColorRef(uint color) => string.Format("#{0:X2}{1:X2}{2:X2}", color & 0xFF, (color >> 8) & 0xFF, (color >> 16) & 0xFF);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out NativePoint point);
+    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr window);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr window, IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern uint GetPixel(IntPtr dc, int x, int y);
+
+    private void AddRecentPrompterColor(bool font)
+    {
+        if (DataContext is not ViewModels.SettingsViewModel viewModel) return;
+        var preferences = AppServices.Current.DataStore.Data.Preferences;
+        var value = font ? viewModel.PrompterFontColor : viewModel.PrompterBackgroundColor;
+        preferences.PrompterRecentFontColors ??= [];
+        preferences.PrompterRecentBackgroundColors ??= [];
+        var colors = font ? preferences.PrompterRecentFontColors : preferences.PrompterRecentBackgroundColors;
+        colors.RemoveAll(item => string.Equals(item, value, StringComparison.OrdinalIgnoreCase));
+        colors.Insert(0, value);
+        if (colors.Count > 12) colors.RemoveRange(12, colors.Count - 12);
+        AppServices.Current.DataStore.ScheduleSave();
+        UpdatePrompterThemeControls();
+    }
+
+    private void UpdatePrompterThemeControls()
+    {
+        if (DataContext is not ViewModels.SettingsViewModel viewModel) return;
+        BackgroundColorButton.Background = BrushFromHex(viewModel.PrompterBackgroundColor);
+        FontColorButton.Background = BrushFromHex(viewModel.PrompterFontColor);
+        var preferences = AppServices.Current.DataStore.Data.Preferences;
+        preferences.PrompterRecentFontColors ??= [];
+        preferences.PrompterRecentBackgroundColors ??= [];
+        BuildColorSwatches(BackgroundRecentColors, preferences.PrompterRecentBackgroundColors, false);
+        BuildColorSwatches(FontRecentColors, preferences.PrompterRecentFontColors, true);
+    }
+
+    private void BuildColorSwatches(WrapPanel host, IEnumerable<string> colors, bool font)
+    {
+        host.Children.Clear();
+        foreach (var color in colors)
+        {
+            var button = new Button
+            {
+                Width = 28,
+                Height = 28,
+                Padding = new Thickness(0),
+                Margin = new Thickness(0, 0, 6, 0),
+                Background = BrushFromHex(color),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(70, 127, 127, 127)),
+                BorderThickness = new Thickness(1),
+                ToolTip = color,
+                Tag = color
+            };
+            button.Click += (_, _) =>
+            {
+                if (DataContext is not ViewModels.SettingsViewModel viewModel) return;
+                if (font) viewModel.PrompterFontColor = color;
+                else viewModel.PrompterBackgroundColor = color;
+                UpdatePrompterThemeControls();
+            };
+            var menu = new ContextMenu();
+            var delete = new MenuItem { Header = LocalizationManager.Text("Delete color") };
+            delete.Click += (_, _) =>
+            {
+                var preferences = AppServices.Current.DataStore.Data.Preferences;
+                preferences.PrompterRecentFontColors ??= [];
+                preferences.PrompterRecentBackgroundColors ??= [];
+                var savedColors = font ? preferences.PrompterRecentFontColors : preferences.PrompterRecentBackgroundColors;
+                savedColors.RemoveAll(item => string.Equals(item, color, StringComparison.OrdinalIgnoreCase));
+                AppServices.Current.DataStore.ScheduleSave();
+                UpdatePrompterThemeControls();
+            };
+            menu.Items.Add(delete);
+            button.ContextMenu = menu;
+            host.Children.Add(button);
+        }
+    }
+
+    private static Brush BrushFromHex(string value)
+    {
+        try { return new SolidColorBrush((Color)ColorConverter.ConvertFromString(value)); }
+        catch { return Brushes.Black; }
     }
 
     private static string ShortcutTitle(InterviewAssistant.Windows.PrompterShortcut shortcut) => LocalizationManager.Text(shortcut switch
@@ -194,6 +369,7 @@ public partial class SettingsView : UserControl
         ApiKeyBox.Password = viewModel.ApiKey;
         SpeechTokenBox.Password = viewModel.SpeechAccessToken;
         UpdateThemeToggle(viewModel.Theme, animate: false);
+        UpdatePrompterThemeControls();
         BuildFeedbackHistory();
         _isLoadingPassword = false;
         if (ReferenceEquals(_subscribedViewModel, viewModel)) return;
@@ -212,6 +388,10 @@ public partial class SettingsView : UserControl
             else if (args.PropertyName == nameof(ViewModels.SettingsViewModel.Theme))
             {
                 UpdateThemeToggle(viewModel.Theme, animate: true);
+            }
+            else if (args.PropertyName is nameof(ViewModels.SettingsViewModel.PrompterBackgroundColor) or nameof(ViewModels.SettingsViewModel.PrompterFontColor))
+            {
+                UpdatePrompterThemeControls();
             }
             _isLoadingPassword = false;
         };

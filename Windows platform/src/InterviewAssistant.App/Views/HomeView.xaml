@@ -59,11 +59,8 @@
                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBox Text="{Binding CompanyWebsite, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource InputStyle}" infra:PlaceholderBehavior.Placeholder="{loc:Loc Key=CompanyWebsitePlaceholder}"/><Button Grid.Column="2" Command="{Binding ParseWebsiteCommand}" Style="{StaticResource SecondaryButtonStyle}"><StackPanel Orientation="Horizontal"><infra:ActivitySpinner Width="16" Height="16" SpokeThickness="1.8" SpokeBrush="{DynamicResource TextSecondaryBrush}" Margin="0,0,9,0"><infra:ActivitySpinner.Style><Style TargetType="infra:ActivitySpinner"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding IsParsingWebsite}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></infra:ActivitySpinner.Style></infra:ActivitySpinner><TextBlock Text="{loc:Loc Key=Parse Website}" VerticalAlignment="Center"/></StackPanel></Button></Grid>
 
                     <TextBlock Text="{loc:Loc Key=Company Notes}" Style="{StaticResource CaptionStyle}" FontWeight="SemiBold" Margin="2,18,0,8"/>
-                    <TextBox Text="{Binding CompanyNotes, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource InputStyle}" VerticalScrollBarVisibility="Auto" SpellCheck.IsEnabled="False" Height="190" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" infra:PlaceholderBehavior.Placeholder="{loc:Loc Key=CompanyNotesPlaceholder}"/>
-
-                    <TextBlock Text="{loc:Loc Key=Markdown Preview}" Style="{StaticResource CaptionStyle}" FontWeight="SemiBold" Margin="2,16,0,8"/>
-                    <Border Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="16" MinHeight="76">
-                        <infra:MarkdownPreviewControl Markdown="{Binding CompanyNotes}"/>
+                    <Border Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12" Height="280">
+                        <infra:MarkdownEditor Markdown="{Binding CompanyNotes, UpdateSourceTrigger=PropertyChanged}"/>
                     </Border>
 
                     <TextBlock Text="{Binding StatusMessage}" Style="{StaticResource CaptionStyle}" TextWrapping="Wrap" LineHeight="21" Margin="2,14,0,0"/>
