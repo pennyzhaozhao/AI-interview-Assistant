@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import Combine
 import CoreImage
 import CoreImage.CIFilterBuiltins
 #if os(macOS)
@@ -295,43 +296,46 @@ struct SetupView: View {
     @ViewBuilder
     private var remoteControlPanel: some View {
         #if os(macOS)
-        HStack(alignment: .center, spacing: 22) {
-            SetupQRCodeView(text: formalRemoteURL)
-                .frame(width: 150, height: 150)
-                .padding(8)
-                .background(Color.white)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-            VStack(alignment: .leading, spacing: 9) {
-                Text(L.t("Control this Mac from another device"))
-                    .font(.appBodyMedium)
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(formalRemoteURL, forType: .string)
-                    remoteURLCopied = true
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(formalRemoteURL)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Image(systemName: remoteURLCopied ? "checkmark" : "doc.on.doc")
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 22) {
+                SetupQRCodeView(text: formalRemoteURL)
+                    .frame(width: 150, height: 150)
+                    .padding(8)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                VStack(alignment: .leading, spacing: 9) {
+                    Text(L.t("Control this Mac from another device"))
+                        .font(.appBodyMedium)
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(formalRemoteURL, forType: .string)
+                        remoteURLCopied = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(formalRemoteURL)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Image(systemName: remoteURLCopied ? "checkmark" : "doc.on.doc")
+                        }
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(Color.appPrimary)
                     }
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(Color.appPrimary)
+                    .buttonStyle(.plain)
+                    .help(L.t("Click to copy"))
+                    Label(L.t("Share without audio"), systemImage: "speaker.slash")
+                        .font(.appCaption)
+                        .foregroundStyle(Color.appMuted)
+                    Text(L.t("Audio sharing is coming next. The current version shares the screen and accepts mouse, keyboard, scroll, and clipboard (Ctrl/⌘+C, Ctrl/⌘+V) input."))
+                        .font(.appCaption)
+                        .foregroundStyle(Color.appMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(L.t("Keep both devices on the same trusted local network. The link contains a private session token."))
+                        .font(.appCaption)
+                        .foregroundStyle(Color.orange)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .buttonStyle(.plain)
-                .help(L.t("Click to copy"))
-                Label(L.t("Share without audio"), systemImage: "speaker.slash")
-                    .font(.appCaption)
-                    .foregroundStyle(Color.appMuted)
-                Text(L.t("Audio sharing is coming next. The current version shares the main display and accepts mouse, keyboard, scroll, and text input."))
-                    .font(.appCaption)
-                    .foregroundStyle(Color.appMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(L.t("Keep both devices on the same trusted local network. The link contains a private session token."))
-                    .font(.appCaption)
-                    .foregroundStyle(Color.orange)
-                    .fixedSize(horizontal: false, vertical: true)
             }
+            RemoteControlPermissionsView()
         }
         #else
         EmptyView()
@@ -898,8 +902,20 @@ struct SetupView: View {
         floatingReceiver = nil
         var controller: NSWindowController!
         var hintController: ShortcutHintWindowController?
+        var didClose = false
+        let isDualDevice = displayStyle != .standard
         let root = ReceiverContainerView(session: newSession, host: "", audioPolicy: receiverAudioPolicy, displayStyle: displayStyle, floatingTextOpacity: textOpacity, directorServer: directorServer, closeWindow: {
+            // Can be reached twice (hotkey, companion page, close button); clean up only once.
+            guard !didClose else { return }
+            didClose = true
+            // Stops remote control first (releases held mouse buttons, rejects further input),
+            // then the HTTP listener, its connections and the session token.
+            directorServer?.disableRemoteControl()
             directorServer?.stop()
+            if isDualDevice {
+                PrompterHotkeyRegistry.setScreenshotSession(false)
+                PrompterHotkeyRegistry.setDualDeviceSession(false)
+            }
             hintController?.close()
             shortcutHintController = nil
             controller?.close()
@@ -912,6 +928,10 @@ struct SetupView: View {
         controller = FloatingWindowController(rootView: root)
         floatingReceiver = controller
         controller.window?.orderFrontRegardless()
+        if isDualDevice {
+            // Hold the exit shortcut for the whole dual-device session (the board itself is hidden).
+            PrompterHotkeyRegistry.setDualDeviceSession(true)
+        }
         if displayStyle == .floatingAnswer,
            let previewPosition = floatingPreviewPosition,
            let panel = controller.window as? PrompterPanel {
@@ -1055,3 +1075,96 @@ private extension Date {
         return formatter.string(from: .now)
     }
 }
+
+#if os(macOS)
+/// Shows whether this Mac can actually be controlled: Accessibility (posting mouse/keyboard events)
+/// and Screen Recording (sharing the screen). Re-checks every second while visible, so a change in
+/// System Settings shows up without guessing.
+struct RemoteControlPermissionsView: View {
+    @State private var accessibility = MacRemoteDesktopService.accessibilityGranted
+    @State private var screenRecording = MacRemoteDesktopService.screenRecordingGranted
+    @State private var requestedAccessibility = false
+    @State private var requestedScreenRecording = false
+    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            row(
+                granted: accessibility,
+                title: L.t("Accessibility (mouse & keyboard control)"),
+                missing: L.t("Not allowed: the remote device can see the screen but cannot control the mouse or keyboard."),
+                actionTitle: L.t("Open Accessibility Settings")
+            ) {
+                requestedAccessibility = true
+                MacRemoteDesktopService.requestAccessibilityPrompt()
+                MacRemoteDesktopService.openAccessibilitySettings()
+            }
+            row(
+                granted: screenRecording,
+                title: L.t("Screen Recording (screen sharing)"),
+                missing: L.t("Not allowed: the remote device cannot see this screen."),
+                actionTitle: L.t("Open Screen Recording Settings")
+            ) {
+                requestedScreenRecording = true
+                CGRequestScreenCaptureAccess()
+                MacRemoteDesktopService.openScreenRecordingSettings()
+            }
+            if !accessibility || !screenRecording {
+                HStack(spacing: 10) {
+                    Button(L.t("Re-check Permissions")) { recheck() }
+                        .buttonStyle(AppButtonStyle())
+                    Text(L.t("System Settings → Privacy & Security. If InterviewAssistant is already switched on but still shows as not allowed, remove it with “−”, add it again, then fully quit (⌘Q) and reopen the app. Screen Recording always needs a relaunch."))
+                        .font(.appCaption)
+                        .foregroundStyle(Color.appMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(String(format: L.t("Authorize this exact app: %@"), MacRemoteDesktopService.appPath))
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(Color.appMuted)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                if MacRemoteDesktopService.isAdHocSigned {
+                    Text(L.t("This build is signed to run locally (ad-hoc). macOS treats every rebuild as a new app, so the permission must be removed and added again after each Xcode build. Select a development team under Signing & Capabilities to keep it."))
+                        .font(.appCaption)
+                        .foregroundStyle(Color.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if (requestedAccessibility && !accessibility) || (requestedScreenRecording && !screenRecording) {
+                    Button(L.t("Quit App to Apply Permissions")) { NSApp.terminate(nil) }
+                        .buttonStyle(AppButtonStyle())
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.appField)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .onReceive(timer) { _ in recheck() }
+        .onAppear { recheck() }
+    }
+
+    private func recheck() {
+        accessibility = MacRemoteDesktopService.accessibilityGranted
+        screenRecording = MacRemoteDesktopService.screenRecordingGranted
+    }
+
+    private func row(granted: Bool, title: String, missing: String, actionTitle: String, action: @escaping () -> Void) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(granted ? Color.green : Color.orange)
+                .frame(width: 18)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.appBodyMedium)
+                Text(granted ? L.t("Allowed") : missing)
+                    .font(.appCaption)
+                    .foregroundStyle(granted ? Color.appMuted : Color.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            if !granted {
+                Button(actionTitle, action: action).buttonStyle(AppButtonStyle(prominent: true))
+            }
+        }
+    }
+}
+#endif

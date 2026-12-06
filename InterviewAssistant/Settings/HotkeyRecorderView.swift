@@ -63,7 +63,7 @@ struct HotkeyRecorderView: View {
                 return nil
             }
             guard let recorded = HotkeyManager.hotkeyString(from: event) else { return nil }
-            guard HotkeyManager.isValidHotkey(recorded) else { NSSound.beep(); return nil }
+            guard HotkeyManager.isValidHotkey(recorded), HotkeyManager.reservedReason(recorded) == nil else { NSSound.beep(); return nil }
             guard HotkeyManager.shared.isAvailable(recorded, ignoring: hotkeyID) else {
                 NSSound.beep()
                 return nil
@@ -123,6 +123,14 @@ final class HotkeyManager {
         let parsed = Self.parse(key)
         guard Self.isValidHotkey(key) else {
             NSLog("[HotkeyManager] register rejected invalid hotkey key=%@ id=%u", key, id)
+            failedIDs.insert(id)
+            return false
+        }
+        if let reason = Self.reservedReason(key) {
+            // Never hold a macOS system shortcut (log out, lock screen, force quit…): if registration
+            // failed or was released, the key would reach the system and trigger that action.
+            NSLog("[HotkeyManager] register rejected reserved hotkey key=%@ id=%u reason=%@", key, id, reason)
+            failedIDs.insert(id)
             return false
         }
         guard installHandlerIfNeeded() else {
@@ -154,7 +162,11 @@ final class HotkeyManager {
             status,
             status == eventHotKeyExistsErr ? " (eventHotKeyExistsErr; shortcut is owned elsewhere)" : ""
         )
-        guard status == noErr, let newRef else { return false }
+        guard status == noErr, let newRef else {
+            failedIDs.insert(id)
+            return false
+        }
+        failedIDs.remove(id)
 
         // Register the replacement before releasing the old key. A failed replacement therefore
         // leaves the previously working shortcut intact.
@@ -177,7 +189,13 @@ final class HotkeyManager {
         eventHotKeyRefs[id] = nil
         registeredKeys[id] = nil
         actions[id] = nil
+        failedIDs.remove(id)
     }
+
+    /// IDs whose last registration attempt failed (taken by another app, reserved or invalid).
+    private(set) var failedIDs: Set<UInt32> = []
+
+    func registrationFailed(id: UInt32) -> Bool { failedIDs.contains(id) }
 
     func isRegistered(id: UInt32) -> Bool {
         eventHotKeyRefs[id] != nil
@@ -186,7 +204,7 @@ final class HotkeyManager {
     /// True when `key` can be registered: not used by this app's other hotkey and not owned by another app.
     func isAvailable(_ key: String, ignoring id: UInt32) -> Bool {
         let parsed = Self.parse(key)
-        guard Self.isValidHotkey(key) else { return false }
+        guard Self.isValidHotkey(key), Self.reservedReason(key) == nil else { return false }
         for (otherID, other) in registeredKeys where otherID != id {
             if other.keyCode == parsed.keyCode && other.modifiers == parsed.modifiers { return false }
         }
@@ -213,6 +231,47 @@ final class HotkeyManager {
         if parsed.modifiers != 0 { return true }
         let functionKeyCodes: Set<UInt32> = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111]
         return functionKeyCodes.contains(parsed.keyCode)
+    }
+
+    /// macOS system shortcuts that must never be used: if the app failed to hold one, the key press
+    /// would reach macOS and, for example, open the “quit all applications and log out” dialog.
+    nonisolated static func reservedReason(_ key: String) -> String? {
+        let parsed = parse(key)
+        let cmd = UInt32(cmdKey), opt = UInt32(optionKey), ctrl = UInt32(controlKey), shift = UInt32(shiftKey)
+        let m = parsed.modifiers
+        let code = parsed.keyCode
+        let q: UInt32 = 12, escape: UInt32 = 53, space: UInt32 = 49, tab: UInt32 = 48
+        // Any ⌘ + Q combination: Quit (⌘Q), Log Out (⇧⌘Q, ⌥⇧⌘Q), Lock Screen (⌃⌘Q), Quit and Keep Windows (⌥⌘Q).
+        if code == q && m & cmd != 0 {
+            return L.t("Reserved by macOS (Quit / Log Out / Lock Screen).")
+        }
+        if code == escape && m & cmd != 0 && m & opt != 0 { return L.t("Reserved by macOS (Force Quit).") }
+        if code == tab && m & cmd != 0 { return L.t("Reserved by macOS (App Switcher).") }
+        if code == 50 && m == cmd { return L.t("Reserved by macOS (switch windows).") }
+        if code == space && (m == cmd || m == ctrl || m == ctrl | cmd || m == cmd | opt || m == ctrl | opt) {
+            return L.t("Reserved by macOS (Spotlight / input sources / emoji).")
+        }
+        // ⇧⌘3/4/5/6 and ⌃⇧⌘3/4: screenshots.
+        if [20, 21, 23, 22].contains(code) && m & cmd != 0 && m & shift != 0 && m & opt == 0 {
+            return L.t("Reserved by macOS (screenshots).")
+        }
+        if code == 3 && m == ctrl | cmd { return L.t("Reserved by macOS (full screen).") }
+        if code == 2 && m == cmd | opt { return L.t("Reserved by macOS (show/hide Dock).") }
+        if code == 4 && (m == cmd || m == cmd | opt) { return L.t("Reserved by macOS (hide app).") }
+        if code == 46 && (m == cmd || m == cmd | opt) { return L.t("Reserved by macOS (minimize).") }
+        // ⌃ + arrows: Mission Control, App Exposé and switching Spaces.
+        if [123, 124, 125, 126].contains(code) && m == ctrl { return L.t("Reserved by macOS (Mission Control / Spaces).") }
+        // Accessibility toggles: ⌥⌘8 zoom, ⌃⌥⌘8 invert colors, ⌘F5 / ⌥⌘F5 VoiceOver and accessibility shortcuts.
+        if code == 28 && (m == cmd | opt || m == ctrl | opt | cmd) { return L.t("Reserved by macOS (accessibility).") }
+        if code == 96 && (m == cmd || m == cmd | opt) { return L.t("Reserved by macOS (accessibility).") }
+        if [24, 27].contains(code) && m == cmd | opt { return L.t("Reserved by macOS (accessibility).") }
+        return nil
+    }
+
+    /// Two strings that name the same key combination (“Cmd+Option+X” vs “Option+Cmd+X”).
+    nonisolated static func sameCombination(_ lhs: String, _ rhs: String) -> Bool {
+        let a = parse(lhs), b = parse(rhs)
+        return a.keyCode == b.keyCode && a.modifiers == b.modifiers
     }
 
     private func installHandlerIfNeeded() -> Bool {
@@ -309,7 +368,7 @@ final class HotkeyManager {
         return normalizedKeyName(chars.uppercased())
     }
 
-    private static func parse(_ value: String) -> (keyCode: UInt32, modifiers: UInt32) {
+    nonisolated private static func parse(_ value: String) -> (keyCode: UInt32, modifiers: UInt32) {
         let parts = value.split(separator: "+").map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
         let key = parts.last ?? "Space"
         var modifiers: UInt32 = 0
@@ -325,7 +384,7 @@ final class HotkeyManager {
         return (keyCodeForString(key), modifiers)
     }
 
-    private static func normalizedKeyName(_ key: String) -> String {
+    nonisolated private static func normalizedKeyName(_ key: String) -> String {
         switch key {
         case " ": return "Space"
         case "\r", "\n": return "Return"
@@ -333,7 +392,7 @@ final class HotkeyManager {
         }
     }
 
-    private static func keyCodeForString(_ key: String) -> UInt32 {
+    nonisolated private static func keyCodeForString(_ key: String) -> UInt32 {
         let map: [String: UInt32] = [
             "A": 0, "S": 1, "D": 2, "F": 3, "H": 4, "G": 5, "Z": 6, "X": 7, "C": 8, "V": 9,
             "B": 11, "Q": 12, "W": 13, "E": 14, "R": 15, "Y": 16, "T": 17, "1": 18, "2": 19,
@@ -376,7 +435,9 @@ enum PrompterHotkey: String, CaseIterable, Identifiable {
     case floatingTextDarker
     case exitDualDeviceMode
 
-    enum Scope { case prompterOpen, pendingQuestion, screenshotSession }
+    enum Scope { case prompterOpen, pendingQuestion, screenshotSession, dualDeviceSession }
+
+    static let exitDualDeviceDefaultKey = "Cmd+Option+Control+X"
 
     var id: String { rawValue }
 
@@ -410,7 +471,9 @@ enum PrompterHotkey: String, CaseIterable, Identifiable {
         case .cycleAudioMode: "Cmd+Shift+A"
         case .floatingTextLighter: "Cmd+Shift+]"
         case .floatingTextDarker: "Cmd+Shift+["
-        case .exitDualDeviceMode: "Cmd+Option+Q"
+        // ⌃⌥⌘X: not used by macOS. The previous ⌥⌘Q sits next to the system's ⇧⌘Q / ⌥⇧⌘Q
+        // log-out shortcuts, and when it was not held by the app the key press reached macOS.
+        case .exitDualDeviceMode: PrompterHotkey.exitDualDeviceDefaultKey
         }
     }
 
@@ -444,7 +507,7 @@ enum PrompterHotkey: String, CaseIterable, Identifiable {
         }
     }
 
-    var scope: Scope { .prompterOpen }
+    var scope: Scope { self == .exitDualDeviceMode ? .dualDeviceSession : .prompterOpen }
 
     var notification: Notification.Name {
         self == .screenshot ? .screenshotHotkey : Notification.Name("prompterHotkey.\(rawValue)")
@@ -452,8 +515,24 @@ enum PrompterHotkey: String, CaseIterable, Identifiable {
 
     var currentKey: String {
         let stored = UserDefaults.standard.string(forKey: preferenceKey)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if self == .exitDualDeviceMode, stored == "Cmd+Shift+Escape" { return defaultKey }
-        return stored.flatMap { $0.isEmpty ? nil : $0 } ?? defaultKey
+        if self == .exitDualDeviceMode, stored == "Cmd+Shift+Escape" || stored == "Cmd+Option+Q" { return defaultKey }
+        guard let stored, !stored.isEmpty else { return defaultKey }
+        // A stored macOS system shortcut (e.g. ⇧⌘Q) falls back to the safe default.
+        if HotkeyManager.reservedReason(stored) != nil { return defaultKey }
+        return stored
+    }
+
+    /// Why `key` cannot be used for this action, or nil when it can.
+    @MainActor
+    func problem(with key: String, keys: [PrompterHotkey: String] = [:]) -> String? {
+        if !HotkeyManager.isValidHotkey(key) {
+            return L.t("Use a combination with ⌘, ⌥, ⌃ or ⇧ (or a function key).")
+        }
+        if let reason = HotkeyManager.reservedReason(key) { return reason }
+        if let clash = PrompterHotkey.allCases.first(where: { $0 != self && HotkeyManager.sameCombination(keys[$0] ?? $0.currentKey, key) }) {
+            return String(format: L.t("Already used by “%@”."), clash.title)
+        }
+        return nil
     }
 }
 
@@ -464,6 +543,16 @@ enum PrompterHotkeyRegistry {
     private static var isPrompterOpen = false
     private static var hasPendingQuestion = false
     private static var isScreenshotSession = false
+    private static var isDualDeviceSession = false
+
+    /// The exit shortcut is held for the whole dual-device session, independent of the hidden board.
+    static func setDualDeviceSession(_ value: Bool) {
+        guard value != isDualDeviceSession else { return }
+        isDualDeviceSession = value
+        refresh()
+    }
+
+    static var dualDeviceSessionActive: Bool { isDualDeviceSession }
 
     static func setPrompterOpen(_ value: Bool) {
         isPrompterOpen = value
@@ -494,11 +583,18 @@ enum PrompterHotkeyRegistry {
             case .prompterOpen: active = isPrompterOpen
             case .pendingQuestion: active = isPrompterOpen && hasPendingQuestion
             case .screenshotSession: active = isPrompterOpen && isScreenshotSession
+            case .dualDeviceSession: active = isDualDeviceSession
             }
             if active {
                 let name = hotkey.notification
-                HotkeyManager.shared.register(key: hotkey.currentKey, id: hotkey.hotkeyID) {
+                let registered = HotkeyManager.shared.register(key: hotkey.currentKey, id: hotkey.hotkeyID) {
                     NotificationCenter.default.post(name: name, object: nil)
+                }
+                if !registered, hotkey == .exitDualDeviceMode, hotkey.currentKey != hotkey.defaultKey {
+                    // Fall back to the safe default so the session can always be exited by keyboard.
+                    HotkeyManager.shared.register(key: hotkey.defaultKey, id: hotkey.hotkeyID) {
+                        NotificationCenter.default.post(name: name, object: nil)
+                    }
                 }
             } else {
                 HotkeyManager.shared.unregister(id: hotkey.hotkeyID)
@@ -620,6 +716,16 @@ struct HotkeySettingsView: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Color.appText)
             Spacer()
+            if let issue = rowIssue(hotkey) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Color.appDanger)
+                    .help(issue)
+                Text(issue)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.appDanger)
+                    .lineLimit(2)
+                    .frame(maxWidth: 180, alignment: .trailing)
+            }
             Button {
                 isRecording ? stopRecording() : startRecording(hotkey)
             } label: {
@@ -639,6 +745,15 @@ struct HotkeySettingsView: View {
         .background(isRecording ? Color.appPrimary.opacity(0.06) : Color.clear)
     }
 
+    /// Shown next to a shortcut that cannot work: a macOS system shortcut, a clash with another
+    /// action, or a combination another app already holds.
+    private func rowIssue(_ hotkey: PrompterHotkey) -> String? {
+        let key = keys[hotkey] ?? hotkey.currentKey
+        if let problem = hotkey.problem(with: key, keys: keys) { return problem }
+        if HotkeyManager.shared.registrationFailed(id: hotkey.hotkeyID) { return L.t("This shortcut is taken by another app.") }
+        return nil
+    }
+
     private func startRecording(_ hotkey: PrompterHotkey) {
         stopRecording()
         message = nil
@@ -656,14 +771,9 @@ struct HotkeySettingsView: View {
                 return nil
             }
             guard let recorded = HotkeyManager.hotkeyString(from: event) else { return nil }
-            guard HotkeyManager.isValidHotkey(recorded) else {
+            if let problem = hotkey.problem(with: recorded, keys: keys) {
                 NSSound.beep()
-                message = L.t("Use a combination with ⌘, ⌥, ⌃ or ⇧ (or a function key).")
-                return nil
-            }
-            if let clash = PrompterHotkey.allCases.first(where: { $0 != hotkey && (keys[$0] ?? $0.currentKey) == recorded }) {
-                NSSound.beep()
-                message = String(format: L.t("Already used by “%@”."), clash.title)
+                message = "\(HotkeyManager.displayString(recorded)): \(problem)"
                 return nil
             }
             guard HotkeyManager.shared.isAvailable(recorded, ignoring: hotkey.hotkeyID) else {

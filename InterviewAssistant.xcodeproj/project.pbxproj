@@ -64,6 +64,7 @@
 		AA00000000000000000009A6 /* KnowledgeIndexCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000009B6 /* KnowledgeIndexCoordinator.swift */; };
 		AA00000000000000000009A7 /* LocalRAGService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000009B7 /* LocalRAGService.swift */; };
 		BB0000000000000000000002 /* LocalRAGTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000102 /* LocalRAGTests.swift */; };
+		BB0000000000000000000003 /* RemoteControlTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000103 /* RemoteControlTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -137,6 +138,7 @@
 		AA00000000000000000009B7 /* LocalRAGService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalRAGService.swift; sourceTree = "<group>"; };
 		AA00000000000000000009C0 /* LocalRAG-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "LocalRAG-Bridging-Header.h"; sourceTree = "<group>"; };
 		BB0000000000000000000102 /* LocalRAGTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalRAGTests.swift; sourceTree = "<group>"; };
+		BB0000000000000000000103 /* RemoteControlTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteControlTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -325,6 +327,7 @@
 			children = (
 				BB0000000000000000000101 /* SpeechProtectionTests.swift */,
 				BB0000000000000000000102 /* LocalRAGTests.swift */,
+				BB0000000000000000000103 /* RemoteControlTests.swift */,
 			);
 			path = InterviewAssistantTests;
 			sourceTree = "<group>";
@@ -534,6 +537,7 @@
 			files = (
 				BB0000000000000000000001 /* SpeechProtectionTests.swift in Sources */,
 				BB0000000000000000000002 /* LocalRAGTests.swift in Sources */,
+				BB0000000000000000000003 /* RemoteControlTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
