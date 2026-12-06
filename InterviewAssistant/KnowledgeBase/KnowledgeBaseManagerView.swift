@@ -1270,9 +1270,11 @@ struct KnowledgeBaseManagerView: View {
         if selected?.id == kb.id {
             selected = next
         }
+        let sources = kb.entries.map(\.source)
         do {
             modelContext.delete(kb)
             try modelContext.save()
+            ImportedMaterialFiles.release(sources: sources, in: modelContext)
         } catch {
             print("Delete knowledge failed: \(error.localizedDescription)")
         }
@@ -1285,11 +1287,13 @@ struct KnowledgeBaseManagerView: View {
         if let selected, ids.contains(selected.id) {
             self.selected = visibleBases.first { !ids.contains($0.id) }
         }
+        let sources = bases.filter { ids.contains($0.id) }.flatMap { $0.entries.map(\.source) }
         do {
             for kb in bases where ids.contains(kb.id) {
                 modelContext.delete(kb)
             }
             try modelContext.save()
+            ImportedMaterialFiles.release(sources: sources, in: modelContext)
             exitBaseSelectionMode()
         } catch {
             print("Delete selected knowledge failed: \(error.localizedDescription)")
@@ -1524,9 +1528,11 @@ struct KnowledgeBaseManagerView: View {
     private func deleteSource(_ entry: KnowledgeEntry) {
         let base = entry.knowledgeBase
         base?.updatedAt = .now
+        let source = entry.source
         do {
             modelContext.delete(entry)
             try modelContext.save()
+            ImportedMaterialFiles.release(sources: [source], in: modelContext)
             status = L.t("Source deleted")
         } catch {
             status = "\(L.t("Delete source failed")): \(error.localizedDescription)"
@@ -1949,8 +1955,11 @@ struct KnowledgeBaseManagerView: View {
     private func addMaterial(tempURL: URL, fileName: String, text: String) {
         guard let kb = selected else { return }
         let entryID = UUID()
-        let storedURL = try? storeImportedPDF(from: tempURL, id: entryID, originalName: fileName)
-        let source = storedURL.map { "file:\($0.path)" } ?? "file:\(fileName)"
+        // Only PDFs are kept (for the PDF preview); other files are used for their text alone. The copy is
+        // recorded as "pdf:<path>", which the preview reads and which is cleaned up when the entry goes.
+        let isPDF = (fileName as NSString).pathExtension.lowercased() == "pdf"
+        let storedURL = isPDF ? try? storeImportedPDF(from: tempURL, id: entryID, originalName: fileName) : nil
+        let source = storedURL.map { "pdf:\($0.path)" } ?? "file:\(fileName)"
         let entry = KnowledgeEntry(id: entryID, title: fileName, content: text, source: source, isEnabled: true, knowledgeBase: kb)
         entry.kindRaw = KnowledgeEntryKind.material
         kb.entries.append(entry)
@@ -1999,7 +2008,7 @@ struct KnowledgeBaseManagerView: View {
     }
 
     private func storeImportedPDF(from sourceURL: URL, id: UUID, originalName: String) throws -> URL {
-        let directory = try importedPDFDirectory()
+        let directory = try ImportedMaterialFiles.directory()
         let safeExtension = (originalName as NSString).pathExtension.isEmpty ? "pdf" : (originalName as NSString).pathExtension
         let destination = directory.appending(path: "\(id.uuidString).\(safeExtension)")
         if FileManager.default.fileExists(atPath: destination.path) {
@@ -2007,18 +2016,6 @@ struct KnowledgeBaseManagerView: View {
         }
         try FileManager.default.copyItem(at: sourceURL, to: destination)
         return destination
-    }
-
-    private func importedPDFDirectory() throws -> URL {
-        let base = try FileManager.default.url(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: true
-        )
-        let directory = base.appending(path: "ImportedPDFs")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
     }
 
     private func sourceLabel(for entry: KnowledgeEntry) -> String {

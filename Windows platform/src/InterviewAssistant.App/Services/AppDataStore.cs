@@ -58,6 +58,33 @@ public sealed class AppDataStore
         }
     }
 
+    /// <summary>Copies the PDF copies referenced from <paramref name="oldFolder"/> into <paramref name="newFolder"/>
+    /// and rewrites those entries' sources. An entry whose file cannot be copied keeps its old path, which still
+    /// works. The old files stay where they are, like the rest of the old data folder.</summary>
+    internal void MoveImportedPdfReferences(string oldFolder, string newFolder)
+    {
+        var from = Path.GetFullPath(oldFolder);
+        var to = Path.GetFullPath(newFolder);
+        if (string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) return;
+        foreach (var entry in Data.KnowledgeBases.SelectMany(kb => kb.Entries))
+        {
+            if (ImportedFilePath(entry) is not { } path || !IsImportedPdfCopy(path, from)) continue;
+            try
+            {
+                var destination = Path.Combine(to, Path.GetFileName(path));
+                if (!File.Exists(destination))
+                {
+                    if (!File.Exists(path)) continue;
+                    Directory.CreateDirectory(to);
+                    File.Copy(path, destination);
+                }
+                entry.Source = "pdf:" + destination;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
     private static string? ImportedFilePath(KnowledgeEntryModel entry) =>
         entry.Source.StartsWith("pdf:", StringComparison.OrdinalIgnoreCase) && entry.Source.Length > 4 ? entry.Source[4..] : null;
 
@@ -177,6 +204,9 @@ public sealed class AppDataStore
         var target = Path.GetFullPath(directory);
         if (string.Equals(target.TrimEnd(Path.DirectorySeparatorChar), DataDirectory.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)) return;
         Directory.CreateDirectory(target);
+        // Imported PDF copies (the source editor's preview) move with the data, like the JSON itself: copy them
+        // and point their entries at the new folder before the data is saved and copied.
+        MoveImportedPdfReferences(Path.Combine(DataDirectory, "ImportedPDFs"), Path.Combine(target, "ImportedPDFs"));
         await SaveAsync(cancellationToken);
         var newDataPath = Path.Combine(target, "interview-assistant.json");
         File.Copy(DataPath, newDataPath, overwrite: true);

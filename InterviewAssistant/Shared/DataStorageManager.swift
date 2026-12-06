@@ -182,10 +182,13 @@ enum DataStorageManager {
         for session in try context.fetch(FetchDescriptor<InterviewSession>()) {
             context.delete(session)
         }
-        for knowledgeBase in try context.fetch(FetchDescriptor<KnowledgeBase>()) {
+        let knowledgeBases = try context.fetch(FetchDescriptor<KnowledgeBase>())
+        let sources = knowledgeBases.flatMap { $0.entries.map(\.source) }
+        for knowledgeBase in knowledgeBases {
             context.delete(knowledgeBase)
         }
         try context.save()
+        ImportedMaterialFiles.release(sources: sources, in: context)
     }
 
     private static func preparedStoreURL() throws -> URL {
@@ -276,9 +279,41 @@ enum DataStorageManager {
 
         let oldStoreURL = URL(fileURLWithPath: oldPath)
         guard oldStoreURL.standardizedFileURL != replacementStoreURL.standardizedFileURL else { return }
+        // The local RAG index (and a model stored with it) lives next to the store: it follows the data to the
+        // new folder instead of being rebuilt there and left behind in the old one. This runs at launch, before
+        // the index is opened, so the SQLite files are closed while they are copied.
+        moveLocalRAGFolder(from: oldStoreURL.deletingLastPathComponent(), to: replacementStoreURL.deletingLastPathComponent())
         removeStoreFiles(at: oldStoreURL)
         defaults.removeObject(forKey: cleanupStorePathKey)
         defaults.removeObject(forKey: cleanupFolderBookmarkKey)
+    }
+
+    /// Copies `<old>/LocalRAG` into `<new>/LocalRAG` (files the target already has are kept; an index already
+    /// there is never mixed with the old one's -wal/-shm files), then removes the old folder if everything copied.
+    static func moveLocalRAGFolder(from oldFolder: URL, to newFolder: URL) {
+        let manager = FileManager.default
+        let source = oldFolder.appendingPathComponent("LocalRAG", isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+        let target = newFolder.appendingPathComponent("LocalRAG", isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+        guard source.path != target.path, manager.fileExists(atPath: source.path),
+              let enumerator = manager.enumerator(at: source, includingPropertiesForKeys: [.isDirectoryKey]) else { return }
+        let keepTargetIndex = manager.fileExists(atPath: target.appendingPathComponent(LocalVectorIndex.fileName).path)
+        var copiedEverything = true
+        for case let file as URL in enumerator {
+            if (try? file.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true { continue }
+            let path = file.resolvingSymlinksInPath().standardizedFileURL.path
+            guard path.hasPrefix(source.path + "/") else { copiedEverything = false; continue }
+            let relative = String(path.dropFirst(source.path.count + 1))
+            if keepTargetIndex && relative.hasPrefix(LocalVectorIndex.fileName) { continue }
+            let destination = target.appendingPathComponent(relative)
+            if manager.fileExists(atPath: destination.path) { continue }
+            do {
+                try manager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try manager.copyItem(at: file, to: destination)
+            } catch {
+                copiedEverything = false
+            }
+        }
+        if copiedEverything { try? manager.removeItem(at: source) }
     }
 
     private static func removeStoreFiles(at storeURL: URL) {
@@ -318,4 +353,44 @@ enum DataStorageManager {
 enum StorageSelectionResult {
     case copiedCurrentData
     case usingExistingData
+}
+
+/// The app's own copies of imported PDFs (shown in the source editor's PDF preview). A copy is deleted once no
+/// knowledge entry refers to it any more; before, every copy stayed on disk forever.
+enum ImportedMaterialFiles {
+    static func directory() throws -> URL {
+        let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let directory = base.appending(path: "ImportedPDFs")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    /// The copy an entry source refers to ("pdf:<path>", or "file:<path>" written by earlier versions), but only
+    /// when it lies directly inside the imported-files folder, so a source can never delete anything else.
+    static func storedPath(of source: String) -> String? {
+        let path: Substring
+        if source.hasPrefix("pdf:") {
+            path = source.dropFirst(4)
+        } else if source.hasPrefix("file:") {
+            path = source.dropFirst(5)
+        } else {
+            return nil
+        }
+        guard path.hasPrefix("/"), let folder = try? directory() else { return nil }
+        let url = URL(fileURLWithPath: String(path)).standardizedFileURL
+        guard url.deletingLastPathComponent().path == folder.standardizedFileURL.path else { return nil }
+        return url.path
+    }
+
+    /// Deletes the copies referenced by `sources` (entries that were just removed and saved) that no remaining
+    /// entry still uses; "Copy to another knowledge base" makes entries share one file.
+    @MainActor
+    static func release(sources: [String], in context: ModelContext) {
+        let candidates = Set(sources.compactMap(storedPath(of:)))
+        guard !candidates.isEmpty, let entries = try? context.fetch(FetchDescriptor<KnowledgeEntry>()) else { return }
+        let stillUsed = Set(entries.compactMap { storedPath(of: $0.source) })
+        for path in candidates.subtracting(stillUsed) {
+            try? FileManager.default.removeItem(atPath: path)
+        }
+    }
 }
