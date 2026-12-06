@@ -493,7 +493,9 @@ final class TCPLineServer {
                 "shareAudio": remoteDesktop.shareAudio,
                 "displays": displays,
                 "display": remoteDesktop.selectedDisplayIndex,
-                "clipboardSeq": remoteDesktop.clipboardChangeCount
+                "clipboardSeq": remoteDesktop.clipboardChangeCount,
+                "appPath": MacRemoteDesktopService.appPath,
+                "adHocSigned": MacRemoteDesktopService.isAdHocSigned
             ], on: connection)
         case ("GET", "/remote/frame"):
             Task { @MainActor [weak self, weak connection] in

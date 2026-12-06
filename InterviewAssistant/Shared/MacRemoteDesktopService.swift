@@ -3,6 +3,7 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import ScreenCaptureKit
+import Security
 
 /// One input event sent by the remote-control web page.
 ///
@@ -201,6 +202,24 @@ final class MacRemoteDesktopService {
     static var screenRecordingGranted: Bool { CGPreflightScreenCaptureAccess() }
 
     var canControlInput: Bool { Self.accessibilityGranted }
+
+    /// The bundle macOS checks permissions for. An Xcode build runs from DerivedData, which is a
+    /// different app to macOS than a copy in /Applications.
+    static var appPath: String { Bundle.main.bundlePath }
+
+    /// True for “Sign to Run Locally” (ad-hoc) builds. Their identity changes with every build, so
+    /// an Accessibility permission granted to a previous build no longer applies.
+    static let isAdHocSigned: Bool = {
+        var code: SecCode?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return false }
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else { return false }
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: UInt32(kSecCSSigningInformation)), &info) == errSecSuccess,
+              let dictionary = info as? [String: Any] else { return false }
+        // "teamid" is kSecCodeInfoTeamIdentifier; ad-hoc signatures have no team.
+        return dictionary["teamid"] == nil
+    }()
 
     static func requestAccessibilityPrompt() {
         // The literal value of kAXTrustedCheckOptionPrompt (the global is not concurrency-safe in Swift 6).
@@ -667,7 +686,7 @@ final class MacRemoteDesktopService {
       statusEl.textContent=text;dot.className=cls;
       let msg='',err=false;
       if(state.active&&state.screenRecording===false){msg=T.screen_recording_permission_missing;err=true}
-      else if(state.active&&state.inputReady===false){msg=T.accessibility_permission_missing;err=true}
+      else if(state.active&&state.inputReady===false){msg=T.accessibility_permission_missing+(state.appPath?' ['+state.appPath+(state.adHocSigned?' · ad-hoc':'')+']':'');err=true}
       else if(inputError&&T[inputError]){msg=T[inputError];err=true}
       notice.textContent=msg;notice.className='notice'+(msg?' show':'')+(err?' error':'');
       badge.textContent=controlling?T.controlling:(isFullscreen()?T.fullscreenHint:'');

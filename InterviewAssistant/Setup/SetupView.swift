@@ -1118,6 +1118,17 @@ struct RemoteControlPermissionsView: View {
                         .foregroundStyle(Color.appMuted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                Text(String(format: L.t("Authorize this exact app: %@"), MacRemoteDesktopService.appPath))
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(Color.appMuted)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                if MacRemoteDesktopService.isAdHocSigned {
+                    Text(L.t("This build is signed to run locally (ad-hoc). macOS treats every rebuild as a new app, so the permission must be removed and added again after each Xcode build. Select a development team under Signing & Capabilities to keep it."))
+                        .font(.appCaption)
+                        .foregroundStyle(Color.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if (requestedAccessibility && !accessibility) || (requestedScreenRecording && !screenRecording) {
                     Button(L.t("Quit App to Apply Permissions")) { NSApp.terminate(nil) }
                         .buttonStyle(AppButtonStyle())

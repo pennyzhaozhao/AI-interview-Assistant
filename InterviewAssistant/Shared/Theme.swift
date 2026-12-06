@@ -710,6 +710,8 @@ enum L {
         "System Settings → Privacy & Security. If InterviewAssistant is already switched on but still shows as not allowed, remove it with “−”, add it again, then fully quit (⌘Q) and reopen the app. Screen Recording always needs a relaunch.": "位置：系统设置 → 隐私与安全性。如果 InterviewAssistant 的开关已打开但这里仍显示未授权，请用“−”移除后重新添加，然后完全退出（⌘Q）并重新打开 App。屏幕录制权限始终需要重启 App 才生效。",
         "Quit App to Apply Permissions": "退出 App 以应用权限",
         "Allowed": "已授权",
+        "Authorize this exact app: %@": "请授权这个路径的 App：%@",
+        "This build is signed to run locally (ad-hoc). macOS treats every rebuild as a new app, so the permission must be removed and added again after each Xcode build. Select a development team under Signing & Capabilities to keep it.": "当前版本是本地临时签名（ad-hoc）。macOS 会把每次重新构建视为一个新 App，所以每次用 Xcode 构建后都要在辅助功能里移除并重新添加。在 Signing & Capabilities 中选择开发团队即可避免。",
         "Reserved by macOS (Quit / Log Out / Lock Screen).": "macOS 系统保留（退出 / 退出登录 / 锁定屏幕）。",
         "Reserved by macOS (Force Quit).": "macOS 系统保留（强制退出）。",
         "Reserved by macOS (App Switcher).": "macOS 系统保留（应用切换）。",
