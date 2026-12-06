@@ -34,7 +34,48 @@ public sealed class KnowledgeIndexHost
         _debounce.Tick += (_, _) => { _debounce.Stop(); SyncNow(); };
         store.Changed += () => { _debounce.Stop(); _debounce.Start(); };
         store.DataReset += Recreate;
+        store.DataDirectoryChanged += (previous, current) => _ = MoveToDataDirectoryAsync(previous, current);
         Recreate();
+    }
+
+    /// <summary>
+    /// The index lives in the data folder, so it follows the folder when the user changes it: the old index is
+    /// closed (SQLite files cannot be copied safely while open), its files and any model stored there are copied
+    /// to the new folder, and the index reopens there. If copying fails the new index is simply rebuilt from
+    /// the knowledge bases. Until it reopens, retrieval falls back to keyword search.
+    /// </summary>
+    private async Task MoveToDataDirectoryAsync(string previousDirectory, string newDirectory)
+    {
+        var previous = Coordinator;
+        if (previous is not null)
+        {
+            previous.StatusChanged -= OnStatusChanged;
+            try { await Task.Run(previous.Dispose); } catch (Exception) { }
+        }
+        try { await Task.Run(() => CopyDirectory(Path.Combine(previousDirectory, "LocalRAG"), Path.Combine(newDirectory, "LocalRAG"))); }
+        catch (Exception) { }
+        // The folder may have been changed again meanwhile; that change reopens the index itself.
+        if (_store is null || !string.Equals(_store.DataDirectory, newDirectory, StringComparison.OrdinalIgnoreCase)) return;
+        Recreate();
+    }
+
+    /// <summary>Copies every file that the target does not have yet (an index already there is kept: the
+    /// coordinator re-syncs it by content hash anyway).</summary>
+    internal static void CopyDirectory(string source, string target)
+    {
+        if (!Directory.Exists(source)) return;
+        if (string.Equals(Path.GetFullPath(source).TrimEnd(Path.DirectorySeparatorChar), Path.GetFullPath(target).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)) return;
+        // The SQLite index and its -wal/-shm companions belong together: never mix the files of two indexes.
+        var keepTargetIndex = File.Exists(Path.Combine(target, LocalVectorIndex.FileName));
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(source, file);
+            if (keepTargetIndex && relative.StartsWith(LocalVectorIndex.FileName, StringComparison.OrdinalIgnoreCase)) continue;
+            var destination = Path.Combine(target, relative);
+            if (File.Exists(destination)) continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination);
+        }
     }
 
     private void Recreate()

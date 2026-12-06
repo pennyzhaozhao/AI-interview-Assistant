@@ -33,6 +33,8 @@ public sealed class AppDataStore
     public AppData Data { get; private set; } = new();
     public event Action? Changed;
     public event Action? DataReset;
+    /// <summary>Raised after the storage folder changed, with the previous and the new folder.</summary>
+    public event Action<string, string>? DataDirectoryChanged;
 
     public void NotifyDataReset()
     {
@@ -180,8 +182,10 @@ public sealed class AppDataStore
         File.Copy(DataPath, newDataPath, overwrite: true);
         Directory.CreateDirectory(Path.GetDirectoryName(StoragePointerPath)!);
         await File.WriteAllTextAsync(StoragePointerPath, target, cancellationToken);
+        var previousDirectory = DataDirectory;
         DataDirectory = target;
         DataPath = newDataPath;
+        DataDirectoryChanged?.Invoke(previousDirectory, target);
         Changed?.Invoke();
     }
 
