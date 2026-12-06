@@ -1287,9 +1287,9 @@ final class ReceiverCoordinator {
 
     private func displayableAnswer(from rawText: String) -> String {
         var text = Self.strippingHiddenReasoning(rawText)
-        if isAnswerOnly { text = Self.strippingExplanation(text) }
             .replacingOccurrences(of: "💡", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        if isAnswerOnly { text = Self.strippingExplanation(text) }
 
         // Accept the delimiter format used by older prompts/providers and
         // normalize it to fenced markdown so AnswerRenderer always creates an
