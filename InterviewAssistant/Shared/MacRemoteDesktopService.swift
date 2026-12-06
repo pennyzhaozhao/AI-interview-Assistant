@@ -32,6 +32,11 @@ struct RemoteInputCommand: Codable, Equatable {
     var shift: Bool?
     var meta: Bool?
 
+    // Declared explicitly: the synthesized CodingKeys is not visible to the custom decoder helpers.
+    enum CodingKeys: String, CodingKey {
+        case type, x, y, button, dx, dy, delta, code, key, text, index, ctrl, alt, shift, meta
+    }
+
     init(type: String? = nil) { self.type = type }
 
     init(from decoder: Decoder) throws {
