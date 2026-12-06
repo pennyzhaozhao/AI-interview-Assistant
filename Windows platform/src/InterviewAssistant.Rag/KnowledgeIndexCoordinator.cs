@@ -22,6 +22,7 @@ public sealed class KnowledgeIndexCoordinator : IKnowledgeRetriever, IDisposable
     private readonly string _indexDirectory;
     private readonly IReadOnlyList<string> _modelDirectories;
     private readonly object _gate = new();
+    private readonly ReaderWriterLockSlim _useLock = new();
     private readonly Dictionary<string, float[]> _queryCache = new(StringComparer.Ordinal);
     private readonly Queue<string> _queryCacheOrder = new();
     private Task? _startTask;
@@ -132,35 +133,43 @@ public sealed class KnowledgeIndexCoordinator : IKnowledgeRetriever, IDisposable
 
     private void Sync(IReadOnlyList<RagDocument> snapshot, bool rebuild, CancellationToken token)
     {
-        var index = _index;
-        if (index is null) return;
-        if (rebuild) index.Clear();
-
-        // 1. Structure: remove deleted entries, re-chunk new or changed ones (fast, no model needed).
-        var current = snapshot.GroupBy(document => document.EntryId).ToDictionary(group => group.Key, group => group.First());
-        var indexed = index.Entries;
-        index.RemoveEntries(indexed.Keys.Where(id => !current.ContainsKey(id)).ToList());
-        foreach (var document in current.Values)
+        _useLock.EnterReadLock();
+        try
         {
-            token.ThrowIfCancellationRequested();
-            var hash = KnowledgeChunker.ContentHash(document);
-            if (indexed.TryGetValue(document.EntryId, out var state) && state.ContentHash == hash && state.KnowledgeBaseId == document.KnowledgeBaseId) continue;
-            index.ReplaceEntry(document.KnowledgeBaseId, document.EntryId, hash, KnowledgeChunker.Chunk(document), LocalEmbeddingService.ModelVersion);
-        }
-        Publish(RagIndexState.Indexing);
+            var index = _index;
+            if (index is null) return;
+            if (rebuild) index.Clear();
 
-        // 2. Vectors: embed only chunks that have none (new, changed, or after a model change), in small batches.
-        var embedder = _embedder;
-        if (embedder is null) return;
-        var missing = index.Chunks.Where(item => item.Vector is null).Select(item => item.Chunk).OrderBy(chunk => chunk.EntryId).ThenBy(chunk => chunk.ChunkIndex).ToList();
-        for (var offset = 0; offset < missing.Count; offset += 16)
-        {
-            token.ThrowIfCancellationRequested();
-            var batch = missing.Skip(offset).Take(16).ToList();
-            var vectors = embedder.Embed(batch.Select(chunk => chunk.EmbeddingText).ToList(), token);
-            index.StoreEmbeddings(batch.Select((chunk, position) => (chunk.ChunkId, vectors[position])).Where(pair => VectorMath.IsUsable(pair.Item2)).ToList(),
-                LocalEmbeddingService.ModelVersion);
+            // 1. Structure: remove deleted entries, re-chunk new or changed ones (fast, no model needed).
+            var current = snapshot.GroupBy(document => document.EntryId).ToDictionary(group => group.Key, group => group.First());
+            var indexed = index.Entries;
+            index.RemoveEntries(indexed.Keys.Where(id => !current.ContainsKey(id)).ToList());
+            foreach (var document in current.Values)
+            {
+                token.ThrowIfCancellationRequested();
+                var hash = KnowledgeChunker.ContentHash(document);
+                if (indexed.TryGetValue(document.EntryId, out var state) && state.ContentHash == hash && state.KnowledgeBaseId == document.KnowledgeBaseId) continue;
+                index.ReplaceEntry(document.KnowledgeBaseId, document.EntryId, hash, KnowledgeChunker.Chunk(document), LocalEmbeddingService.ModelVersion);
+            }
             Publish(RagIndexState.Indexing);
+
+            // 2. Vectors: embed only chunks that have none (new, changed, or after a model change), in small batches.
+            var embedder = _embedder;
+            if (embedder is null) return;
+            var missing = index.Chunks.Where(item => item.Vector is null).Select(item => item.Chunk).OrderBy(chunk => chunk.EntryId).ThenBy(chunk => chunk.ChunkIndex).ToList();
+            for (var offset = 0; offset < missing.Count; offset += 16)
+            {
+                token.ThrowIfCancellationRequested();
+                var batch = missing.Skip(offset).Take(16).ToList();
+                var vectors = embedder.Embed(batch.Select(chunk => chunk.EmbeddingText).ToList(), token);
+                index.StoreEmbeddings(batch.Select((chunk, position) => (chunk.ChunkId, vectors[position])).Where(pair => VectorMath.IsUsable(pair.Item2)).ToList(),
+                    LocalEmbeddingService.ModelVersion);
+                Publish(RagIndexState.Indexing);
+            }
+        }
+        finally
+        {
+            _useLock.ExitReadLock();
         }
     }
 
@@ -173,25 +182,45 @@ public sealed class KnowledgeIndexCoordinator : IKnowledgeRetriever, IDisposable
     {
         if (query.IsEmpty || activeKnowledgeBaseIds.Count == 0) return RetrievalResult.Empty(RetrievalMode.None);
         await StartAsync().ConfigureAwait(false);
-        var index = _index;
-        if (index is null) return FallbackRetrieve(query, activeKnowledgeBaseIds, enabledEntryIds, options);
+        if (_index is null) return FallbackRetrieve(query, activeKnowledgeBaseIds, enabledEntryIds, options);
 
         float[]? vector = null;
         double embeddingMs = 0;
-        var embedder = _embedder;
-        if (embedder is not null && query.SemanticText.Length > 0)
+        if (query.SemanticText.Length > 0)
         {
             var timer = Stopwatch.StartNew();
-            try { vector = await Task.Run(() => CachedQueryVector(embedder, query.SemanticText), cancellationToken).ConfigureAwait(false); }
+            try
+            {
+                vector = await Task.Run(() =>
+                {
+                    _useLock.EnterReadLock();
+                    try
+                    {
+                        var embedder = _embedder;
+                        return embedder is null ? null : CachedQueryVector(embedder, query.SemanticText);
+                    }
+                    finally { _useLock.ExitReadLock(); }
+                }, cancellationToken).ConfigureAwait(false);
+            }
             catch (OperationCanceledException) { throw; }
             catch (Exception) { vector = null; }
             embeddingMs = timer.Elapsed.TotalMilliseconds;
         }
         cancellationToken.ThrowIfCancellationRequested();
-        var result = KnowledgeRetrievalService.Retrieve(index.Chunks, query, vector, activeKnowledgeBaseIds, enabledEntryIds, options, embeddingMs);
-        if (result.Chunks.Count == 0 && index.Entries.Count == 0 && _lastSnapshot.Count > 0)
-            return FallbackRetrieve(query, activeKnowledgeBaseIds, enabledEntryIds, options);   // index still being built
-        return result;
+        _useLock.EnterReadLock();
+        try
+        {
+            var current = _index;
+            if (current is null) return FallbackRetrieve(query, activeKnowledgeBaseIds, enabledEntryIds, options);
+            var result = KnowledgeRetrievalService.Retrieve(current.Chunks, query, vector, activeKnowledgeBaseIds, enabledEntryIds, options, embeddingMs);
+            if (result.Chunks.Count == 0 && current.Entries.Count == 0 && _lastSnapshot.Count > 0)
+                return FallbackRetrieve(query, activeKnowledgeBaseIds, enabledEntryIds, options);   // index still being built
+            return result;
+        }
+        finally
+        {
+            _useLock.ExitReadLock();
+        }
     }
 
     private float[] CachedQueryVector(LocalEmbeddingService embedder, string text)
@@ -242,9 +271,19 @@ public sealed class KnowledgeIndexCoordinator : IKnowledgeRetriever, IDisposable
             _disposed = true;
             _runCancellation.Cancel();
         }
-        try { _worker.Wait(TimeSpan.FromSeconds(3)); } catch (AggregateException) { }
-        _index?.Dispose();
-        _embedder?.Dispose();
+        // The worker stops at the next cancellation point, so waiting cannot hang: the longest step it can be
+        // inside is one embedding batch. Waiting before taking the write lock (rather than holding it while
+        // waiting) is what keeps this free of deadlocks.
+        try { _worker.Wait(); } catch (AggregateException) { }
+        _useLock.EnterWriteLock();
+        try
+        {
+            _index?.Dispose();
+            _index = null;
+            _embedder?.Dispose();
+            _embedder = null;
+        }
+        finally { _useLock.ExitWriteLock(); }
     }
 }
 
