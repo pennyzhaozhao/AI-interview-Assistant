@@ -371,9 +371,7 @@ struct APIConfigView: View {
     }
 
     private func storedModel(for provider: AIProvider) -> String {
-        let scoped = modelContext.setting("api_model_\(provider.rawValue)")
-        let legacy = modelContext.setting("api_model", default: provider.defaultModel)
-        return validModel(scoped.isEmpty ? legacy : scoped, for: provider)
+        AIService.storedModel(for: provider, in: modelContext)
     }
 
     private func compatibleLegacyURL(_ url: String, for provider: AIProvider) -> String {

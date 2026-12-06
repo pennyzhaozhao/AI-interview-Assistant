@@ -118,14 +118,26 @@ enum AIService {
         return URLSession(configuration: config)
     }()
 
+    /// The model to show and use for `provider`: the one last saved for it, or its default. The unscoped
+    /// "api_model" (written by older versions) belongs to the provider that was active then, so it is only
+    /// used for that provider; before, every provider never configured showed the last provider's model.
+    static func storedModel(for provider: AIProvider, in context: ModelContext) -> String {
+        let scoped = context.setting("api_model_\(provider.rawValue)").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !scoped.isEmpty { return scoped }
+        if context.setting("api_provider") == provider.rawValue {
+            let legacy = context.setting("api_model").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !legacy.isEmpty { return legacy }
+        }
+        return provider.defaultModel
+    }
+
     static func config(from context: ModelContext) -> APIConfig {
         let storedProvider = AIProvider(rawValue: context.setting("api_provider", default: AIProvider.productionDefault.rawValue)) ?? AIProvider.productionDefault
         let provider = AIProvider.productionOptions.contains(storedProvider) ? storedProvider : AIProvider.productionDefault
         let providerURL = context.setting("api_url_\(provider.rawValue)")
         let legacyURL = context.setting("api_url")
         let apiURL = providerURL.isEmpty ? compatibleLegacyURL(legacyURL, for: provider) : providerURL
-        let providerModel = context.setting("api_model_\(provider.rawValue)")
-        let storedModel = providerModel.isEmpty ? context.setting("api_model", default: provider.defaultModel) : providerModel
+        let storedModel = Self.storedModel(for: provider, in: context)
         return APIConfig(
             provider: provider,
             apiURL: apiURL.isEmpty ? provider.defaultURL : apiURL,

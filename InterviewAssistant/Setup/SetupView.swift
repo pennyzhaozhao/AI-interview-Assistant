@@ -786,9 +786,7 @@ struct SetupView: View {
     private func loadAISelection() {
         let storedProvider = AIProvider(rawValue: modelContext.setting("api_provider", default: AIProvider.productionDefault.rawValue)) ?? AIProvider.productionDefault
         selectedProvider = AIProvider.productionOptions.contains(storedProvider) ? storedProvider : AIProvider.productionDefault
-        let scopedModel = modelContext.setting("api_model_\(selectedProvider.rawValue)")
-        let legacyModel = modelContext.setting("api_model", default: selectedProvider.defaultModel)
-        selectedModel = validModel(scopedModel.isEmpty ? legacyModel : scopedModel, for: selectedProvider)
+        selectedModel = AIService.storedModel(for: selectedProvider, in: modelContext)
     }
 
     /// Any stored model is kept: built-in, fetched from the provider, or typed in by the user.
@@ -798,9 +796,7 @@ struct SetupView: View {
     }
 
     private func storedModel(for provider: AIProvider) -> String {
-        let scopedModel = modelContext.setting("api_model_\(provider.rawValue)")
-        let legacyModel = modelContext.setting("api_model", default: provider.defaultModel)
-        return validModel(scopedModel.isEmpty ? legacyModel : scopedModel, for: provider)
+        AIService.storedModel(for: provider, in: modelContext)
     }
 
     private func clearHost() {
