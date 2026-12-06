@@ -226,7 +226,11 @@ public partial class SettingsView : UserControl
         InterviewAssistant.Windows.PrompterShortcut.AnswerNewQuestion => "Answer New Question",
         InterviewAssistant.Windows.PrompterShortcut.Screenshot => "Screenshot Shortcut",
         InterviewAssistant.Windows.PrompterShortcut.DeleteScreenshot => "Delete Previous Screenshot",
-        _ => "Submit Screenshots"
+        InterviewAssistant.Windows.PrompterShortcut.SubmitScreenshots => "Submit Screenshots",
+        InterviewAssistant.Windows.PrompterShortcut.CycleAudioMode => "Switch Audio Mode",
+        InterviewAssistant.Windows.PrompterShortcut.FloatingTextLighter => "Make Floating Text Lighter",
+        InterviewAssistant.Windows.PrompterShortcut.FloatingTextDarker => "Make Floating Text Darker",
+        _ => "Exit Dual-device Mode"
     });
 
     private static string ShortcutGlyph(InterviewAssistant.Windows.PrompterShortcut shortcut) => shortcut switch
@@ -236,7 +240,11 @@ public partial class SettingsView : UserControl
         InterviewAssistant.Windows.PrompterShortcut.AnswerNewQuestion => "\uE8AB",
         InterviewAssistant.Windows.PrompterShortcut.Screenshot => "\uE722",
         InterviewAssistant.Windows.PrompterShortcut.DeleteScreenshot => "\uE74D",
-        _ => "\uE724"
+        InterviewAssistant.Windows.PrompterShortcut.SubmitScreenshots => "\uE724",
+        InterviewAssistant.Windows.PrompterShortcut.CycleAudioMode => "\uE767",
+        InterviewAssistant.Windows.PrompterShortcut.FloatingTextLighter => "\uE706",
+        InterviewAssistant.Windows.PrompterShortcut.FloatingTextDarker => "\uE708",
+        _ => "\uE711"
     };
 
     private void BuildShortcutRows()

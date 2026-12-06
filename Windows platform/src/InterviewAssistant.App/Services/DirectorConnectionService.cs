@@ -14,6 +14,7 @@ public sealed class DirectorPacket
     public long Sequence { get; set; }
     public string Kind { get; set; } = "hello";
     public string? QuestionID { get; set; }
+    public string? Question { get; set; }
     public string? Text { get; set; }
     public string? ImageBase64 { get; set; }
     public string? ImageMimeType { get; set; }
@@ -22,6 +23,7 @@ public sealed class DirectorPacket
     public string? SourceImagePath { get; set; }
     public string? Mode { get; set; }
     public bool? HostBoardOpen { get; set; }
+    public string? AudioMode { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 

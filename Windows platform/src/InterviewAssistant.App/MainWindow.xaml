@@ -96,6 +96,8 @@
             </Grid>
         </Grid>
 
+        <Border x:Name="ModalScrim" Grid.RowSpan="2" Panel.ZIndex="40" Background="#780B1220" Opacity="0" Visibility="Collapsed" IsHitTestVisible="True"/>
+
         <Grid x:Name="MockInterviewHost" Grid.Row="1" Panel.ZIndex="50" Visibility="Collapsed" Background="{DynamicResource BackgroundBrush}">
             <ContentControl x:Name="MockInterviewContent" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
         </Grid>

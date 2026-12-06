@@ -1,6 +1,14 @@
 import SwiftUI
 import SwiftData
 
+enum PrompterAudioPolicy {
+    case standard
+    case microphoneAndMuted
+    case allModesMutedDefault
+}
+
+enum PrompterDisplayStyle { case standard, hiddenCompanion, floatingAnswer }
+
 struct ReceiverContainerView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -11,24 +19,46 @@ struct ReceiverContainerView: View {
     let session: InterviewSession
     let host: String
     var initialMode: DirectorMode = .ai
+    var audioPolicy: PrompterAudioPolicy = .standard
+    var displayStyle: PrompterDisplayStyle = .standard
+    var floatingTextOpacity: Double = 0.34
     var closeWindow: (() -> Void)?
 
     init(
         session: InterviewSession,
         host: String,
         initialMode: DirectorMode = .ai,
+        audioPolicy: PrompterAudioPolicy = .standard,
+        displayStyle: PrompterDisplayStyle = .standard,
+        floatingTextOpacity: Double = 0.34,
         directorServer: TCPLineServer? = nil,
         closeWindow: (() -> Void)? = nil
     ) {
         self.session = session
         self.host = host
         self.initialMode = initialMode
+        self.audioPolicy = audioPolicy
+        self.displayStyle = displayStyle
+        self.floatingTextOpacity = floatingTextOpacity
         self.closeWindow = closeWindow
         _coordinator = State(initialValue: ReceiverCoordinator(directorServer: directorServer))
     }
 
     var body: some View {
-        PrompterOverlayView(coordinator: coordinator, onClose: close, onKB: { showKB = true }, onHistory: { showHistory = true })
+        ZStack {
+            PrompterOverlayView(
+                coordinator: coordinator,
+                audioPolicy: audioPolicy,
+                onClose: close,
+                onKB: { showKB = true },
+                onHistory: { showHistory = true }
+            )
+            .opacity(displayStyle == .standard ? 1 : 0.001)
+            .allowsHitTesting(displayStyle == .standard)
+            if displayStyle == .floatingAnswer {
+                FloatingAnswerView(coordinator: coordinator, initialOpacity: floatingTextOpacity, onClose: close)
+            }
+        }
             .onAppear { coordinator.start(session: session, knowledgeBases: knowledgeBases, modelContext: modelContext, host: host, initialMode: initialMode) }
             .onDisappear { coordinator.stop() }
             .sheet(isPresented: $showKB) {

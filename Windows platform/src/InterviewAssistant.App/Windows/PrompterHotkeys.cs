@@ -12,7 +12,11 @@ public enum PrompterShortcut
     AnswerNewQuestion,
     Screenshot,
     DeleteScreenshot,
-    SubmitScreenshots
+    SubmitScreenshots,
+    CycleAudioMode,
+    FloatingTextLighter,
+    FloatingTextDarker,
+    ExitDualDeviceMode
 }
 
 /// <summary>
@@ -36,7 +40,8 @@ internal static class PrompterHotkeys
     public static readonly PrompterShortcut[] All =
     [
         PrompterShortcut.ScrollUp, PrompterShortcut.ScrollDown, PrompterShortcut.AnswerNewQuestion,
-        PrompterShortcut.Screenshot, PrompterShortcut.DeleteScreenshot, PrompterShortcut.SubmitScreenshots
+        PrompterShortcut.Screenshot, PrompterShortcut.DeleteScreenshot, PrompterShortcut.SubmitScreenshots,
+        PrompterShortcut.CycleAudioMode, PrompterShortcut.FloatingTextLighter, PrompterShortcut.FloatingTextDarker, PrompterShortcut.ExitDualDeviceMode
     ];
 
     public static string DefaultKey(PrompterShortcut shortcut) => shortcut switch
@@ -46,7 +51,11 @@ internal static class PrompterHotkeys
         PrompterShortcut.AnswerNewQuestion => "Ctrl+N",
         PrompterShortcut.Screenshot => "Ctrl+Shift+S",
         PrompterShortcut.DeleteScreenshot => "Ctrl+Back",
-        _ => "Ctrl+Enter"
+        PrompterShortcut.SubmitScreenshots => "Ctrl+Enter",
+        PrompterShortcut.CycleAudioMode => "Ctrl+Shift+A",
+        PrompterShortcut.FloatingTextLighter => "Ctrl+Shift+]",
+        PrompterShortcut.FloatingTextDarker => "Ctrl+Shift+[",
+        _ => "Ctrl+Alt+Q"
     };
 
     public static string CurrentKey(PrompterShortcut shortcut, AppPreferences preferences)
@@ -58,9 +67,19 @@ internal static class PrompterHotkeys
             PrompterShortcut.AnswerNewQuestion => preferences.HotkeyAnswerNewQuestion,
             PrompterShortcut.Screenshot => preferences.ScreenshotHotkey,
             PrompterShortcut.DeleteScreenshot => preferences.HotkeyDeleteScreenshot,
-            _ => preferences.HotkeySubmitScreenshots
+            PrompterShortcut.SubmitScreenshots => preferences.HotkeySubmitScreenshots,
+            PrompterShortcut.CycleAudioMode => preferences.HotkeyCycleAudioMode,
+            PrompterShortcut.FloatingTextLighter => preferences.HotkeyFloatingTextLighter,
+            PrompterShortcut.FloatingTextDarker => preferences.HotkeyFloatingTextDarker,
+            _ => preferences.HotkeyExitDualDeviceMode
         };
-        return string.IsNullOrWhiteSpace(value) ? DefaultKey(shortcut) : value.Trim();
+        if (string.IsNullOrWhiteSpace(value)) return DefaultKey(shortcut);
+        // Ctrl+Shift+Esc is reserved by Windows for Task Manager, so older saved
+        // preferences using that former default can never be registered globally.
+        if (shortcut == PrompterShortcut.ExitDualDeviceMode
+            && string.Equals(value.Trim(), "Ctrl+Shift+Escape", StringComparison.OrdinalIgnoreCase))
+            return DefaultKey(shortcut);
+        return value.Trim();
     }
 
     public static void SetKey(PrompterShortcut shortcut, AppPreferences preferences, string value)
@@ -72,7 +91,11 @@ internal static class PrompterHotkeys
             case PrompterShortcut.AnswerNewQuestion: preferences.HotkeyAnswerNewQuestion = value; break;
             case PrompterShortcut.Screenshot: preferences.ScreenshotHotkey = value; break;
             case PrompterShortcut.DeleteScreenshot: preferences.HotkeyDeleteScreenshot = value; break;
-            default: preferences.HotkeySubmitScreenshots = value; break;
+            case PrompterShortcut.SubmitScreenshots: preferences.HotkeySubmitScreenshots = value; break;
+            case PrompterShortcut.CycleAudioMode: preferences.HotkeyCycleAudioMode = value; break;
+            case PrompterShortcut.FloatingTextLighter: preferences.HotkeyFloatingTextLighter = value; break;
+            case PrompterShortcut.FloatingTextDarker: preferences.HotkeyFloatingTextDarker = value; break;
+            default: preferences.HotkeyExitDualDeviceMode = value; break;
         }
     }
 

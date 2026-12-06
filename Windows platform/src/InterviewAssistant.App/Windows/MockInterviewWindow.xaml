@@ -62,6 +62,13 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="RadioButtonStyle" TargetType="RadioButton">
+            <Setter Property="MinHeight" Value="58"/>
+            <Setter Property="Padding" Value="16,12"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
     </UserControl.Resources>
 
     <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="20" ClipToBounds="True" Background="{DynamicResource BackgroundBrush}">
@@ -90,6 +97,7 @@
                             <TextBlock Text="{loc:Loc Key='Answer with your own voice. AI asks, records, and evaluates after the interview.'}" Style="{StaticResource CaptionStyle}" FontSize="14.5" Margin="0,3,0,0"/>
                         </StackPanel>
                     </StackPanel>
+                    <TextBlock x:Name="ElapsedText" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,150,0" FontFamily="Consolas" FontSize="17" FontWeight="SemiBold" Visibility="Collapsed"/>
                     <Button HorizontalAlignment="Right" VerticalAlignment="Center" Click="CloseButton_Click" Style="{StaticResource SecondaryButtonStyle}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE711;" Style="{StaticResource FluentIconStyle}" FontSize="13" Margin="0,0,9,0"/>
@@ -99,10 +107,61 @@
                 </Grid>
 
                 <ScrollViewer x:Name="PageScroller" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0">
-                    <Grid MaxWidth="1020" Margin="32,18,32,28">
+                    <Grid MaxWidth="1400" Margin="32,18,32,28">
+
+                        <!-- Candidate preparation -->
+                        <StackPanel x:Name="PreparationPanel">
+                            <Grid Margin="0,0,0,20"><StackPanel><TextBlock Text="{loc:Loc Key='Mock Interview Preparation'}" FontSize="34" FontWeight="Bold"/><TextBlock Text="{loc:Loc Key='Configure your questions and start a personalized mock interview.'}" Style="{StaticResource CaptionStyle}" FontSize="16" Margin="0,5,0,0"/></StackPanel><Border HorizontalAlignment="Right" VerticalAlignment="Top" Style="{StaticResource PillStyle}"><TextBlock Text="{loc:Loc Key='Candidate Perspective'}" Style="{StaticResource PillTextStyle}"/></Border></Grid>
+
+                            <Border Style="{StaticResource MockCardStyle}"><StackPanel>
+                                <TextBlock Text="{loc:Loc Key='Target Role'}" FontSize="21" FontWeight="Bold"/>
+                                <TextBlock Text="{loc:Loc Key='Questions will be tailored to this opportunity.'}" Style="{StaticResource CaptionStyle}" Margin="0,4,0,14"/>
+                                <TextBox x:Name="RoleBox" Style="{StaticResource InputStyle}" FontSize="16"/>
+                            </StackPanel></Border>
+
+                            <Border Style="{StaticResource MockCardStyle}"><StackPanel>
+                                <TextBlock Text="{loc:Loc Key='Link Knowledge Bases'}" FontSize="21" FontWeight="Bold"/>
+                                <TextBlock Text="{loc:Loc Key='Use multiple enabled knowledge bases to customize this interview.'}" Style="{StaticResource CaptionStyle}" Margin="0,4,0,14"/>
+                                <ItemsControl x:Name="KnowledgeBaseList"><ItemsControl.ItemTemplate><DataTemplate>
+                                    <Border Style="{StaticResource FieldBlockStyle}" Margin="0,0,0,8"><CheckBox IsChecked="{Binding IsSelected}" Tag="{Binding Id}" Checked="KnowledgeSelection_Changed" Unchecked="KnowledgeSelection_Changed"><StackPanel><TextBlock Text="{Binding Title}" FontSize="15.5" FontWeight="SemiBold"/><TextBlock Text="{Binding Subtitle}" Style="{StaticResource CaptionStyle}" Margin="0,3,0,0"/></StackPanel></CheckBox></Border>
+                                </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                            </StackPanel></Border>
+
+                            <Border Style="{StaticResource MockCardStyle}"><StackPanel>
+                                <TextBlock Text="{loc:Loc Key='Question Source'}" FontSize="21" FontWeight="Bold"/>
+                                <TextBlock Text="{loc:Loc Key='Choose how this interview should build its questions.'}" Style="{StaticResource CaptionStyle}" Margin="0,4,0,14"/>
+                                <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <RadioButton x:Name="AISourceButton" GroupName="QuestionSource" Content="{loc:Loc Key='AI Generated'}" Checked="QuestionSource_Changed" Style="{StaticResource RadioButtonStyle}" Margin="0,0,8,0"/>
+                                    <RadioButton x:Name="BankSourceButton" Grid.Column="1" GroupName="QuestionSource" Content="{loc:Loc Key='Q&amp;A Banks'}" Checked="QuestionSource_Changed" Style="{StaticResource RadioButtonStyle}" Margin="8,0"/>
+                                    <RadioButton x:Name="MixedSourceButton" Grid.Column="2" GroupName="QuestionSource" Content="{loc:Loc Key='Mixed'}" IsChecked="True" Checked="QuestionSource_Changed" Style="{StaticResource RadioButtonStyle}" Margin="8,0,0,0"/>
+                                </Grid>
+                                <StackPanel x:Name="QuestionBankSection" Margin="0,18,0,0">
+                                    <TextBlock Text="{loc:Loc Key='Select Interview Q&amp;A Banks'}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                    <ItemsControl x:Name="QuestionBankList"><ItemsControl.ItemTemplate><DataTemplate>
+                                        <Border Style="{StaticResource FieldBlockStyle}" Margin="0,0,0,8"><CheckBox IsChecked="{Binding IsSelected}" Tag="{Binding Id}" Checked="QuestionBankSelection_Changed" Unchecked="QuestionBankSelection_Changed"><StackPanel><TextBlock Text="{Binding Title}" FontSize="15.5" FontWeight="SemiBold"/><TextBlock Text="{Binding Subtitle}" Style="{StaticResource CaptionStyle}" Margin="0,3,0,0"/></StackPanel></CheckBox></Border>
+                                    </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                                    <Grid Margin="0,12,0,0"><TextBlock Text="{loc:Loc Key='Question Order'}" FontSize="15" FontWeight="SemiBold"/><StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><RadioButton x:Name="RandomOrderButton" Content="{loc:Loc Key='Random'}" IsChecked="True" GroupName="Order" Margin="0,0,18,0"/><RadioButton Content="{loc:Loc Key='Bank Order'}" GroupName="Order"/></StackPanel></Grid>
+                                    <StackPanel x:Name="RatioSection" Margin="0,16,0,0"><Grid><TextBlock x:Name="BankRatioText" Foreground="{DynamicResource PrimaryBrush}"/><TextBlock x:Name="AIRatioText" HorizontalAlignment="Right" Style="{StaticResource CaptionStyle}"/></Grid><Slider x:Name="QuestionRatioSlider" Minimum="20" Maximum="80" Value="50" TickFrequency="10" IsSnapToTickEnabled="True" ValueChanged="QuestionRatioSlider_ValueChanged" Margin="0,8,0,0"/></StackPanel>
+                                </StackPanel>
+                            </StackPanel></Border>
+
+                            <Border Style="{StaticResource MockCardStyle}"><StackPanel>
+                                <TextBlock Text="{loc:Loc Key='Interview Length'}" FontSize="21" FontWeight="Bold"/>
+                                <TextBlock Text="{loc:Loc Key='Choose the number of main questions for this session.'}" Style="{StaticResource CaptionStyle}" Margin="0,4,0,14"/>
+                                <UniformGrid Columns="4"><RadioButton x:Name="Count3Button" Content="3" Tag="3" GroupName="Count" Style="{StaticResource RadioButtonStyle}" Margin="0,0,8,0"/><RadioButton x:Name="Count6Button" Content="6" Tag="6" GroupName="Count" IsChecked="True" Style="{StaticResource RadioButtonStyle}" Margin="8,0"/><RadioButton x:Name="Count10Button" Content="10" Tag="10" GroupName="Count" Style="{StaticResource RadioButtonStyle}" Margin="8,0"/><RadioButton x:Name="Count15Button" Content="15" Tag="15" GroupName="Count" Style="{StaticResource RadioButtonStyle}" Margin="8,0,0,0"/></UniformGrid>
+                                <Grid Margin="0,14,0,0">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="12"/><ColumnDefinition Width="110"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <RadioButton x:Name="CountCustomButton" Content="{loc:Loc Key='Custom'}" GroupName="Count" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <TextBox x:Name="CustomCountBox" Grid.Column="2" Text="8" Style="{StaticResource InputStyle}" HorizontalContentAlignment="Center" GotKeyboardFocus="CustomCountBox_GotKeyboardFocus"/>
+                                    <TextBlock Grid.Column="4" Text="{loc:Loc Key='questions'}" Style="{StaticResource CaptionStyle}" VerticalAlignment="Center"/>
+                                </Grid>
+                                <CheckBox x:Name="DynamicFollowUpsCheck" IsChecked="True" Margin="0,18,0,0"><StackPanel><TextBlock Text="{loc:Loc Key='AI Dynamic Follow-ups'}" FontSize="16" FontWeight="SemiBold"/><TextBlock Text="{loc:Loc Key='Ask deeper questions from your answer without using the main-question quota.'}" Style="{StaticResource CaptionStyle}" Margin="0,3,0,0"/></StackPanel></CheckBox>
+                            </StackPanel></Border>
+                            <Button Click="StartPreparedInterview_Click" Style="{StaticResource PrimaryButtonStyle}" HorizontalAlignment="Right" Padding="24,0"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE768;" Style="{StaticResource FluentIconStyle}" Foreground="White" Margin="0,0,8,0"/><TextBlock Text="{loc:Loc Key='Start Mock Interview'}"/></StackPanel></Button>
+                        </StackPanel>
 
                         <!-- Generating questions -->
-                        <Border x:Name="LoadingPanel" Style="{StaticResource MockCardStyle}" MinHeight="300" VerticalAlignment="Top">
+                        <Border x:Name="LoadingPanel" Visibility="Collapsed" Style="{StaticResource MockCardStyle}" MinHeight="300" VerticalAlignment="Top">
                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <infra:ActivitySpinner Width="36" Height="36" SpokeBrush="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center"/>
                                 <TextBlock Text="{loc:Loc Key='Generating…'}" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,18,0,0"/>
@@ -111,61 +170,38 @@
                         </Border>
 
                         <!-- Interview -->
-                        <StackPanel x:Name="InterviewPanel" Visibility="Collapsed">
-                            <Border Style="{StaticResource MockCardStyle}" Padding="22,18">
-                                <StackPanel>
-                                    <Grid>
-                                        <TextBlock x:Name="ProgressText" FontSize="16" FontWeight="SemiBold"/>
-                                        <TextBlock x:Name="ProgressPercentText" HorizontalAlignment="Right" Style="{StaticResource CaptionStyle}" FontWeight="SemiBold"/>
-                                    </Grid>
-                                    <ProgressBar x:Name="InterviewProgress" Style="{StaticResource SlimProgressStyle}" Margin="0,14,0,2" Minimum="0" Maximum="1"/>
-                                </StackPanel>
-                            </Border>
+                        <Grid x:Name="InterviewPanel" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/><ColumnDefinition Width="18"/><ColumnDefinition Width="280"/></Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Style="{StaticResource MockCardStyle}" Margin="0"><StackPanel>
+                                <TextBlock Text="{loc:Loc Key='Interview Progress'}" FontSize="17" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="ProgressText" FontSize="25" FontWeight="Bold" Margin="0,18,0,0"/>
+                                <TextBlock x:Name="ProgressPercentText" Style="{StaticResource CaptionStyle}" Margin="0,4,0,0"/>
+                                <ProgressBar x:Name="InterviewProgress" Style="{StaticResource SlimProgressStyle}" Margin="0,14,0,18" Minimum="0" Maximum="1"/>
+                                <ItemsControl x:Name="ProgressList"><ItemsControl.ItemTemplate><DataTemplate><Border Padding="8" Margin="0,0,0,5" CornerRadius="10" Background="{Binding Background}"><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Icon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{Binding Foreground}" Margin="0,0,8,0"/><TextBlock Text="{Binding Title}" FontSize="13" TextWrapping="Wrap" Foreground="{Binding Foreground}"/></StackPanel></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                                <TextBlock Text="{loc:Loc Key='Microphone connected'}" Foreground="{StaticResource GreenTextBrush}" Margin="0,20,0,0"/>
+                            </StackPanel></Border>
 
-                            <Border Style="{StaticResource MockCardStyle}">
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <Grid Width="34" Height="34" VerticalAlignment="Top" Margin="0,0,14,0">
-                                        <Ellipse Stroke="{DynamicResource PrimaryBrush}" StrokeThickness="2.4"/>
-                                        <TextBlock Text="&#xE77B;" Style="{StaticResource FluentIconStyle}" FontSize="17" Foreground="{DynamicResource PrimaryBrush}"/>
-                                    </Grid>
-                                    <StackPanel Grid.Column="1">
-                                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                            <TextBlock Text="{loc:Loc Key='Interviewer'}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                            <Border x:Name="CategoryBadge" Style="{StaticResource PillStyle}"><TextBlock x:Name="CategoryText" Style="{StaticResource PillTextStyle}"/></Border>
-                                        </StackPanel>
-                                        <Border Background="{DynamicResource InputBrush}" CornerRadius="18" Padding="20,18" Margin="0,14,0,0">
-                                            <TextBlock x:Name="QuestionText" FontSize="23" FontWeight="SemiBold" LineHeight="34" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                        </Border>
-                                        <Button HorizontalAlignment="Left" Margin="0,12,0,0" Click="ReplayQuestion_Click" Style="{StaticResource SecondaryButtonStyle}" Height="38" Padding="14,0" Background="Transparent">
-                                            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE767;" Style="{StaticResource FluentIconStyle}" FontSize="15" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,7,0"/><TextBlock Text="{loc:Loc Key='Replay'}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/></StackPanel>
-                                        </Button>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
+                            <StackPanel Grid.Column="2">
+                                <Border Style="{StaticResource MockCardStyle}"><StackPanel>
+                                    <StackPanel Orientation="Horizontal"><TextBlock Text="{loc:Loc Key='AI Interviewer'}" FontSize="17" FontWeight="SemiBold" Margin="0,0,10,0"/><Border x:Name="CategoryBadge" Style="{StaticResource PillStyle}"><TextBlock x:Name="CategoryText" Style="{StaticResource PillTextStyle}"/></Border></StackPanel>
+                                    <Border Background="{DynamicResource InputBrush}" CornerRadius="18" Padding="20,18" Margin="0,16,0,0"><TextBlock x:Name="QuestionText" FontSize="18" FontWeight="SemiBold" LineHeight="28" TextWrapping="Wrap"/></Border>
+                                    <Button HorizontalAlignment="Left" Margin="0,12,0,0" Click="ReplayQuestion_Click" Style="{StaticResource SecondaryButtonStyle}" Height="38" Padding="14,0"><TextBlock Text="{loc:Loc Key='Replay'}"/></Button>
+                                </StackPanel></Border>
+                                <Border Style="{StaticResource MockCardStyle}"><StackPanel>
+                                    <Grid><StackPanel Orientation="Horizontal"><Button x:Name="VoiceModeButton" Click="VoiceMode_Click" Style="{StaticResource PrimaryButtonStyle}" Content="{loc:Loc Key='Voice Answer'}"/><Button x:Name="TextModeButton" Click="TextMode_Click" Style="{StaticResource SecondaryButtonStyle}" Content="{loc:Loc Key='Text Answer'}" Margin="8,0,0,0"/></StackPanel><TextBlock x:Name="SpeechStatusText" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource CaptionStyle}" MaxWidth="260" TextTrimming="CharacterEllipsis"/></Grid>
+                                    <Border x:Name="VoiceAnswerPanel" Background="{DynamicResource PrimarySoftBrush}" CornerRadius="18" Padding="20" Margin="0,14,0,0"><Button x:Name="RecordButton" Click="RecordButton_Click" Style="{StaticResource PrimaryButtonStyle}" HorizontalAlignment="Center"><StackPanel Orientation="Horizontal"><TextBlock x:Name="RecordIcon" Text="&#xE720;" Style="{StaticResource FluentIconStyle}" Margin="0,0,8,0"/><TextBlock x:Name="RecordButtonText" Text="{loc:Loc Key='Start Recording'}"/></StackPanel></Button></Border>
+                                    <TextBox x:Name="AnswerBox" Visibility="Collapsed" Margin="0,14,0,0" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Style="{StaticResource InputStyle}" VerticalContentAlignment="Top" MinHeight="200" MaxHeight="360" TextChanged="AnswerBox_TextChanged"/>
+                                    <Grid Margin="0,16,0,0"><Button Content="{loc:Loc Key='Clear'}" Click="ClearAnswer_Click" Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Left"/><Button x:Name="SubmitAnswerButton" IsEnabled="False" Click="SubmitAnswer_Click" Style="{StaticResource PrimaryButtonStyle}" HorizontalAlignment="Right"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE73E;" Style="{StaticResource FluentIconStyle}" Foreground="White" Margin="0,0,8,0"/><TextBlock x:Name="SubmitButtonText" Text="{loc:Loc Key='Complete Answer'}"/></StackPanel></Button></Grid>
+                                </StackPanel></Border>
+                            </StackPanel>
 
-                            <Border Style="{StaticResource MockCardStyle}">
-                                <StackPanel>
-                                    <Grid>
-                                        <StackPanel Orientation="Horizontal">
-                                            <Button x:Name="RecordButton" Click="RecordButton_Click" Style="{StaticResource SecondaryButtonStyle}">
-                                                <StackPanel Orientation="Horizontal"><TextBlock x:Name="RecordIcon" Text="&#xE720;" Style="{StaticResource FluentIconStyle}" FontSize="16" Margin="0,0,8,0"/><TextBlock x:Name="RecordButtonText" Text="{loc:Loc Key='Start Recording'}" VerticalAlignment="Center"/></StackPanel>
-                                            </Button>
-                                            <Button Content="{loc:Loc Key='Clear'}" Click="ClearAnswer_Click" Style="{StaticResource SecondaryButtonStyle}" Margin="12,0,0,0"/>
-                                        </StackPanel>
-                                        <TextBlock x:Name="SpeechStatusText" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource CaptionStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" MaxWidth="420"/>
-                                    </Grid>
-                                    <TextBox x:Name="AnswerBox" Margin="0,14,0,0" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Style="{StaticResource InputStyle}" VerticalContentAlignment="Top" MinHeight="200" MaxHeight="360" TextChanged="AnswerBox_TextChanged"/>
-                                    <Grid Margin="0,16,0,0">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                        <TextBlock Text="{loc:Loc Key='Edit the transcript before submitting. No AI help is shown during mock interviews.'}" Style="{StaticResource CaptionStyle}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,16,0"/>
-                                        <Button x:Name="SubmitAnswerButton" Grid.Column="1" IsEnabled="False" Click="SubmitAnswer_Click" Style="{StaticResource PrimaryButtonStyle}">
-                                            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE724;" Style="{StaticResource FluentIconStyle}" FontSize="15" Foreground="White" Margin="0,0,8,0"/><TextBlock x:Name="SubmitButtonText" Text="{loc:Loc Key='Submit Answer'}" VerticalAlignment="Center"/></StackPanel>
-                                        </Button>
-                                    </Grid>
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
+                            <Border Grid.Column="4" Style="{StaticResource MockCardStyle}" Margin="0"><StackPanel>
+                                <TextBlock Text="{loc:Loc Key='Live Transcript'}" FontSize="20" FontWeight="Bold"/>
+                                <Separator Margin="0,16"/>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" Height="520"><TextBlock x:Name="TranscriptText" FontSize="14.5" LineHeight="23" TextWrapping="Wrap"/></ScrollViewer>
+                                <TextBlock Text="{loc:Loc Key='This interview record is saved automatically.'}" Style="{StaticResource CaptionStyle}" Margin="0,16,0,0" TextWrapping="Wrap"/>
+                            </StackPanel></Border>
+                        </Grid>
 
                         <!-- Evaluating -->
                         <Border x:Name="EvaluatingPanel" Visibility="Collapsed" Style="{StaticResource MockCardStyle}" MinHeight="360" VerticalAlignment="Top">

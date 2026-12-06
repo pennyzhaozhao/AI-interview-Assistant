@@ -716,6 +716,19 @@ final class ReceiverCoordinator {
 
     private func handleDirectorPacket(_ packet: DirectorPacket) {
         switch packet.kind {
+        case .command:
+            switch packet.text {
+            case "session:exit":
+                NotificationCenter.default.post(name: PrompterHotkey.exitDualDeviceMode.notification, object: nil)
+            case "audio:microphone":
+                setAudioSource(.microphone)
+                if !aiEnabled { Task { await toggleAI() } }
+            case "audio:system":
+                setAudioSource(.system)
+                if !aiEnabled { Task { await toggleAI() } }
+            case "audio:muted": disableAI()
+            default: break
+            }
         case .answer:
             guard let text = packet.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
             let targetID = packet.questionID ?? directorQuestions.last?.id
@@ -743,6 +756,17 @@ final class ReceiverCoordinator {
 
     private func directorSnapshot() -> DirectorPacket {
         let last = directorQuestions.last
+        if mode == .ai {
+            return DirectorPacket(
+                kind: .snapshot,
+                questionID: session?.turns.last?.id.uuidString,
+                question: lastQuestion.isEmpty ? prompterText : lastQuestion,
+                text: aiText,
+                mode: mode,
+                hostBoardOpen: true,
+                audioMode: aiEnabled ? (audioSource == .microphone ? "microphone" : "system") : "muted"
+            )
+        }
         return DirectorPacket(
             kind: .snapshot,
             questionID: last?.id,

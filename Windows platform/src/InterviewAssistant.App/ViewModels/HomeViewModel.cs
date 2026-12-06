@@ -141,7 +141,6 @@ public sealed class HomeViewModel : PageViewModel
 
     public void PrepareMockInterview(int questionCount)
     {
-        StatusMessage = LocalizationManager.Text("Generating mock interview questions…");
         MockInterviewRequested?.Invoke(new MockInterviewLaunchConfig(
             string.IsNullOrWhiteSpace(Role)
                 ? (LocalizationManager.Instance.IsChinese ? "通用面试" : "General Interview")

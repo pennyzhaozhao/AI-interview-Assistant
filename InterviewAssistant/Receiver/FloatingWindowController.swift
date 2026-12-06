@@ -136,6 +136,12 @@ final class PrompterPanel: NSPanel {
         }
     }
 
+    /// Used by lightweight answer-only surfaces whose entire content is a drag handle.
+    func moveFloating(to origin: NSPoint) {
+        if !hasUserMoved { undock() }
+        super.setFrameOrigin(origin)
+    }
+
     /// Slide back to the top centre of `screen` and fuse with the notch.
     func dock(on targetScreen: NSScreen) {
         dockGeneration += 1

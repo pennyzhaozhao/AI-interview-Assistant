@@ -49,6 +49,10 @@
 		AA000000000000000000002F /* UpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000012E /* UpdateChecker.swift */; };
 		AA0000000000000000000030 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; platformFilters = (macos, ); productRef = AA0000000000000000000A03 /* Sparkle */; };
 		AA0000000000000000000031 /* SupportLogUploader.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000012F /* SupportLogUploader.swift */; };
+		AA0000000000000000000032 /* FloatingAnswerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000130 /* FloatingAnswerView.swift */; };
+		AA0000000000000000000033 /* SetupQRCodeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000131 /* SetupQRCodeView.swift */; };
+		AA0000000000000000000035 /* MacRemoteDesktopService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000134 /* MacRemoteDesktopService.swift */; };
+		AA0000000000000000000034 /* ShortcutHintWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000132 /* ShortcutHintWindowController.swift */; };
 		AA0000000000000000000F01 /* PreparedAnswers.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000F02 /* PreparedAnswers.swift */; };
 		BB0000000000000000000001 /* SpeechProtectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000101 /* SpeechProtectionTests.swift */; };
 		AA00000000000000000009A0 /* LocalRAGCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000009B0 /* LocalRAGCore.swift */; };
@@ -115,6 +119,10 @@
 		AA000000000000000000012D /* SpeakerEnrollmentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeakerEnrollmentView.swift; sourceTree = "<group>"; };
 		AA000000000000000000012E /* UpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateChecker.swift; sourceTree = "<group>"; };
 		AA000000000000000000012F /* SupportLogUploader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportLogUploader.swift; sourceTree = "<group>"; };
+		AA0000000000000000000130 /* FloatingAnswerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingAnswerView.swift; sourceTree = "<group>"; };
+		AA0000000000000000000131 /* SetupQRCodeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupQRCodeView.swift; sourceTree = "<group>"; };
+		AA0000000000000000000134 /* MacRemoteDesktopService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacRemoteDesktopService.swift; sourceTree = "<group>"; };
+		AA0000000000000000000132 /* ShortcutHintWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutHintWindowController.swift; sourceTree = "<group>"; };
 		AA0000000000000000000F02 /* PreparedAnswers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreparedAnswers.swift; sourceTree = "<group>"; };
 		AA0000000000000000000200 /* InterviewAssistant.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = InterviewAssistant.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB0000000000000000000100 /* InterviewAssistantTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = InterviewAssistantTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -215,6 +223,7 @@
 				AA0000000000000000000125 /* DocumentTextImporter.swift */,
 				AA0000000000000000000126 /* WebsiteResearchService.swift */,
 				AA000000000000000000010A /* TCPConnection.swift */,
+				AA0000000000000000000134 /* MacRemoteDesktopService.swift */,
 				AA0000000000000000000119 /* NetworkUtils.swift */,
 			);
 			path = Shared;
@@ -229,6 +238,8 @@
 				AA000000000000000000010D /* ReceiverCoordinator.swift */,
 				AA000000000000000000010E /* PrompterOverlayView.swift */,
 				AA000000000000000000010F /* ReceiverContainerView.swift */,
+				AA0000000000000000000130 /* FloatingAnswerView.swift */,
+				AA0000000000000000000132 /* ShortcutHintWindowController.swift */,
 				AA0000000000000000000110 /* FloatingWindowController.swift */,
 				AA0000000000000000000120 /* ScreenshotCapture.swift */,
 				AA0000000000000000000121 /* LanguagePickerOverlay.swift */,
@@ -249,6 +260,7 @@
 			isa = PBXGroup;
 			children = (
 				AA0000000000000000000112 /* SetupView.swift */,
+				AA0000000000000000000131 /* SetupQRCodeView.swift */,
 			);
 			path = Setup;
 			sourceTree = "<group>";
@@ -490,12 +502,16 @@
 				AA000000000000000000000D /* ReceiverCoordinator.swift in Sources */,
 				AA000000000000000000000E /* PrompterOverlayView.swift in Sources */,
 				AA000000000000000000000F /* ReceiverContainerView.swift in Sources */,
+				AA0000000000000000000032 /* FloatingAnswerView.swift in Sources */,
+				AA0000000000000000000034 /* ShortcutHintWindowController.swift in Sources */,
 				AA0000000000000000000010 /* FloatingWindowController.swift in Sources */,
 				AA0000000000000000000022 /* ScreenshotCapture.swift in Sources */,
 				AA0000000000000000000023 /* LanguagePickerOverlay.swift in Sources */,
 				AA0000000000000000000024 /* CodeBlockView.swift in Sources */,
 				AA0000000000000000000011 /* SenderView.swift in Sources */,
 				AA0000000000000000000012 /* SetupView.swift in Sources */,
+				AA0000000000000000000033 /* SetupQRCodeView.swift in Sources */,
+				AA0000000000000000000035 /* MacRemoteDesktopService.swift in Sources */,
 				AA0000000000000000000013 /* KnowledgeBaseManagerView.swift in Sources */,
 				AA00000000000000000009F0 /* MarkdownTextEditor.swift in Sources */,
 				AA0000000000000000000014 /* HistoryView.swift in Sources */,
