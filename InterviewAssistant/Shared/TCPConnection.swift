@@ -302,6 +302,13 @@ final class TCPLineServer {
     func enableRemoteControl(shareAudio: Bool = false) {
         remoteDesktop.enable(shareAudio: shareAudio)
     }
+
+    /// Stops accepting remote input and frames but keeps the server (and its token) alive.
+    func disableRemoteControl() {
+        remoteDesktop.disable()
+    }
+
+    var isRemoteControlEnabled: Bool { remoteDesktop.isEnabled }
     #endif
 
     private func cacheImage(from packet: DirectorPacket) {
@@ -402,82 +409,24 @@ final class TCPLineServer {
     }
 
     private func handleHTTPRequest(_ data: Data, on connection: NWConnection) -> Bool {
-        guard let text = String(data: data, encoding: .utf8),
-              let headerRange = text.range(of: "\r\n\r\n") else { return false }
-        let header = String(text[..<headerRange.lowerBound])
-        let first = header.components(separatedBy: "\r\n").first?.split(separator: " ") ?? []
+        // Parse on bytes: Content-Length counts bytes, and a UTF-8 body (e.g. pasted Chinese text)
+        // can be split across TCP reads in the middle of a character.
+        guard let headerEnd = data.firstRange(of: Data("\r\n\r\n".utf8)),
+              let header = String(data: data[data.startIndex..<headerEnd.lowerBound], encoding: .utf8) else { return false }
+        let headerLines = header.components(separatedBy: "\r\n")
+        let first = headerLines.first?.split(separator: " ") ?? []
         guard first.count >= 2 else { return false }
         let method = String(first[0])
         let path = String(first[1])
-        let contentLength = header.components(separatedBy: "\r\n").first { $0.lowercased().hasPrefix("content-length:") }
+        let contentLength = headerLines.first { $0.lowercased().hasPrefix("content-length:") }
             .flatMap { Int($0.split(separator: ":", maxSplits: 1).last?.trimmingCharacters(in: .whitespaces) ?? "0") } ?? 0
-        let bodyStart = headerRange.upperBound
-        let body = String(text[bodyStart...])
-        guard body.utf8.count >= contentLength else { return false }
+        let bodyBytes = data[headerEnd.upperBound...]
+        guard bodyBytes.count >= contentLength else { return false }
+        let bodyData = Data(bodyBytes.prefix(contentLength))
+        let body = String(data: bodyData, encoding: .utf8) ?? ""
 
         #if os(macOS)
-        if method == "GET" && path.hasPrefix("/?") && path.contains("remote=1") {
-                guard remoteAuthorized(path) else {
-                    sendHTTP(403, contentType: "text/plain", body: "Invalid or expired remote-control link", on: connection)
-                    return true
-                }
-                sendHTTP(200, contentType: "text/html; charset=utf-8", body: MacRemoteDesktopService.webPage(token: remoteToken ?? "", chinese: AppLanguage.current == .chinese), on: connection)
-            return true
-        }
-        if method == "GET" && path.hasPrefix("/remote/status") {
-            guard remoteAuthorized(path) else {
-                sendHTTP(403, contentType: "application/json", body: "{\"active\":false}", on: connection)
-                return true
-            }
-            sendHTTP(200, contentType: "application/json", body: "{\"active\":\(remoteDesktop.isEnabled),\"inputReady\":\(remoteDesktop.canControlInput),\"shareAudio\":\(remoteDesktop.shareAudio)}", on: connection)
-            return true
-        }
-        if method == "GET" && path.hasPrefix("/remote/frame") {
-            guard remoteAuthorized(path) else {
-                sendHTTP(403, contentType: "text/plain", body: "Forbidden", on: connection)
-                return true
-            }
-            Task { @MainActor [weak self, weak connection] in
-                guard let self, let connection else { return }
-                do {
-                    let jpeg = try await self.remoteDesktop.captureJPEG()
-                    self.sendHTTPData(200, contentType: "image/jpeg", body: jpeg, on: connection)
-                } catch {
-                    self.sendHTTP(503, contentType: "text/plain", body: error.localizedDescription, on: connection)
-                }
-            }
-            return true
-        }
-        if method == "GET" && path.hasPrefix("/remote/clipboard") {
-            guard remoteAuthorized(path), remoteDesktop.isEnabled else {
-                sendHTTP(403, contentType: "application/json", body: "{\"text\":\"\"}", on: connection)
-                return true
-            }
-            let payload = (try? JSONSerialization.data(withJSONObject: ["text": remoteDesktop.clipboardText()]))
-                .flatMap { String(data: $0, encoding: .utf8) } ?? "{\"text\":\"\"}"
-            sendHTTP(200, contentType: "application/json", body: payload, on: connection)
-            return true
-        }
-        if method == "POST" && path.hasPrefix("/remote/input") {
-            guard remoteAuthorized(path),
-                  let json = body.prefix(contentLength).data(using: .utf8),
-                  let command = try? JSONDecoder().decode(RemoteInputCommand.self, from: json) else {
-                sendHTTP(403, contentType: "application/json", body: "{\"ok\":false}", on: connection)
-                return true
-            }
-            remoteDesktop.apply(command)
-            sendHTTP(200, contentType: "application/json", body: "{\"ok\":true}", on: connection)
-            return true
-        }
-        if method == "POST" && path.hasPrefix("/remote/exit") {
-            guard remoteAuthorized(path) else {
-                sendHTTP(403, contentType: "application/json", body: "{\"ok\":false}", on: connection)
-                return true
-            }
-            onPacket?(DirectorPacket(kind: .command, text: "session:exit"))
-            sendHTTP(200, contentType: "application/json", body: "{\"ok\":true}", on: connection)
-            return true
-        }
+        if handleRemoteRequest(method: method, path: path, body: bodyData, on: connection) { return true }
         #endif
 
         if method == "GET" && (path == "/" || path.hasPrefix("/?")) {
@@ -515,6 +464,81 @@ final class TCPLineServer {
     }
 
     #if os(macOS)
+    /// Routes of the remote-control web page. Every failure returns an explicit JSON error code so
+    /// the page can tell the user what is wrong instead of silently dropping input.
+    private func handleRemoteRequest(method: String, path: String, body: Data, on connection: NWConnection) -> Bool {
+        let route = path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? path
+        if method == "GET" && (route == "/" || route.isEmpty) && path.contains("remote=1") {
+            guard remoteAuthorized(path) else {
+                sendHTTP(403, contentType: "text/plain; charset=utf-8", body: "Invalid or expired remote-control link", on: connection)
+                return true
+            }
+            sendHTTP(200, contentType: "text/html; charset=utf-8", body: MacRemoteDesktopService.webPage(token: remoteToken ?? "", chinese: AppLanguage.current == .chinese), on: connection)
+            return true
+        }
+        guard route.hasPrefix("/remote/") else { return false }
+        guard remoteAuthorized(path) else {
+            sendJSON(RemoteInputError.unauthorized.httpStatus, ["ok": false, "error": RemoteInputError.unauthorized.rawValue], on: connection)
+            return true
+        }
+        switch (method, route) {
+        case ("GET", "/remote/status"):
+            let displays = remoteDesktop.displays.map { ["index": $0.index, "width": $0.width, "height": $0.height, "main": $0.main] as [String: Any] }
+            sendJSON(200, [
+                "active": remoteDesktop.isEnabled,
+                "controlEnabled": remoteDesktop.isEnabled,
+                "inputReady": remoteDesktop.canControlInput,
+                "accessibility": MacRemoteDesktopService.accessibilityGranted,
+                "screenRecording": MacRemoteDesktopService.screenRecordingGranted,
+                "shareAudio": remoteDesktop.shareAudio,
+                "displays": displays,
+                "display": remoteDesktop.selectedDisplayIndex,
+                "clipboardSeq": remoteDesktop.clipboardChangeCount
+            ], on: connection)
+        case ("GET", "/remote/frame"):
+            Task { @MainActor [weak self, weak connection] in
+                guard let self, let connection else { return }
+                do {
+                    let jpeg = try await self.remoteDesktop.captureJPEG()
+                    self.sendHTTPData(200, contentType: "image/jpeg", body: jpeg, on: connection)
+                } catch let error as RemoteDesktopError {
+                    self.sendJSON(error == .notEnabled ? 409 : 503, ["ok": false, "error": error.code], on: connection)
+                } catch {
+                    self.sendJSON(503, ["ok": false, "error": "capture_failed", "message": error.localizedDescription], on: connection)
+                }
+            }
+        case ("GET", "/remote/clipboard"):
+            guard remoteDesktop.isEnabled else {
+                sendJSON(409, ["ok": false, "error": RemoteInputError.remoteControlDisabled.rawValue], on: connection)
+                return true
+            }
+            sendJSON(200, ["ok": true, "text": remoteDesktop.clipboardText(), "seq": remoteDesktop.clipboardChangeCount], on: connection)
+        case ("POST", "/remote/input"):
+            guard let commands = try? RemoteInputCommand.decodeBatch(from: body), !commands.isEmpty else {
+                NSLog("[RemoteDesktop] invalid input body bytes=%d", body.count)
+                sendJSON(400, ["ok": false, "error": RemoteInputError.invalidCommand.rawValue], on: connection)
+                return true
+            }
+            let result = remoteDesktop.apply(commands)
+            if let error = result.error {
+                sendJSON(error.httpStatus, ["ok": false, "error": error.rawValue, "processed": result.processed], on: connection)
+            } else {
+                sendJSON(200, ["ok": true, "processed": result.processed], on: connection)
+            }
+        case ("POST", "/remote/exit"):
+            onPacket?(DirectorPacket(kind: .command, text: "session:exit"))
+            sendJSON(200, ["ok": true], on: connection)
+        default:
+            sendJSON(404, ["ok": false, "error": "not_found"], on: connection)
+        }
+        return true
+    }
+
+    private func sendJSON(_ status: Int, _ object: [String: Any], on connection: NWConnection) {
+        let data = (try? JSONSerialization.data(withJSONObject: object)) ?? Data("{}".utf8)
+        sendHTTPData(status, contentType: "application/json; charset=utf-8", body: data, on: connection)
+    }
+
     private func remoteAuthorized(_ path: String) -> Bool {
         guard let remoteToken, let supplied = queryValue("token", in: path) else { return false }
         return supplied == remoteToken
@@ -540,7 +564,11 @@ final class TCPLineServer {
         let reason: String
         switch status {
         case 200: reason = "OK"
+        case 400: reason = "Bad Request"
+        case 401: reason = "Unauthorized"
         case 403: reason = "Forbidden"
+        case 409: reason = "Conflict"
+        case 500: reason = "Internal Server Error"
         case 503: reason = "Service Unavailable"
         default: reason = "Not Found"
         }

@@ -164,7 +164,12 @@ struct PrompterOverlayView: View {
             }
         )
         .onReceive(NotificationCenter.default.publisher(for: PrompterHotkey.cycleAudioMode.notification)) { _ in Task { await cycleAudioMode() } }
-        .onReceive(NotificationCenter.default.publisher(for: PrompterHotkey.exitDualDeviceMode.notification)) { _ in if audioPolicy == .allModesMutedDefault { onClose() } }
+        .onReceive(NotificationCenter.default.publisher(for: PrompterHotkey.exitDualDeviceMode.notification)) { _ in
+            guard audioPolicy == .allModesMutedDefault else { return }
+            // Leave no screenshot selection or pending capture behind for the next session.
+            screenshotCapture.cancelCapture()
+            onClose()
+        }
         .onChange(of: coordinator.pendingInterruptQuestion) { _, question in
             PrompterHotkeyRegistry.setPendingQuestion(question != nil)
         }
@@ -862,7 +867,12 @@ struct PrompterOverlayView: View {
             }
         )
         .onReceive(NotificationCenter.default.publisher(for: PrompterHotkey.cycleAudioMode.notification)) { _ in Task { await cycleAudioMode() } }
-        .onReceive(NotificationCenter.default.publisher(for: PrompterHotkey.exitDualDeviceMode.notification)) { _ in if audioPolicy == .allModesMutedDefault { onClose() } }
+        .onReceive(NotificationCenter.default.publisher(for: PrompterHotkey.exitDualDeviceMode.notification)) { _ in
+            guard audioPolicy == .allModesMutedDefault else { return }
+            // Leave no screenshot selection or pending capture behind for the next session.
+            screenshotCapture.cancelCapture()
+            onClose()
+        }
         .onChange(of: coordinator.pendingInterruptQuestion) { _, question in
             PrompterHotkeyRegistry.setPendingQuestion(question != nil)
         }
