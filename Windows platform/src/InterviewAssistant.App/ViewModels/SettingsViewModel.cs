@@ -174,7 +174,9 @@ public sealed class SettingsViewModel : PageViewModel
     {
         await _store.ChangeDataDirectoryAsync(directory);
         OnPropertyChanged(nameof(DataDirectory));
-        Status = "Data copied. The new storage location is active.";
+        Status = LocalizationManager.Instance.IsChinese
+            ? "数据已复制，新的存储位置已生效。"
+            : "Data copied. The new storage location is active.";
     }
 
     public string Language
@@ -536,7 +538,9 @@ public sealed class SettingsViewModel : PageViewModel
         _store.Data.Sessions.Clear();
         await _store.SaveAsync();
         _store.NotifyDataReset();
-        Status = "Local interview data was cleared.";
+        Status = LocalizationManager.Instance.IsChinese
+            ? "本地面试数据已清空。"
+            : "Local interview data was cleared.";
     }
 
     private void LoadSelectedProvider()
