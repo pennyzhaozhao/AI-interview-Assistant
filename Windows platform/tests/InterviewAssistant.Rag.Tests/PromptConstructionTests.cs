@@ -26,15 +26,20 @@ internal static class AppModels
 /// <summary>Records every request the AI service would send, instead of calling a provider.</summary>
 internal sealed class RecordingHandler : HttpMessageHandler
 {
+    private readonly string _sse;
     public List<string> Bodies { get; } = [];
     public List<Uri> Uris { get; } = [];
+
+    public RecordingHandler(string? sse = null)
+    {
+        _sse = sse ?? "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n";
+    }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         Uris.Add(request.RequestUri!);
         Bodies.Add(request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken));
-        const string sse = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n";
-        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(sse, Encoding.UTF8, "text/event-stream") };
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(_sse, Encoding.UTF8, "text/event-stream") };
     }
 }
 
@@ -140,6 +145,26 @@ public sealed class PromptConstructionTests(IndexedKnowledgeFixture knowledge) :
         Assert.DoesNotContain("embedding", body, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("api.deepseek.com", Assert.Single(handler.Uris).Host);
         Assert.NotEmpty(context.Retrieval.Chunks);
+    }
+
+    [Fact]
+    public async Task Empty_choices_usage_event_after_streamed_answer_is_ignored()
+    {
+        const string sse = "data: {\"choices\":[{\"delta\":{\"content\":\"first \"}}]}\n\n" +
+                           "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"}}]}\n\n" +
+                           "data: {\"choices\":[],\"usage\":{\"completion_tokens\":2}}\n\n" +
+                           "data: [DONE]\n\n";
+        var ai = new AIService(new RecordingHandler(sse));
+        var updates = new List<string>();
+
+        var answer = await ai.StreamAsync(
+            new AIConfig(AIProvider.DeepSeek, "https://api.deepseek.com", "test-key", "deepseek-flash"),
+            "Reply clearly.",
+            "Question",
+            updates.Add);
+
+        Assert.Equal("first answer", answer);
+        Assert.Equal("first answer", updates[^1]);
     }
 
     [Fact]

@@ -236,8 +236,19 @@ public sealed class AIService
             try
             {
                 using var json = JsonDocument.Parse(data);
-                var choice = json.RootElement.GetProperty("choices")[0];
-                if (!choice.TryGetProperty("delta", out var delta) ||
+                // Some OpenAI-compatible providers emit a final usage/metadata event with an
+                // empty choices array after all answer tokens. It is a valid trailing event,
+                // not a failed answer, so ignore it instead of indexing choices[0].
+                if (json.RootElement.ValueKind != JsonValueKind.Object ||
+                    !json.RootElement.TryGetProperty("choices", out var choices) ||
+                    choices.ValueKind != JsonValueKind.Array ||
+                    choices.GetArrayLength() == 0)
+                {
+                    continue;
+                }
+                var choice = choices[0];
+                if (choice.ValueKind != JsonValueKind.Object ||
+                    !choice.TryGetProperty("delta", out var delta) ||
                     !delta.TryGetProperty("content", out var content) ||
                     content.ValueKind != JsonValueKind.String) continue;
                 var token = content.GetString();
