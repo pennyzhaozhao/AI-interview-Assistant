@@ -4,9 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Interview AI — 免费开源的 AI 面试助手</title>
-  <meta name="description" content="Interview AI：免费开源的 AI 面试助手，支持 macOS 与 Windows。实时识别面试问题、截图解题、个人知识库（本地增强 RAG）、模拟面试。自带 API Key，数据留在本机。" />
-  <meta name="keywords" content="AI 面试助手, 面试准备, 模拟面试, 面试题, 简历, 知识库, RAG, 本地检索, 开源, 免费, Windows, macOS, AI interview assistant, interview copilot, mock interview, open source" />
+  <meta name="description" content="Interview AI：免费开源的 AI 面试助手，支持 macOS 与 Windows。实时识别面试问题、截图解题、个人知识库（本地增强 RAG）、全新模拟面试与双机位正式面试（扫码连接、浮动文字、远程控制）。自带 API Key，数据留在本机。" />
+  <meta name="keywords" content="AI 面试助手, 面试准备, 模拟面试, 面试题, 简历, 知识库, RAG, 本地检索, 双机位, 远程控制, 开源, 免费, Windows, macOS, AI interview assistant, interview copilot, mock interview, open source" />
   <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#05060A" />
   <meta name="google-site-verification" content="giU_VQBe1Zf22KsD7tRopSheFkjqhH-YcrI8GOuM5Vo" />
   <link rel="canonical" id="canonical" href="https://pennyzhaozhao.github.io/AI-interview-Assistant/" />
   <link rel="alternate" hreflang="zh-CN" href="https://pennyzhaozhao.github.io/AI-interview-Assistant/" />
@@ -16,11 +17,11 @@
   <meta property="og:site_name" content="Interview AI" />
   <meta property="og:url" content="https://pennyzhaozhao.github.io/AI-interview-Assistant/" />
   <meta property="og:title" content="Interview AI — Free & open-source AI interview copilot" />
-  <meta property="og:description" content="Real-time answers, screenshot solving, knowledge bases with local enhanced RAG, and mock interviews. Bring your own API key. macOS & Windows." />
+  <meta property="og:description" content="Real-time answers, screenshot solving, local enhanced RAG, a rebuilt mock interview, and dual-device formal interviews with scan-to-connect, floating text and remote control. Bring your own API key. macOS & Windows." />
   <meta property="og:image" content="https://pennyzhaozhao.github.io/AI-interview-Assistant/assets/icon-256.png" />
   <meta name="twitter:card" content="summary" />
   <meta name="twitter:title" content="Interview AI — Free & open-source AI interview copilot" />
-  <meta name="twitter:description" content="Real-time answers, screenshot solving, knowledge bases with local enhanced RAG, and mock interviews. Bring your own API key. macOS & Windows." />
+  <meta name="twitter:description" content="Real-time answers, screenshot solving, local enhanced RAG, mock interviews and dual-device formal interviews. Bring your own API key. macOS & Windows." />
   <meta name="twitter:image" content="https://pennyzhaozhao.github.io/AI-interview-Assistant/assets/icon-256.png" />
   <script type="application/ld+json">
   {
@@ -28,10 +29,10 @@
     "@type": "SoftwareApplication",
     "name": "Interview AI",
     "alternateName": ["InterviewAssistant", "AI 面试助手"],
-    "description": "Free and open-source AI interview assistant for macOS and Windows: real-time answers, screenshot Q&A, personal knowledge bases built from your resume with local enhanced RAG retrieval, and mock interviews. Bring your own API key or run local models.",
+    "description": "Free and open-source AI interview assistant for macOS and Windows: real-time answers, screenshot Q&A, personal knowledge bases with local enhanced RAG retrieval, mock interviews with AI follow-ups and scored reviews, and dual-device formal interviews (scan to connect, floating text, LAN remote control). Bring your own API key or run local models.",
     "applicationCategory": "ProductivityApplication",
     "operatingSystem": "macOS 14+, Windows 10, Windows 11",
-    "softwareVersion": "1.3.0",
+    "softwareVersion": "1.3.1",
     "url": "https://pennyzhaozhao.github.io/AI-interview-Assistant/",
     "image": "https://pennyzhaozhao.github.io/AI-interview-Assistant/assets/icon-256.png",
     "downloadUrl": "https://github.com/pennyzhaozhao/AI-interview-Assistant/releases/latest",
@@ -45,543 +46,1068 @@
   <link rel="icon" href="assets/icon-64.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
     :root {
-      --bg: #F7F6F3;
-      --surface: #FFFFFF;
-      --tile: #F0EFEB;
-      --tile-hover: #E9E7E1;
-      --border: #E6E3DC;
-      --text: #141414;
-      --muted: #6B6B6B;
-      --faint: #9A9A9A;
-      --accent: #2F6BFF;
-      --accent-soft: rgba(47, 107, 255, 0.10);
-      --green: #1E9B50;
-      --dark: #141414;
-      --on-dark: #FFFFFF;
-      --shadow: 0 1px 2px rgba(20, 20, 20, 0.04), 0 8px 24px rgba(20, 20, 20, 0.06);
-      --radius: 18px;
+      --bg: #05060A; --bg2: #0A0C13; --panel: rgba(17, 20, 30, 0.72); --panel-solid: #0F121B;
+      --line: rgba(255, 255, 255, 0.08); --line2: rgba(255, 255, 255, 0.14);
+      --text: #ECEEF5; --muted: #8C93A8; --faint: #5B6173;
+      --c1: #5EEAD4; --c2: #60A5FA; --c3: #A78BFA; --c4: #F472B6; --ok: #4ADE80; --warn: #FBBF24;
+      --grad: linear-gradient(100deg, #5EEAD4 0%, #60A5FA 38%, #A78BFA 70%, #F472B6 100%);
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --radius: 20px;
     }
-    @media (prefers-color-scheme: dark) {
-      :root:not([data-theme="light"]) {
-        --bg: #0E0F12; --surface: #17191E; --tile: #1B1D22; --tile-hover: #23262C; --border: #2A2D34;
-        --text: #F2F2F2; --muted: #A3A6AD; --faint: #6E727A; --accent: #6E95FF; --accent-soft: rgba(110, 149, 255, 0.14);
-        --green: #3CC779; --dark: #F2F2F2; --on-dark: #111111; --shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 30px rgba(0,0,0,.35);
-      }
-    }
-    :root[data-theme="dark"] {
-      --bg: #0E0F12; --surface: #17191E; --tile: #1B1D22; --tile-hover: #23262C; --border: #2A2D34;
-      --text: #F2F2F2; --muted: #A3A6AD; --faint: #6E727A; --accent: #6E95FF; --accent-soft: rgba(110, 149, 255, 0.14);
-      --green: #3CC779; --dark: #F2F2F2; --on-dark: #111111; --shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 30px rgba(0,0,0,.35);
-    }
-
-    html { scroll-behavior: smooth; }
+    html { scroll-behavior: smooth; background: var(--bg); }
     body {
       font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-      background: var(--bg); color: var(--text); line-height: 1.6;
-      -webkit-font-smoothing: antialiased; overflow-x: hidden;
+      background: var(--bg); color: var(--text); line-height: 1.6; -webkit-font-smoothing: antialiased; overflow-x: hidden;
     }
     a { color: inherit; text-decoration: none; }
-    img { max-width: 100%; height: auto; display: block; }
-    .wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
-    section { padding: 88px 0; }
-    .section-title { text-align: center; font-size: clamp(26px, 3.6vw, 40px); font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; }
-    .section-sub { text-align: center; color: var(--muted); font-size: 17px; max-width: 640px; margin: 14px auto 0; }
-    .kicker { text-align: center; color: var(--muted); font-size: 15px; letter-spacing: 0.02em; margin-bottom: 28px; }
+    img { max-width: 100%; display: block; }
+    button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+    .wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; position: relative; }
+    .mono { font-family: var(--mono); }
+    .grad { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; background-size: 200% 100%; animation: shimmer 8s linear infinite; }
+    @keyframes shimmer { to { background-position: -200% 0; } }
 
-    /* Nav */
-    nav {
-      position: sticky; top: 0; z-index: 50; height: 64px;
-      background: color-mix(in srgb, var(--bg) 82%, transparent);
-      backdrop-filter: saturate(160%) blur(14px); -webkit-backdrop-filter: saturate(160%) blur(14px);
-      border-bottom: 1px solid var(--border);
-    }
-    nav .wrap { height: 100%; display: flex; align-items: center; gap: 28px; }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; white-space: nowrap; }
-    .brand img { width: 30px; height: 30px; border-radius: 8px; }
-    .nav-links { display: flex; gap: 22px; font-size: 14.5px; color: var(--muted); }
-    .nav-links a:hover { color: var(--text); }
-    .nav-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
-    .pill-btn {
-      height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border);
-      background: var(--surface); color: var(--text); font: inherit; font-size: 14px; font-weight: 600;
-      display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
-    }
-    .pill-btn:hover { background: var(--tile); }
-    .pill-btn.dark { background: var(--dark); color: var(--on-dark); border-color: transparent; }
-    .pill-btn.dark:hover { opacity: .88; }
+    /* ---------- background: grid, aurora, noise ---------- */
+    .bg-grid { position: fixed; inset: 0; z-index: -3; pointer-events: none;
+      background-image: linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px);
+      background-size: 64px 64px; -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 30%, transparent 75%); mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 30%, transparent 75%); }
+    .bg-aurora { position: fixed; inset: -20% 0 auto; overflow: hidden; height: 120vh; z-index: -4; pointer-events: none; filter: blur(90px); opacity: .55; }
+    .bg-aurora i { position: absolute; border-radius: 50%; animation: drift 22s ease-in-out infinite alternate; }
+    .bg-aurora i:nth-child(1) { width: 46vw; height: 46vw; left: 4%; top: -8%; background: radial-gradient(circle, rgba(94,234,212,.35), transparent 65%); }
+    .bg-aurora i:nth-child(2) { width: 52vw; height: 52vw; right: -6%; top: -16%; background: radial-gradient(circle, rgba(167,139,250,.38), transparent 65%); animation-delay: -7s; }
+    .bg-aurora i:nth-child(3) { width: 36vw; height: 36vw; left: 38%; top: 24%; background: radial-gradient(circle, rgba(96,165,250,.28), transparent 65%); animation-delay: -13s; }
+    @keyframes drift { 0% { transform: translate(0, 0) scale(1); } 100% { transform: translate(6vw, 8vh) scale(1.15); } }
+    .bg-noise { position: fixed; inset: 0; z-index: -2; pointer-events: none; opacity: .06; mix-blend-mode: overlay;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+
+    /* ---------- nav ---------- */
+    nav { position: sticky; top: 0; z-index: 50; backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%);
+      background: rgba(5, 6, 10, .62); border-bottom: 1px solid var(--line); }
+    nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 64px; gap: 16px; }
+    .brand { white-space: nowrap; display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -.01em; }
+    .brand img { width: 28px; height: 28px; border-radius: 8px; }
+    .brand .tag { font-family: var(--mono); font-size: 11px; font-weight: 500; color: var(--c1); border: 1px solid rgba(94,234,212,.3); background: rgba(94,234,212,.08); padding: 2px 8px; border-radius: 99px; }
+    .nav-links { display: flex; gap: 4px; }
+    .nav-links a { white-space: nowrap; font-size: 14px; color: var(--muted); padding: 8px 12px; border-radius: 10px; transition: color .2s, background .2s; }
+    .nav-links a:hover { color: var(--text); background: rgba(255,255,255,.05); }
+    .nav-right { display: flex; align-items: center; gap: 8px; }
+    .pill-btn { white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 10px; font-size: 13.5px; font-weight: 600;
+      border: 1px solid var(--line2); background: rgba(255,255,255,.03); transition: border-color .2s, background .2s, transform .2s; }
+    .pill-btn:hover { border-color: rgba(255,255,255,.28); background: rgba(255,255,255,.07); }
     .pill-btn svg { width: 16px; height: 16px; }
+    .pill-btn.glow { border: 0; background: var(--grad); color: #05060A; box-shadow: 0 0 24px rgba(96,165,250,.35); }
+    .pill-btn.glow:hover { transform: translateY(-1px); box-shadow: 0 0 34px rgba(167,139,250,.5); }
 
-    /* Hero */
-    .hero { padding: 96px 0 56px; text-align: center; position: relative; }
-    .hero::before {
-      content: ""; position: absolute; inset: -200px 0 auto; height: 620px; pointer-events: none;
-      background: radial-gradient(60% 55% at 50% 0%, var(--accent-soft), transparent 70%);
-    }
-    .badges { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 26px; position: relative; }
-    .badge {
-      font-size: 13px; font-weight: 600; padding: 5px 12px; border-radius: 999px;
-      background: var(--surface); border: 1px solid var(--border); color: var(--text);
-      display: inline-flex; align-items: center; gap: 6px;
-    }
-    .badge .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
-    .hero h1 {
-      font-size: clamp(38px, 6.4vw, 72px); font-weight: 800; line-height: 1.08; letter-spacing: -0.035em;
-      max-width: 960px; margin: 0 auto; position: relative;
-    }
-    .hero h1 .hl { color: var(--accent); }
-    .hero p.lead { font-size: clamp(16px, 2vw, 19px); color: var(--muted); max-width: 720px; margin: 24px auto 0; position: relative; }
-    .cta-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 36px; position: relative; }
-    .btn {
-      height: 52px; padding: 0 22px; border-radius: 14px; font-size: 16px; font-weight: 650;
-      display: inline-flex; align-items: center; gap: 10px; border: 1px solid transparent; cursor: pointer;
-      transition: transform .15s ease, opacity .15s ease, background .15s ease;
-    }
-    .btn:hover { transform: translateY(-1px); }
+    /* ---------- buttons ---------- */
+    .cta-row { display: flex; flex-wrap: wrap; gap: 12px; }
+    .btn { position: relative; display: inline-flex; align-items: center; gap: 12px; padding: 12px 20px; border-radius: 14px; font-weight: 600; font-size: 15px;
+      transition: transform .2s, box-shadow .25s, border-color .2s, background .2s; isolation: isolate; }
     .btn svg { width: 20px; height: 20px; flex: none; }
-    .btn-dark { background: var(--dark); color: var(--on-dark); }
-    .btn-light { background: var(--surface); color: var(--text); border-color: var(--border); }
-    .btn small { font-size: 12px; font-weight: 500; opacity: .7; }
-    .btn .lines { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; text-align: left; }
-    .hero-meta { margin-top: 16px; color: var(--faint); font-size: 13.5px; position: relative; }
+    .btn .lines { display: flex; flex-direction: column; line-height: 1.25; text-align: left; }
+    .btn small { font-size: 11.5px; font-weight: 500; opacity: .7; font-family: var(--mono); }
+    .btn-primary { color: #05060A; background: #F4F6FB; box-shadow: 0 0 0 1px rgba(255,255,255,.2), 0 10px 40px -10px rgba(96,165,250,.6); }
+    .btn-primary::before { content: ""; position: absolute; inset: -2px; border-radius: 16px; background: var(--grad); z-index: -1; opacity: 0; filter: blur(10px); transition: opacity .3s; }
+    .btn-primary:hover { transform: translateY(-2px); }
+    .btn-primary:hover::before { opacity: .9; }
+    .btn-ghost { border: 1px solid var(--line2); background: rgba(255,255,255,.03); }
+    .btn-ghost:hover { border-color: rgba(255,255,255,.3); transform: translateY(-2px); }
 
-    /* Hero app mock */
-    .app-mock { position: relative; max-width: 1080px; margin: 170px auto 0; text-align: left; }
-    .am-window { background: #F9FAFC; color: #172033; border-radius: 22px; overflow: hidden; border: 1px solid var(--border); box-shadow: 0 30px 80px rgba(20, 30, 60, .16); }
-    .am-chrome { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 16px; }
-    .am-chrome i { width: 12px; height: 12px; border-radius: 50%; }
-    .am-chrome i:nth-child(1) { background: #FF5F57; } .am-chrome i:nth-child(2) { background: #FEBC2E; } .am-chrome i:nth-child(3) { background: #28C840; }
-    .am-body { display: grid; grid-template-columns: 220px 1fr; min-height: 470px; }
-    .am-side { padding: 6px 14px 20px; border-right: 1px solid #E8ECF2; background: #F4F6FA; }
-    .am-brand { display: flex; gap: 10px; align-items: center; padding: 4px 6px 18px; }
-    .am-brand img { width: 34px; height: 34px; border-radius: 9px; }
-    .am-brand b { display: block; font-size: 14.5px; }
-    .am-brand span { display: block; font-size: 11.5px; color: #728197; }
-    .am-nav { display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 12px; font-size: 14px; color: #3A475C; }
-    .am-nav svg { width: 17px; height: 17px; }
-    .am-nav.active { background: #FFFFFF; box-shadow: 0 1px 3px rgba(23, 32, 51, .08); font-weight: 650; color: #172033; }
-    .am-main { padding: 40px 26px 26px; display: grid; gap: 16px; align-content: start; background: linear-gradient(180deg, #F9FAFC, #F3F5FA); }
-    .am-card { background: #FFFFFF; border-radius: 18px; padding: 22px 24px; box-shadow: 0 1px 2px rgba(23,32,51,.04), 0 6px 20px rgba(23,32,51,.05); }
-    .am-top { display: flex; gap: 20px; align-items: flex-end; justify-content: space-between; }
-    .am-title { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; }
-    .am-sub { color: #728197; font-size: 13.5px; margin-top: 4px; }
-    .am-actions { display: flex; gap: 10px; margin-top: 18px; }
-    .am-btn { height: 38px; padding: 0 16px; border-radius: 12px; display: inline-flex; align-items: center; font-size: 13.5px; font-weight: 650; background: #EEF3F8; color: #172033; }
-    .am-btn.primary { background: #2F6BFF; color: #FFFFFF; }
-    .am-kb { display: flex; gap: 10px; align-items: center; background: #F4F6FA; border-radius: 14px; padding: 12px 16px; min-width: 230px; }
-    .am-kb-ico { color: #2F6BFF; } .am-kb-ico svg { width: 20px; height: 20px; display: block; }
-    .am-kb b { display: block; font-size: 13.5px; } .am-kb small { color: #728197; font-size: 11.5px; }
-    .am-section { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
-    .am-sec-ico { width: 38px; height: 38px; border-radius: 11px; background: #EAF0FF; color: #2F6BFF; display: grid; place-items: center; }
-    .am-sec-ico svg { width: 20px; height: 20px; }
-    .am-section b { display: block; font-size: 17px; } .am-section small { color: #728197; font-size: 12px; }
-    .am-card label { display: block; font-size: 12px; font-weight: 650; color: #728197; margin: 12px 0 6px; }
-    .am-field { background: #F1F5F9; border-radius: 12px; padding: 11px 14px; font-size: 13.5px; color: #172033; }
-    .am-field.tall { min-height: 74px; line-height: 1.65; color: #3A475C; }
-    .island-hero { position: absolute; top: -132px; left: 50%; transform: translateX(-50%); width: min(560px, 62%); z-index: 2; }
-    .island-hero .ans { font-size: 14.5px; }
+    /* ---------- hero ---------- */
+    .hero { padding: 72px 0 40px; }
+    .hero-grid { display: grid; grid-template-columns: 1.02fr 1fr; gap: 48px; align-items: center; }
+    .announce { display: inline-flex; align-items: center; gap: 10px; padding: 6px 14px 6px 6px; border-radius: 99px; border: 1px solid var(--line2);
+      background: rgba(255,255,255,.03); font-size: 13px; color: var(--muted); margin-bottom: 26px; transition: border-color .2s; }
+    .announce:hover { border-color: rgba(94,234,212,.5); color: var(--text); }
+    .announce b { font-family: var(--mono); font-size: 11px; color: #05060A; background: var(--c1); padding: 2px 8px; border-radius: 99px; letter-spacing: .04em; }
+    .hero h1 { font-size: clamp(34px, 4.4vw, 56px); line-height: 1.06; letter-spacing: -.035em; font-weight: 800; }
+    .hero .lead { margin: 22px 0 30px; font-size: 18px; color: var(--muted); max-width: 560px; }
+    .hero-meta { margin-top: 16px; font-family: var(--mono); font-size: 12.5px; color: var(--faint); display: flex; flex-wrap: wrap; gap: 6px 18px; }
+    .hero-meta span::before { content: "▸ "; color: var(--c1); }
 
-    /* Brands: scrolling marquee + meeting-app chips */
-    .brands { padding: 72px 0 64px; }
-    .marquee { overflow: hidden; margin-top: 6px; -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
-    .marquee-track { display: flex; gap: 64px; width: max-content; animation: marquee 46s linear infinite; padding: 10px 0; }
+    .term { max-width: 100%; margin-top: 28px; font-family: var(--mono); font-size: 13px; color: var(--muted); border: 1px solid var(--line); background: rgba(10,12,19,.7);
+      border-radius: 12px; padding: 12px 16px; max-width: 560px; display: flex; gap: 10px; align-items: center; overflow: hidden; white-space: nowrap; }
+    .term .ps { color: var(--c1); }
+    .term .caret { display: inline-block; width: 8px; height: 16px; background: var(--c1); vertical-align: -3px; animation: blink 1s steps(1) infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    /* hero visual: live prompter */
+    .stage3d { perspective: 1400px; }
+    .device { position: relative; border-radius: 22px; border: 1px solid var(--line2); background: linear-gradient(180deg, rgba(20,24,36,.92), rgba(10,12,19,.92));
+      box-shadow: 0 40px 120px -30px rgba(96,165,250,.35), 0 0 0 1px rgba(255,255,255,.03) inset; overflow: hidden; transform: rotateY(-8deg) rotateX(4deg); transition: transform .6s cubic-bezier(.2,.8,.2,1); }
+    .stage3d:hover .device { transform: rotateY(0) rotateX(0); }
+    .device::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: linear-gradient(140deg, rgba(94,234,212,.6), transparent 35%, transparent 65%, rgba(244,114,182,.5));
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; }
+    .dev-bar { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
+    .dev-bar i { width: 10px; height: 10px; border-radius: 50%; background: #2A2F3D; }
+    .dev-bar i:nth-child(1) { background: #FF5F57; } .dev-bar i:nth-child(2) { background: #FEBC2E; } .dev-bar i:nth-child(3) { background: #28C840; }
+    .dev-bar .live { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--ok); }
+    .dev-bar .live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); animation: pulse 1.6s infinite; }
+    @keyframes pulse { 50% { opacity: .35; } }
+    .dev-body { padding: 18px; display: grid; gap: 14px; }
+    .who { display: flex; align-items: center; gap: 12px; }
+    .avatar { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-size: 13px; font-weight: 700; flex: none; }
+    .avatar.iv { background: rgba(96,165,250,.16); color: var(--c2); border: 1px solid rgba(96,165,250,.35); }
+    .avatar.ai { background: var(--grad); color: #05060A; }
+    .who .meta { font-family: var(--mono); font-size: 11px; color: var(--faint); }
+    .who b { font-size: 13.5px; display: block; }
+    .wave { margin-left: auto; height: 28px; display: flex; gap: 3px; align-items: center; }
+    .wave span { width: 3px; border-radius: 3px; background: var(--c2); animation: wv 1s ease-in-out infinite; }
+    @keyframes wv { 0%,100% { height: 4px; } 50% { height: 26px; } }
+    .bubble { border: 1px solid var(--line); background: rgba(255,255,255,.025); border-radius: 14px; padding: 12px 14px; font-size: 14px; min-height: 46px; }
+    .bubble.q { color: #CFE0FF; }
+    .answer { border-radius: 14px; padding: 14px 16px; background: linear-gradient(180deg, rgba(94,234,212,.07), rgba(167,139,250,.05)); border: 1px solid rgba(94,234,212,.22); font-size: 14px; min-height: 132px; }
+    .answer .cursor { display: inline-block; width: 7px; height: 15px; background: var(--c1); vertical-align: -2px; margin-left: 2px; animation: blink .9s steps(1) infinite; }
+    .answer b { color: var(--c1); font-weight: 600; }
+    .rag-hits { display: flex; flex-wrap: wrap; gap: 6px; }
+    .hit { font-family: var(--mono); font-size: 11px; color: var(--muted); border: 1px dashed rgba(167,139,250,.4); padding: 3px 8px; border-radius: 8px; background: rgba(167,139,250,.06);
+      opacity: 0; transform: translateY(6px); transition: opacity .4s, transform .4s; }
+    .hit.on { opacity: 1; transform: none; }
+    .hit::before { content: "◆ "; color: var(--c3); }
+    .dev-foot { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 11px; color: var(--faint); padding: 10px 18px; border-top: 1px solid var(--line); }
+    .dev-foot em { font-style: normal; color: var(--c1); }
+    .float-chip { position: absolute; font-family: var(--mono); font-size: 11.5px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line2);
+      background: rgba(12,14,22,.85); backdrop-filter: blur(10px); box-shadow: 0 10px 30px rgba(0,0,0,.4); animation: bob 6s ease-in-out infinite; white-space: nowrap; z-index: 2; }
+    .float-chip.a { left: -26px; bottom: 70px; } .float-chip.b { right: -18px; top: -18px; animation-delay: -3s; }
+    .float-chip .k { color: var(--c1); }
+    @keyframes bob { 50% { transform: translateY(-10px); } }
+
+    /* ---------- stats ---------- */
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); border-radius: var(--radius); background: rgba(10,12,19,.6); margin-top: 64px; overflow: hidden; }
+    .stat { padding: 22px 24px; border-right: 1px solid var(--line); }
+    .stat:last-child { border-right: 0; }
+    .stat .n { font-size: 30px; font-weight: 800; letter-spacing: -.02em; }
+    .stat .l { font-size: 13px; color: var(--muted); }
+
+    /* ---------- sections ---------- */
+    section { padding: 110px 0; position: relative; }
+    .eyebrow { font-family: var(--mono); font-size: 12.5px; color: var(--c1); letter-spacing: .06em; text-transform: uppercase; display: inline-flex; align-items: center; gap: 10px; }
+    .eyebrow::before { content: ""; width: 22px; height: 1px; background: var(--c1); }
+    .s-title { font-size: clamp(30px, 4.2vw, 50px); font-weight: 800; letter-spacing: -.03em; line-height: 1.12; margin-top: 14px; }
+    .s-sub { color: var(--muted); font-size: 17px; margin-top: 14px; max-width: 640px; }
+    .center { text-align: center; } .center .s-sub { margin-left: auto; margin-right: auto; }
+    .divider { height: 1px; background: linear-gradient(90deg, transparent, var(--line2), transparent); }
+
+    .card { position: relative; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow: hidden; transition: border-color .3s, transform .3s; }
+    .card::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .3s;
+      background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(96,165,250,.13), transparent 45%); }
+    .card:hover { border-color: rgba(255,255,255,.16); }
+    .card:hover::before { opacity: 1; }
+    .new-tag { font-family: var(--mono); font-size: 10.5px; font-weight: 600; letter-spacing: .06em; color: #05060A; background: var(--c1); padding: 2px 7px; border-radius: 6px; }
+
+    /* what's new bento */
+    .bento { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; margin-top: 48px; }
+    .bento .card { padding: 24px; min-height: 210px; display: flex; flex-direction: column; }
+    .bento .card h3 { font-size: 18px; margin: 14px 0 8px; letter-spacing: -.01em; }
+    .bento .card p { color: var(--muted); font-size: 14.5px; }
+    .bento .span3 { grid-column: span 3; } .bento .span2 { grid-column: span 2; } .bento .span4 { grid-column: span 4; }
+    .ico { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; border: 1px solid var(--line2); background: rgba(255,255,255,.03); }
+    .ico svg { width: 22px; height: 22px; stroke: url(#g-ico); }
+    .row-top { display: flex; align-items: center; justify-content: space-between; }
+    .bento .art { margin-top: auto; padding-top: 18px; }
+    .keys { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-family: var(--mono); font-size: 12px; color: var(--faint); }
+    kbd { font-family: var(--mono); font-size: 12px; min-width: 28px; text-align: center; padding: 4px 8px; border-radius: 8px; color: var(--text);
+      background: linear-gradient(180deg, #1C2130, #121620); border: 1px solid var(--line2); box-shadow: 0 2px 0 #06070B; }
+
+    /* ---------- mock interview ---------- */
+    .split { display: grid; grid-template-columns: .9fr 1.1fr; gap: 56px; align-items: center; margin-top: 56px; }
+    .steps-v { display: grid; gap: 10px; }
+    .step-v { text-align: left; display: grid; grid-template-columns: 44px 1fr; gap: 14px; padding: 16px 18px; border-radius: 16px; border: 1px solid transparent; transition: background .3s, border-color .3s; position: relative; overflow: hidden; }
+    .step-v .num { font-family: var(--mono); font-size: 13px; color: var(--faint); width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line2); display: grid; place-items: center; transition: all .3s; }
+    .step-v h4 { font-size: 16.5px; } .step-v p { font-size: 14px; color: var(--muted); }
+    .step-v .bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: var(--grad); }
+    .step-v.active { background: rgba(255,255,255,.035); border-color: var(--line); }
+    .step-v.active .num { color: #05060A; background: var(--grad); border-color: transparent; }
+    .step-v.active .bar { animation: fillbar var(--dur, 4.2s) linear forwards; }
+    @keyframes fillbar { to { width: 100%; } }
+    .room { position: relative; aspect-ratio: 1.18 / 1; }
+    .room .device { transform: none; height: 100%; display: flex; flex-direction: column; }
+    .pane { position: absolute; inset: 0; padding: 22px; opacity: 0; transform: translateY(12px) scale(.985); transition: opacity .5s, transform .5s; pointer-events: none; display: flex; flex-direction: column; gap: 14px; }
+    .pane.on { opacity: 1; transform: none; pointer-events: auto; }
+    .pane-wrap { position: relative; flex: 1; }
+    .label-s { font-family: var(--mono); font-size: 11px; color: var(--faint); letter-spacing: .06em; text-transform: uppercase; }
+    .seg { display: flex; gap: 6px; padding: 4px; border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid var(--line); }
+    .seg span { flex: 1; text-align: center; font-size: 13px; padding: 8px 6px; border-radius: 9px; color: var(--muted); }
+    .seg span.sel { background: var(--grad); color: #05060A; font-weight: 600; }
+    .cfg-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,.02); font-size: 13.5px; }
+    .switch { width: 38px; height: 22px; border-radius: 99px; background: #2A2F3D; position: relative; transition: background .3s; flex: none; }
+    .switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .3s; }
+    .switch.on { background: var(--c1); } .switch.on::after { transform: translateX(16px); }
+    .slider { height: 6px; border-radius: 6px; background: #1E2330; position: relative; margin: 8px 0 2px; }
+    .slider i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: inherit; background: var(--grad); transition: width 1.2s cubic-bezier(.2,.8,.2,1); }
+    .pane.on .slider i { width: 52%; }
+    .orb-wrap { display: grid; place-items: center; padding: 8px 0 0; }
+    .orb { width: 92px; height: 92px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff 0%, #9BE7FF 12%, #6E8BFF 45%, #7C3AED 80%); box-shadow: 0 0 60px rgba(110,139,255,.55); position: relative; animation: breathe 2.4s ease-in-out infinite; }
+    .orb::before, .orb::after { content: ""; position: absolute; inset: -14px; border-radius: 50%; border: 1px solid rgba(110,139,255,.45); animation: ring 2.4s ease-out infinite; }
+    .orb::after { animation-delay: 1.2s; }
+    @keyframes breathe { 50% { transform: scale(1.06); } }
+    @keyframes ring { from { transform: scale(.85); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
+    .mini-wave { display: flex; gap: 3px; align-items: center; height: 34px; justify-content: center; }
+    .mini-wave span { width: 3px; border-radius: 3px; background: var(--grad); animation: wv 1.1s ease-in-out infinite; }
+    .tr { font-size: 13.5px; color: var(--muted); border-left: 2px solid var(--c1); padding: 4px 0 4px 12px; }
+    .tr b { color: var(--text); font-weight: 600; }
+    .followup { margin-top: auto; border-radius: 14px; padding: 12px 14px; border: 1px solid rgba(244,114,182,.35); background: rgba(244,114,182,.07); font-size: 13.5px;
+      opacity: 0; transform: translateY(10px); transition: opacity .5s .9s, transform .5s .9s; }
+    .pane.on .followup { opacity: 1; transform: none; }
+    .followup .label-s { color: var(--c4); }
+    .eval { display: grid; grid-template-columns: 150px 1fr; gap: 16px; align-items: center; }
+    .ring-score { position: relative; width: 150px; height: 150px; }
+    .ring-score svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+    .ring-score .track { stroke: #1E2330; }
+    .ring-score .val { stroke: url(#g-main); stroke-dasharray: 402; stroke-dashoffset: 402; transition: stroke-dashoffset 1.6s cubic-bezier(.2,.8,.2,1); }
+    .pane.on .ring-score .val { stroke-dashoffset: 56; }
+    .ring-score .num { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; font-size: 38px; font-weight: 800; line-height: 1; }
+    .ring-score .num small { display: block; font-size: 11px; font-family: var(--mono); color: var(--faint); font-weight: 500; margin-top: 4px; }
+    .radar polygon.fill { fill: url(#g-radar); stroke: var(--c1); stroke-width: 1.5; transform-box: fill-box; transform-origin: center; transform: scale(.1); transition: transform 1.3s .2s cubic-bezier(.2,.8,.2,1); }
+    .pane.on .radar polygon.fill { transform: scale(1); }
+    .radar text { font-size: 10px; fill: var(--muted); font-family: var(--mono); }
+    .eval-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .eval-list div { font-size: 12.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: rgba(255,255,255,.02); }
+    .eval-list b { display: block; font-size: 12px; font-family: var(--mono); margin-bottom: 4px; }
+    .eval-list .g b { color: var(--ok); } .eval-list .w b { color: var(--warn); }
+    .chips-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+    .chip { font-size: 12.5px; padding: 6px 12px; border-radius: 99px; border: 1px solid var(--line2); color: var(--muted); background: rgba(255,255,255,.025); }
+    .chip.hl { color: var(--c1); border-color: rgba(94,234,212,.35); background: rgba(94,234,212,.06); }
+
+    /* ---------- formal interview ---------- */
+    .tabs { display: inline-flex; gap: 4px; padding: 5px; border-radius: 14px; border: 1px solid var(--line); background: rgba(10,12,19,.7); margin-top: 40px; flex-wrap: wrap; justify-content: center; }
+    .tab { position: relative; padding: 10px 18px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--muted); transition: color .25s, background .25s; display: inline-flex; gap: 8px; align-items: center; }
+    .tab svg { width: 16px; height: 16px; }
+    .tab:hover { color: var(--text); }
+    .tab.active { color: #05060A; background: var(--grad); box-shadow: 0 6px 24px -6px rgba(96,165,250,.6); }
+    .formal { display: grid; grid-template-columns: 1.25fr .75fr; gap: 28px; margin-top: 28px; align-items: stretch; }
+    .scene-box { position: relative; padding: 0; aspect-ratio: 16 / 10; }
+    .scene { position: absolute; inset: 0; opacity: 0; transition: opacity .5s; }
+    .scene.on { opacity: 1; }
+    .scene svg { width: 100%; height: 100%; display: block; }
+    .scene .paused * { animation-play-state: paused !important; }
+    .fdesc { padding: 28px; display: flex; flex-direction: column; }
+    .fdesc .d { display: none; }
+    .fdesc .d.on { display: block; animation: fadeup .5s both; }
+    @keyframes fadeup { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+    .fdesc h3 { font-size: 22px; letter-spacing: -.02em; margin: 8px 0 10px; }
+    .fdesc p { color: var(--muted); font-size: 14.5px; }
+    .ticks { list-style: none; margin-top: 16px; display: grid; gap: 10px; }
+    .ticks li { font-size: 14px; display: grid; grid-template-columns: 18px 1fr; gap: 10px; color: #C9CEDC; }
+    .ticks li::before { content: ""; width: 18px; height: 18px; margin-top: 2px; border-radius: 6px; background: rgba(94,234,212,.12) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235EEAD4' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 5 5 9-10'/%3E%3C/svg%3E") center/12px no-repeat; border: 1px solid rgba(94,234,212,.3); }
+    .fdesc .foot { margin-top: auto; padding-top: 20px; }
+    .progress { height: 2px; border-radius: 2px; background: var(--line); overflow: hidden; }
+    .progress i { display: block; height: 100%; width: 0; background: var(--grad); }
+    .progress i.run { animation: fillbar 7s linear forwards; }
+
+    /* svg scene primitives */
+    .s-stroke { fill: none; stroke: rgba(255,255,255,.16); stroke-width: 1.5; }
+    .s-fill { fill: #0E1220; }
+    .s-dim { fill: rgba(255,255,255,.06); }
+    .s-text { font-family: var(--mono); font-size: 11px; fill: var(--muted); }
+    .sv-title { font-family: Inter, sans-serif; font-size: 13px; font-weight: 700; fill: var(--text); }
+    .flow { fill: none; stroke: url(#g-main); stroke-width: 2; stroke-dasharray: 6 8; animation: dash 1.2s linear infinite; }
+    .flow.rev { animation-direction: reverse; }
+    @keyframes dash { to { stroke-dashoffset: -28; } }
+    .grow-x { transform-box: fill-box; transform-origin: left center; }
+    /* computer mode */
+    .island-panel { transform-box: fill-box; transform-origin: top center; animation: island 7s cubic-bezier(.2,.8,.2,1) infinite; }
+    @keyframes island { 0%, 8% { transform: scaleY(.25); opacity: 0; } 18%, 82% { transform: scaleY(1); opacity: 1; } 92%, 100% { transform: scaleY(.25); opacity: 0; } }
+    .typeline { animation: typel 7s steps(18) infinite; }
+    .typeline.l2 { animation-delay: .5s; } .typeline.l3 { animation-delay: 1s; } .typeline.l4 { animation-delay: 1.5s; }
+    @keyframes typel { 0%, 18% { transform: scaleX(0); } 40%, 85% { transform: scaleX(1); } 95%, 100% { transform: scaleX(0); } }
+    .speak { transform-box: fill-box; transform-origin: center; animation: speak 1.2s ease-in-out infinite; }
+    @keyframes speak { 50% { transform: scale(1.25); opacity: .4; } }
+    /* scan connect */
+    .scanline { animation: scan 7s ease-in-out infinite; }
+    @keyframes scan { 0% { transform: translateY(0); opacity: 1; } 18% { transform: translateY(96px); } 36% { transform: translateY(0); opacity: 1; } 40%, 100% { opacity: 0; } }
+    .after-scan { animation: afterscan 7s ease-in-out infinite; }
+    @keyframes afterscan { 0%, 40% { opacity: 0; } 48%, 94% { opacity: 1; } 100% { opacity: 0; } }
+    .before-scan { animation: beforescan 7s ease-in-out infinite; }
+    @keyframes beforescan { 0%, 38% { opacity: 1; } 46%, 96% { opacity: 0; } 100% { opacity: 1; } }
+    .typeline.scan { animation-name: typescan; }
+    @keyframes typescan { 0%, 46% { transform: scaleX(0); } 62%, 92% { transform: scaleX(1); } 100% { transform: scaleX(0); } }
+    /* floating text */
+    .ftext { animation: ftext 8s ease-in-out infinite; }
+    @keyframes ftext { 0% { opacity: 0; transform: translate(0, 0); } 8% { opacity: .62; transform: translate(0, 0); } 22% { transform: translate(0, 0); } 42% { transform: translate(-170px, -150px); } 72% { opacity: .62; transform: translate(-170px, -150px); } 84%, 100% { opacity: 0; transform: translate(-170px, -150px); } }
+    .fcursor { animation: fcursor 8s ease-in-out infinite; }
+    @keyframes fcursor { 0%, 12% { transform: translate(40px, 40px); opacity: 0; } 18% { transform: translate(0, 0); opacity: 1; } 22% { transform: translate(0, 0); } 42% { transform: translate(-170px, -150px); opacity: 1; } 50%, 100% { transform: translate(-130px, -100px); opacity: 0; } }
+    .countdown { stroke-dasharray: 101; animation: cd 8s linear infinite; transform-box: fill-box; transform-origin: center; transform: rotate(-90deg); }
+    @keyframes cd { 0%, 42% { stroke-dashoffset: 0; } 78%, 100% { stroke-dashoffset: 101; } }
+    .vis-knob { animation: knob 8s ease-in-out infinite; }
+    @keyframes knob { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(-40px); } }
+    .vis-fill { transform-box: fill-box; transform-origin: left center; animation: visfill 8s ease-in-out infinite; }
+    @keyframes visfill { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(.6); } }
+    /* remote control */
+    .rc-cursor { animation: rcc 6s ease-in-out infinite; }
+    .rc-touch { animation: rct 6s ease-in-out infinite; }
+    @keyframes rcc { 0% { transform: translate(0, 0); } 25% { transform: translate(120px, 40px); } 50% { transform: translate(60px, 110px); } 75% { transform: translate(180px, 90px); } 100% { transform: translate(0, 0); } }
+    @keyframes rct { 0% { transform: translate(0, 0); } 25% { transform: translate(64px, 21px); } 50% { transform: translate(32px, 59px); } 75% { transform: translate(96px, 48px); } 100% { transform: translate(0, 0); } }
+    .ripple { transform-box: fill-box; transform-origin: center; animation: ripple 1.5s ease-out infinite; }
+    @keyframes ripple { from { transform: scale(.4); opacity: .9; } to { transform: scale(2.2); opacity: 0; } }
+    .frame-flash { animation: flash 1s steps(2) infinite; }
+    @keyframes flash { 50% { opacity: .35; } }
+
+    /* answer-only demo */
+    .ao { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 28px; align-items: center; }
+    .ao .card { padding: 26px; }
+    .ao-card { font-size: 14px; }
+    .ao-q { color: var(--muted); font-size: 13.5px; margin-bottom: 12px; }
+    .ao-ans { font-size: 17px; font-weight: 700; color: var(--c1); font-family: var(--mono); }
+    .ao-exp { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .6s cubic-bezier(.2,.8,.2,1), opacity .5s; opacity: 1; }
+    .ao-exp > div { overflow: hidden; }
+    .ao-exp p { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line2); color: var(--muted); font-size: 13.5px; }
+    .ao-card.only .ao-exp { grid-template-rows: 0fr; opacity: 0; }
+    .ao-toggle { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; font-size: 14px; }
+
+    /* ---------- RAG pipeline ---------- */
+    .pipe { margin-top: 48px; padding: 26px 18px; overflow-x: auto; }
+    .pipe svg { min-width: 880px; width: 100%; height: auto; display: block; }
+    .node rect { fill: #0E1220; stroke: rgba(255,255,255,.14); stroke-width: 1.2; }
+    .node.hot rect { stroke: url(#g-main); stroke-width: 1.6; }
+    .node text.t { font-family: Inter, sans-serif; font-size: 13.5px; font-weight: 700; fill: var(--text); text-anchor: middle; }
+    .node text.s { font-family: var(--mono); font-size: 10.5px; fill: var(--muted); text-anchor: middle; }
+    .rag-points { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 18px; }
+    .rag-points .card { padding: 22px; }
+    .rag-points h4 { font-size: 15.5px; margin-bottom: 6px; } .rag-points p { color: var(--muted); font-size: 14px; }
+
+    /* ---------- feature grid ---------- */
+    .fgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 48px; }
+    .fgrid .card { padding: 26px; }
+    .fgrid h3 { font-size: 17px; margin: 16px 0 8px; } .fgrid p { color: var(--muted); font-size: 14.5px; }
+    .fgrid .card:hover .ico { border-color: rgba(94,234,212,.45); box-shadow: 0 0 24px rgba(94,234,212,.18); }
+
+    /* ---------- brands ---------- */
+    .brands { padding: 70px 0; }
+    .kicker { text-align: center; font-family: var(--mono); font-size: 12.5px; color: var(--faint); letter-spacing: .05em; text-transform: uppercase; }
+    .marquee { margin-top: 28px; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
+    .marquee-track { display: flex; gap: 64px; width: max-content; animation: marquee 36s linear infinite; }
     .marquee:hover .marquee-track { animation-play-state: paused; }
-    @keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
-    .brand-item { display: inline-flex; align-items: center; gap: 10px; color: var(--faint); font-size: 21px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; transition: color .2s; }
+    @keyframes marquee { to { transform: translateX(-50%); } }
+    .brand-item { display: inline-flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 700; color: #6B7184; white-space: nowrap; transition: color .2s; }
     .brand-item:hover { color: var(--text); }
-    .brand-item svg { width: 26px; height: 26px; fill: currentColor; }
-    .meet-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px; margin-top: 44px; }
-    .meet-label { color: var(--muted); font-size: 15px; }
-    .meet-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-    .meet-chip { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font-size: 13.5px; font-weight: 600; }
-    .meet-chip svg { width: 15px; height: 15px; fill: currentColor; }
-    .note { text-align: center; color: var(--faint); font-size: 12.5px; margin-top: 26px; }
+    .brand-item svg { width: 24px; height: 24px; fill: currentColor; }
+    .meet-row { display: flex; align-items: center; justify-content: center; gap: 14px; flex-wrap: wrap; margin-top: 34px; }
+    .meet-label { font-size: 13.5px; color: var(--muted); }
+    .meet-chips { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+    .meet-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 6px 12px; border-radius: 99px; border: 1px solid var(--line2); color: var(--muted); }
+    .meet-chip svg { width: 14px; height: 14px; fill: currentColor; }
+    .note { text-align: center; font-size: 12px; color: var(--faint); margin-top: 22px; }
 
-    /* Features */
-    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 52px; }
-    .card {
-      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px;
-      transition: transform .2s ease, box-shadow .2s ease;
-    }
-    .card:hover { transform: translateY(-3px); box-shadow: var(--shadow); }
-    .card .ico { width: 44px; height: 44px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; margin-bottom: 18px; }
-    .card .ico svg { width: 22px; height: 22px; }
-    .card h3 { font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
-    .card p { color: var(--muted); font-size: 15px; margin-top: 8px; }
+    /* ---------- open source ---------- */
+    .pillars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 48px; }
+    .pillar { padding: 28px; }
+    .pillar .big { font-size: 46px; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
+    .pillar p { color: var(--muted); font-size: 14.5px; margin-top: 10px; }
+    .cmp { margin-top: 24px; overflow-x: auto; }
+    .cmp table { width: 100%; border-collapse: collapse; font-size: 14.5px; min-width: 620px; }
+    .cmp th, .cmp td { padding: 15px 20px; text-align: left; border-bottom: 1px solid var(--line); }
+    .cmp th { font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--faint); text-transform: uppercase; letter-spacing: .05em; }
+    .cmp th:nth-child(2) { color: var(--c1); }
+    .cmp tr:last-child td { border-bottom: 0; }
+    .cmp td:first-child { color: var(--muted); }
+    .cmp .us { color: var(--text); font-weight: 600; } .cmp .us::before { content: "✓  "; color: var(--c1); }
+    .cmp .them { color: var(--faint); }
+    .providers { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 18px; }
 
-    /* Showcase */
-    .showcase > * { min-width: 0; }
-    .showcase { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; margin-top: 56px; }
-    .showcase + .showcase { margin-top: 80px; }
-    .showcase .media { border-radius: 20px; overflow: hidden; border: 1px solid var(--border); box-shadow: var(--shadow); background: #0D0D0F; }
-    .showcase h3 { font-size: clamp(22px, 2.6vw, 30px); font-weight: 800; letter-spacing: -0.02em; line-height: 1.25; }
-    .showcase ul { list-style: none; margin-top: 18px; display: grid; gap: 12px; }
-    .showcase li { display: flex; gap: 10px; color: var(--muted); font-size: 15.5px; }
-    .showcase li::before { content: ""; flex: none; width: 18px; height: 18px; margin-top: 3px; border-radius: 50%; background: var(--accent-soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232F6BFF' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5L20 7'/%3E%3C/svg%3E") center/11px no-repeat; }
+    /* ---------- how ---------- */
+    .hsteps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 48px; position: relative; }
+    .hstep { padding: 28px; }
+    .hstep .n { font-family: var(--mono); font-size: 13px; color: var(--c1); }
+    .hstep h3 { font-size: 18px; margin: 10px 0 8px; } .hstep p { color: var(--muted); font-size: 14.5px; }
 
-    /* Prompt panel mock (matches the app's island design) */
-    .island { background: #0B0B0C; border-radius: 26px; padding: 18px 18px 14px; color: #F5F5F7; box-shadow: 0 24px 60px rgba(0,0,0,.25); border: 1px solid rgba(255,255,255,.06); }
-    .island-top { display: flex; align-items: center; gap: 14px; padding: 0 6px 12px; }
-    .island-top .q { flex: 1; font-size: 13px; font-weight: 600; color: #AAAAAA; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .wave { display: inline-flex; align-items: center; gap: 3px; height: 20px; }
-    .wave i { width: 3px; border-radius: 2px; background: #F4EA2A; animation: wave 1.1s ease-in-out infinite; }
-    .wave i:nth-child(odd) { animation-delay: -.4s; } .wave i:nth-child(3n) { animation-delay: -.7s; background: #8A8A8A; }
-    @keyframes wave { 0%, 100% { height: 5px; } 50% { height: 18px; } }
-    .island-body { background: rgba(255,255,255,.04); border-radius: 18px; padding: 16px; }
-    .ans { font-size: 15.5px; font-weight: 600; line-height: 1.6; }
-    .ans b { color: #FFFFFF; }
-    .ans code { font-family: ui-monospace, "Cascadia Mono", Menlo, monospace; font-size: 13px; color: #FFE58F; background: rgba(255,255,255,.12); padding: 1px 6px; border-radius: 6px; }
-    .code { position: relative; margin-top: 12px; background: #FFFFFF; color: #222; border-radius: 16px; padding: 16px 16px 16px 12px; display: flex; gap: 14px; overflow: hidden; }
-    .code .ln { color: rgba(0,0,0,.22); font: 12.5px/1.75 ui-monospace, "Cascadia Mono", Menlo, monospace; text-align: right; min-width: 16px; }
-    .code pre { font: 12.5px/1.75 ui-monospace, "Cascadia Mono", Menlo, monospace; white-space: pre; overflow-x: auto; min-width: 0; flex: 1; }
-    .code .k { color: #E3554A; } .code .f { color: #1A8F5C; }
-    .code .copy { position: absolute; top: 10px; right: 10px; width: 26px; height: 26px; color: rgba(0,0,0,.38); display: grid; place-items: center; }
-    .code .copy svg { width: 16px; height: 16px; }
-    .island-bar { display: flex; align-items: center; gap: 7px; margin-top: 12px; }
-    .ib { height: 30px; min-width: 32px; padding: 0 9px; border-radius: 15px; background: rgba(255,255,255,.12); color: #F4EA2A; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 12.5px; font-weight: 650; }
-    .ib svg { width: 15px; height: 15px; }
-    .ib.muted { color: #F5F5F7; font-size: 18px; font-weight: 400; }
-    .island-bar .spacer { flex: 1; }
+    /* ---------- faq ---------- */
+    .faq { max-width: 820px; margin: 44px auto 0; display: grid; gap: 10px; }
+    .faq details { border: 1px solid var(--line); border-radius: 16px; background: var(--panel); transition: border-color .2s; }
+    .faq details[open] { border-color: rgba(94,234,212,.3); }
+    .faq summary { cursor: pointer; list-style: none; padding: 18px 22px; font-weight: 600; display: flex; justify-content: space-between; gap: 16px; }
+    .faq summary::-webkit-details-marker { display: none; }
+    .faq summary::after { content: "+"; font-family: var(--mono); color: var(--c1); font-size: 18px; transition: transform .25s; }
+    .faq details[open] summary::after { transform: rotate(45deg); }
+    .faq details p { padding: 0 22px 20px; color: var(--muted); font-size: 14.5px; }
 
-    /* Open source / comparison */
-    .open { background: var(--dark); color: var(--on-dark); border-radius: 28px; padding: 64px 48px; }
-    .open .section-sub { color: color-mix(in srgb, var(--on-dark) 68%, transparent); }
-    .pillars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 44px; }
-    .pillar { border: 1px solid color-mix(in srgb, var(--on-dark) 14%, transparent); border-radius: 18px; padding: 24px; }
-    .pillar .big { font-size: 34px; font-weight: 800; letter-spacing: -0.03em; }
-    .pillar p { margin-top: 6px; color: color-mix(in srgb, var(--on-dark) 70%, transparent); font-size: 15px; }
-    table.compare { width: 100%; border-collapse: collapse; margin-top: 40px; font-size: 15px; }
-    .compare th, .compare td { text-align: left; padding: 15px 14px; border-bottom: 1px solid color-mix(in srgb, var(--on-dark) 12%, transparent); vertical-align: top; }
-    .compare th { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: color-mix(in srgb, var(--on-dark) 55%, transparent); font-weight: 600; }
-    .compare td:first-child { color: color-mix(in srgb, var(--on-dark) 60%, transparent); width: 22%; }
-    .compare td.us { font-weight: 650; }
-    .compare td.us::before { content: "✓ "; color: #3CC779; }
-    .compare td.them { color: color-mix(in srgb, var(--on-dark) 60%, transparent); }
-    .table-scroll { overflow-x: auto; }
-
-    .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 30px; }
-    .chip { padding: 9px 16px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); font-weight: 600; font-size: 14.5px; }
-
-    /* Steps */
-    .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 48px; counter-reset: step; }
-    .step { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px; position: relative; }
-    .step::before { counter-increment: step; content: counter(step); width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--dark); color: var(--on-dark); font-weight: 700; margin-bottom: 16px; }
-    .step h3 { font-size: 18px; font-weight: 700; }
-    .step p { color: var(--muted); font-size: 15px; margin-top: 6px; }
-
-    /* FAQ */
-    .faq { max-width: 820px; margin: 44px auto 0; }
-    details { border-bottom: 1px solid var(--border); padding: 20px 4px; }
-    summary { cursor: pointer; list-style: none; font-weight: 650; font-size: 17px; display: flex; justify-content: space-between; gap: 16px; }
-    summary::-webkit-details-marker { display: none; }
-    summary::after { content: "+"; font-weight: 400; font-size: 22px; line-height: 1; color: var(--muted); transition: transform .2s; }
-    details[open] summary::after { transform: rotate(45deg); }
-    details p { color: var(--muted); margin-top: 10px; font-size: 15.5px; }
-
-    /* Final CTA + footer */
-    .final { text-align: center; background: var(--surface); border: 1px solid var(--border); border-radius: 28px; padding: 64px 24px; }
-    footer { padding: 40px 0 56px; color: var(--faint); font-size: 13px; }
-    footer .wrap { display: grid; gap: 10px; }
-    footer .row { display: flex; flex-wrap: wrap; gap: 18px; justify-content: space-between; }
+    /* ---------- final ---------- */
+    .final { text-align: center; padding: 72px 28px; border-radius: 28px; position: relative; overflow: hidden; }
+    .final::after { content: ""; position: absolute; inset: 0; z-index: -1; background: radial-gradient(600px 300px at 50% 0%, rgba(96,165,250,.25), transparent 70%), radial-gradient(500px 260px at 50% 110%, rgba(244,114,182,.18), transparent 70%); }
+    .final .cta-row { justify-content: center; margin-top: 30px; }
+    .final .s-sub { margin-left: auto; margin-right: auto; }
+    footer { border-top: 1px solid var(--line); padding: 34px 0 48px; color: var(--faint); font-size: 13px; }
+    footer .row { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
     footer a:hover { color: var(--text); }
+    footer p { margin-top: 12px; font-size: 12px; }
 
-    @media (max-width: 1080px) { .island-hero { width: 70%; } }
-    @media (max-width: 900px) {
+    /* ---------- reveal ---------- */
+    .reveal { opacity: 0; transform: translateY(26px); transition: opacity .8s cubic-bezier(.2,.8,.2,1), transform .8s cubic-bezier(.2,.8,.2,1); }
+    .reveal.in { opacity: 1; transform: none; }
+    .reveal.d1 { transition-delay: .08s; } .reveal.d2 { transition-delay: .16s; } .reveal.d3 { transition-delay: .24s; }
+
+    /* ---------- responsive ---------- */
+    @media (max-width: 1180px) { .nav-links { display: none; } }
+    .hero-grid > *, .split > *, .formal > *, .ao > * { min-width: 0; }
+    @media (max-width: 1020px) {
+      .hero-grid, .split, .formal, .ao { grid-template-columns: 1fr; }
+      .device { transform: none; }
+      .bento .span2, .bento .span3, .bento .span4 { grid-column: span 3; }
+      .fgrid, .pillars, .rag-points, .hsteps { grid-template-columns: 1fr 1fr; }
       .nav-links { display: none; }
-      .grid, .pillars, .steps { grid-template-columns: 1fr 1fr; }
-      .showcase { grid-template-columns: 1fr; gap: 28px; }
-      .app-mock { margin-top: 40px; display: flex; flex-direction: column-reverse; gap: 16px; }
-      .island-hero { position: relative; top: 0; left: 0; transform: none; width: 100%; }
-      .am-body { grid-template-columns: 1fr; min-height: 0; }
-      .am-side { display: none; }
-      .am-top { flex-direction: column; align-items: stretch; }
-      .open { padding: 48px 22px; }
+      .float-chip.a { left: 8px; } .float-chip.b { right: 8px; }
     }
-    @media (max-width: 600px) {
-      section { padding: 64px 0; }
+    @media (max-width: 640px) {
+      section { padding: 76px 0; }
       .wrap { padding: 0 16px; }
-      .brand-item { font-size: 17px; } .marquee-track { gap: 40px; }
-      .grid, .pillars, .steps { grid-template-columns: 1fr; }
-      .btn { width: 100%; justify-content: center; }
-      .nav-right .pill-btn.dark .label { display: none; }
-      .brand span { display: none; }
+      .hero { padding-top: 44px; }
+      .bento { grid-template-columns: 1fr; }
+      .bento .span2, .bento .span3, .bento .span4 { grid-column: auto; }
+      .fgrid, .pillars, .rag-points, .hsteps { grid-template-columns: 1fr; }
+      .stats { grid-template-columns: 1fr 1fr; }
+      .stat:nth-child(2) { border-right: 0; } .stat:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+      .btn { width: 100%; }
+      .nav-right .pill-btn .label, .nav-right .gh span { display: none; }
+      .brand .tag { display: none; }
+      .room { aspect-ratio: auto; height: 470px; }
+      .eval { grid-template-columns: 1fr; justify-items: center; }
+      .float-chip { display: none; }
+      .tab { padding: 9px 12px; font-size: 13px; }
     }
-    @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition: none !important; scroll-behavior: auto !important; }
+      .reveal { opacity: 1; transform: none; }
+    }
   </style>
 </head>
 <body>
+<div class="bg-aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="bg-grid" aria-hidden="true"></div>
+<div class="bg-noise" aria-hidden="true"></div>
+
+<!-- shared gradients -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="g-main" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5EEAD4"/><stop offset=".4" stop-color="#60A5FA"/><stop offset=".72" stop-color="#A78BFA"/><stop offset="1" stop-color="#F472B6"/></linearGradient>
+    <linearGradient id="g-ico" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5EEAD4"/><stop offset="1" stop-color="#A78BFA"/></linearGradient>
+    <radialGradient id="g-radar"><stop offset="0" stop-color="#5EEAD4" stop-opacity=".45"/><stop offset="1" stop-color="#A78BFA" stop-opacity=".2"/></radialGradient>
+    <linearGradient id="g-screen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#121829"/><stop offset="1" stop-color="#0A0D17"/></linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+</svg>
 
 <nav>
   <div class="wrap">
-    <a class="brand" href="#top"><img src="assets/icon-64.png" alt="" /><span>Interview AI</span></a>
+    <a class="brand" href="#top"><img src="assets/icon-64.png" alt="" /><span>Interview AI</span><span class="tag js-version-tag">open source</span></a>
     <div class="nav-links">
-      <a href="#features" data-i18n="nav.features">功能</a>
+      <a href="#new" data-i18n="nav.new">新版本</a>
+      <a href="#mock" data-i18n="nav.mock">模拟面试</a>
+      <a href="#formal" data-i18n="nav.formal">正式面试</a>
+      <a href="#rag" data-i18n="nav.rag">知识库</a>
       <a href="#open-source" data-i18n="nav.open">免费开源</a>
-      <a href="#how" data-i18n="nav.how">使用方法</a>
       <a href="#faq" data-i18n="nav.faq">常见问题</a>
     </div>
     <div class="nav-right">
       <button class="pill-btn" id="langToggle" type="button" aria-label="Switch language">EN</button>
-      <a class="pill-btn" href="https://github.com/pennyzhaozhao/AI-interview-Assistant" target="_blank" rel="noopener" aria-label="GitHub">
+      <a class="pill-btn gh" href="https://github.com/pennyzhaozhao/AI-interview-Assistant" target="_blank" rel="noopener" aria-label="GitHub">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.7 5.4-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
         <span>GitHub</span>
       </a>
-      <a class="pill-btn dark" href="#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg><span class="label" data-i18n="nav.download">免费下载</span></a>
+      <a class="pill-btn glow" href="#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg><span class="label" data-i18n="nav.download">免费下载</span></a>
     </div>
   </div>
 </nav>
 
+<!-- ================= HERO ================= -->
 <header class="hero" id="top">
   <div class="wrap">
-    <div class="badges">
-      <span class="badge"><span class="dot"></span><span data-i18n="hero.badge1">完全免费</span></span>
-      <span class="badge" data-i18n="hero.badge2">MIT 开源</span>
-      <span class="badge" data-i18n="hero.badge3">自带 API Key</span>
-      <span class="badge">macOS · Windows</span>
-    </div>
-    <h1 data-i18n-html="hero.title">面试时，身边多一个<br /><span class="hl">懂你的 AI 搭档</span></h1>
-    <p class="lead" data-i18n="hero.lead">实时识别面试官的问题，结合你的简历、项目经历和 JD，用你自己的口吻给出回答建议。截图秒解算法题，模拟面试逐题复盘。免费开源，用你自己的模型与 API Key，数据只留在你的电脑上。</p>
-    <div class="cta-row">
-      <a class="btn btn-dark js-dl-mac" href="https://github.com/pennyzhaozhao/AI-interview-Assistant/releases/latest">
-        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>
-        <span class="lines"><span data-i18n="dl.mac">下载 macOS 版</span><small class="js-mac-meta">Apple Silicon & Intel · macOS 14+</small></span>
-      </a>
-      <a class="btn btn-dark js-dl-win" href="https://github.com/pennyzhaozhao/AI-interview-Assistant/releases/latest">
-        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.1 10.4 4v7.2H3zm8.4-1.2L21 2.5v8.7h-9.6zM3 12.6h7.4v7.2L3 18.7zm8.4 0H21v8.9l-9.6-1.4z"/></svg>
-        <span class="lines"><span data-i18n="dl.win">下载 Windows 版</span><small class="js-win-meta">Windows 10 / 11 · x64</small></span>
-      </a>
-      <a class="btn btn-light" href="https://github.com/pennyzhaozhao/AI-interview-Assistant" target="_blank" rel="noopener">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/></svg>
-        <span data-i18n="dl.star">在 GitHub 上 Star</span>
-      </a>
-    </div>
-    <p class="hero-meta"><span class="js-version" data-i18n="hero.meta">最新版本见 GitHub Releases</span></p>
+    <div class="hero-grid">
+      <div>
+        <a class="announce reveal" href="#new"><b>NEW</b><span data-i18n="hero.announce">全新模拟面试 · 双机位正式面试 · 远程控制</span><span aria-hidden="true">→</span></a>
+        <h1 class="reveal d1" data-i18n-html="hero.title">面试时，身边多一个<br /><span class="grad">懂你的 AI 搭档</span></h1>
+        <p class="lead reveal d2" data-i18n="hero.lead">实时识别面试官的问题，结合你的简历、项目经历和 JD，用你自己的口吻给出回答建议。全新模拟面试会追问、会打分；正式面试支持手机扫码双机位、浮动文字和局域网远程控制。免费开源，数据只留在你的电脑上。</p>
+        <div class="cta-row reveal d3">
+          <a class="btn btn-primary js-dl-mac" href="https://github.com/pennyzhaozhao/AI-interview-Assistant/releases/latest">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>
+            <span class="lines"><span data-i18n="dl.mac">下载 macOS 版</span><small class="js-mac-meta">Apple Silicon & Intel · macOS 14+</small></span>
+          </a>
+          <a class="btn btn-ghost js-dl-win" href="https://github.com/pennyzhaozhao/AI-interview-Assistant/releases/latest">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.1 10.4 4v7.2H3zm8.4-1.2L21 2.5v8.7h-9.6zM3 12.6h7.4v7.2L3 18.7zm8.4 0H21v8.9l-9.6-1.4z"/></svg>
+            <span class="lines"><span data-i18n="dl.win">下载 Windows 版</span><small class="js-win-meta">Windows 10 / 11 · x64</small></span>
+          </a>
+        </div>
+        <div class="term reveal d3" aria-hidden="true"><span class="ps">~$</span><span class="js-term"></span><span class="caret"></span></div>
+        <p class="hero-meta reveal d3"><span data-i18n="hero.badge1">完全免费</span><span data-i18n="hero.badge2">MIT 开源</span><span data-i18n="hero.badge3">自带 API Key</span><span class="js-version" data-i18n="hero.meta">最新版本见 GitHub Releases</span></p>
+      </div>
 
-    <!-- Product preview built in HTML so every word follows the page language. -->
-    <div class="app-mock" aria-label="Interview AI preview">
-      <div class="am-window">
-        <div class="am-chrome"><i></i><i></i><i></i></div>
-        <div class="am-body">
-          <aside class="am-side">
-            <div class="am-brand"><img src="assets/icon-64.png" alt="" /><div><b>Interview AI</b><span data-i18n="app.tag">AI 原生面试准备</span></div></div>
-            <div class="am-nav active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"/></svg><span data-i18n="app.nav1">面试</span></div>
-            <div class="am-nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span data-i18n="app.nav2">知识库</span></div>
-            <div class="am-nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span data-i18n="app.nav3">历史</span></div>
-            <div class="am-nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span data-i18n="app.nav4">设置</span></div>
-          </aside>
-          <div class="am-main">
-            <div class="am-card am-top">
-              <div class="am-top-left">
-                <div class="am-title">Interview AI</div>
-                <div class="am-sub" data-i18n="app.sub">更聪明地练习，拿下下一场面试。</div>
-                <div class="am-actions"><span class="am-btn primary" data-i18n="app.start">✦ 开始面试</span><span class="am-btn" data-i18n="app.mock">模拟面试</span></div>
+      <div class="stage3d reveal d2">
+        <div style="position:relative">
+          <div class="float-chip a"><span class="k">RAG</span> · <span data-i18n="hero.chip1">本地检索 3 条命中</span></div>
+          <div class="float-chip b"><span class="k">●</span> <span data-i18n="hero.chip2">屏幕共享时隐藏</span></div>
+          <div class="device" aria-hidden="true">
+            <div class="dev-bar"><i></i><i></i><i></i><span style="margin-left:8px">prompter — interview-ai</span><span class="live" data-i18n="hero.live">实时识别中</span></div>
+            <div class="dev-body">
+              <div class="who">
+                <div class="avatar iv">IV</div>
+                <div><b data-i18n="hero.iv">面试官</b><span class="meta">mic · system audio · zh-CN</span></div>
+                <div class="wave js-wave"></div>
               </div>
-              <div class="am-kb">
-                <span class="am-kb-ico"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
-                <span><b data-i18n="app.kb">简历与项目经历</b><small data-i18n="app.kbsub">3 个来源 · 已启用</small></span>
+              <div class="bubble q js-hero-q">&nbsp;</div>
+              <div class="rag-hits js-hits"></div>
+              <div class="who">
+                <div class="avatar ai">AI</div>
+                <div><b data-i18n="hero.ai">回答建议 · 第一人称</b><span class="meta">streaming · markdown</span></div>
               </div>
+              <div class="answer"><span class="js-hero-a"></span><span class="cursor"></span></div>
             </div>
-            <div class="am-card">
-              <div class="am-section"><span class="am-sec-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M14 10h4M14 14h4M6 16c.7-1.3 1.8-2 3-2s2.3.7 3 2"/></svg></span><div><b data-i18n="app.role">角色</b><small data-i18n="app.rolesub">围绕具体岗位定制本次面试。</small></div></div>
-              <label data-i18n="app.target">目标岗位</label>
-              <div class="am-field" data-i18n="app.targetv">高级数据科学家 · 用户增长方向</div>
-              <label data-i18n="app.jd">职位描述</label>
-              <div class="am-field tall" data-i18n="app.jdv">负责用户增长与流失预测建模，搭建 A/B 实验与指标体系；熟悉 Python、SQL 和常见机器学习方法，能把分析结论讲清楚并推动业务落地。</div>
-            </div>
+            <div class="dev-foot"><span>voiceprint: <em>candidate muted</em></span><span class="js-latency">first token 0.9s</span></div>
           </div>
         </div>
       </div>
-      <div class="island island-hero" aria-hidden="true">
-        <div class="island-top">
-          <span class="q" data-i18n="mock.hq">请先简单介绍一下你自己吧？</span>
-          <span class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-        </div>
-        <div class="island-body"><p class="ans" data-i18n-html="mock.ha">当然。我是一名数据科学家，过去三年专注<b>用户增长与流失预测</b>，最近一个项目把关键模型的召回率提升了 12%……</p></div>
-        <div class="island-bar" aria-hidden="true">
-          <span class="ib"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg></span>
-          <span class="ib wide">&lt;/&gt; python</span>
-          <span class="ib"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg></span>
-          <span class="ib wide"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg> 2</span>
-          <span class="spacer"></span>
-          <span class="ib muted">×</span>
-        </div>
-      </div>
+    </div>
+
+    <div class="stats reveal">
+      <div class="stat"><div class="n grad">¥0</div><div class="l" data-i18n="stat.1">永久免费，没有会员</div></div>
+      <div class="stat"><div class="n">6+</div><div class="l" data-i18n="stat.2">模型服务商，含本地 Ollama</div></div>
+      <div class="stat"><div class="n">2<span style="font-size:18px;color:var(--muted)">×</span></div><div class="l" data-i18n="stat.3">macOS 与 Windows 同款体验</div></div>
+      <div class="stat"><div class="n">100%</div><div class="l" data-i18n="stat.4">知识库在本机建索引</div></div>
     </div>
   </div>
 </header>
 
-<section id="companies" class="brands">
+<!-- ================= WHAT'S NEW ================= -->
+<section id="new">
   <div class="wrap">
-    <p class="kicker" data-i18n="logos.companies">从大厂技术面到行为面，都能帮你准备</p>
+    <div class="center reveal">
+      <span class="eyebrow">// what's new</span>
+      <h2 class="s-title" data-i18n-html="new.title">这一版，<span class="grad">面试的两种打开方式</span>都升级了</h2>
+      <p class="s-sub" data-i18n="new.sub">模拟面试从「答题」变成了一场真的面试；正式面试多了一台设备的自由。</p>
+    </div>
+    <div class="bento">
+      <a class="card span3 reveal" href="#mock">
+        <div class="row-top"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4"/></svg></div><span class="new-tag">NEW</span></div>
+        <h3 data-i18n="b1.t">模拟面试 · AI 面试官会追问</h3>
+        <p data-i18n="b1.d">题目可由 AI 生成、来自你的面试题库或两者混合；根据你的实际回答动态追问，不占主问题题量。语音或文字作答，实时转录。</p>
+        <div class="art"><div class="chips-row" style="margin-top:0"><span class="chip hl" data-i18n="b1.c1">AI 智能生成</span><span class="chip" data-i18n="b1.c2">知识库面试题库</span><span class="chip" data-i18n="b1.c3">混合模式</span><span class="chip" data-i18n="b1.c4">1–50 道题</span></div></div>
+      </a>
+      <a class="card span3 reveal d1" href="#mock">
+        <div class="row-top"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg></div><span class="new-tag">NEW</span></div>
+        <h3 data-i18n="b2.t">深度评估报告</h3>
+        <p data-i18n="b2.d">逐题评分、AI 深度反馈和参考回答，汇总优势与改进建议，按 STAR 结构给出重写方向，可导出 PDF。</p>
+        <div class="art">
+          <svg viewBox="0 0 300 56" width="100%" height="56" aria-hidden="true">
+            <g fill="none" stroke-width="2" stroke-linecap="round"><path d="M0 46 C40 44 50 30 80 32 S130 14 160 20 220 6 300 8" stroke="url(#g-main)"/><path d="M0 46 C40 44 50 30 80 32 S130 14 160 20 220 6 300 8 V56 H0Z" fill="url(#g-radar)" stroke="none" opacity=".5"/></g>
+            <circle r="4" fill="#5EEAD4" filter="url(#glow)"><animateMotion dur="4s" repeatCount="indefinite" path="M0 46 C40 44 50 30 80 32 S130 14 160 20 220 6 300 8"/></circle>
+          </svg>
+        </div>
+      </a>
+      <a class="card span2 reveal" href="#formal">
+        <div class="row-top"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v.01M17 21h4v-4M14 21v-3"/></svg></div><span class="new-tag">NEW</span></div>
+        <h3 data-i18n="b3.t">扫码连接 · 双机位</h3>
+        <p data-i18n="b3.d">手机扫一下就接上，无需安装 App。电脑端提示板隐藏，回答与音频控制都在副设备上。</p>
+      </a>
+      <a class="card span2 reveal d1" href="#formal">
+        <div class="row-top"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></svg></div><span class="new-tag">NEW</span></div>
+        <h3 data-i18n="b4.t">浮动文字</h3>
+        <p data-i18n="b4.d">可拖拽的低对比度答案文字，可见度 0–100% 可调（0% 完全不可见），自动隐藏时间按秒自定义。</p>
+      </a>
+      <a class="card span2 reveal d2" href="#formal">
+        <div class="row-top"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="14" height="10" rx="1.5"/><rect x="17" y="9" width="5" height="11" rx="1"/><path d="M6 18h6M9 14v4"/></svg></div><span class="new-tag">NEW</span></div>
+        <h3 data-i18n="b5.t">远程控制</h3>
+        <p data-i18n="b5.d">用另一台设备控制这台电脑：WebSocket 低延迟画面、触控板点按、单光标，仅限局域网。</p>
+      </a>
+      <div class="card span4 reveal">
+        <div class="row-top"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h10M4 6h16M4 18h6"/><path d="m16 16 2 2 4-4"/></svg></div><span class="new-tag">NEW</span></div>
+        <h3 data-i18n="b6.t">只显示答案（不含解析）</h3>
+        <p data-i18n="b6.d">选择题、填空题、代码题只给最终结果，扫一眼就够。截图与语音问题都生效。</p>
+      </div>
+      <div class="card span2 reveal d1">
+        <div class="row-top"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></div></div>
+        <h3 data-i18n="b7.t">一键退出 & 快捷键</h3>
+        <div class="keys" style="margin-top:6px"><kbd>⌘</kbd><kbd>⌥</kbd><kbd>⌃</kbd><kbd>X</kbd><span data-i18n="b7.d">立即退出双机位、撤销控制</span></div>
+      </div>
+    </div>
   </div>
+</section>
+
+<div class="divider"></div>
+
+<!-- ================= MOCK INTERVIEW ================= -->
+<section id="mock">
+  <div class="wrap">
+    <div class="reveal">
+      <span class="eyebrow">// 01 · mock interview</span>
+      <h2 class="s-title" data-i18n-html="mock.title">一场<span class="grad">真的会追问</span>的模拟面试</h2>
+      <p class="s-sub" data-i18n="mock.sub">AI 面试官按你的岗位、JD 和知识库出题，听你用声音作答，再顺着你的回答深挖。过程中不给提示，结束后给你一份能直接用来改进的复盘。</p>
+    </div>
+    <div class="split">
+      <div class="steps-v reveal" role="tablist">
+        <button class="step-v active" data-step="0" type="button"><span class="num">01</span><span><h4 data-i18n="m1.t">配置题目</h4><p data-i18n="m1.d">AI 生成 / 题库 / 混合，随机或按题库顺序，1–50 道主问题。</p></span><span class="bar"></span></button>
+        <button class="step-v" data-step="1" type="button"><span class="num">02</span><span><h4 data-i18n="m2.t">AI 面试官提问</h4><p data-i18n="m2.d">语音播报问题，可重播；面试官或面试者视角两种模式。</p></span><span class="bar"></span></button>
+        <button class="step-v" data-step="2" type="button"><span class="num">03</span><span><h4 data-i18n="m3.t">作答与动态追问</h4><p data-i18n="m3.d">语音或文字作答，实时转录、提交前可编辑；AI 根据回答继续追问。</p></span><span class="bar"></span></button>
+        <button class="step-v" data-step="3" type="button"><span class="num">04</span><span><h4 data-i18n="m4.t">评估与复盘</h4><p data-i18n="m4.d">逐题评分、深度反馈、参考回答，优势与改进建议，导出 PDF。</p></span><span class="bar"></span></button>
+      </div>
+      <div class="room reveal d1">
+        <div class="device" aria-hidden="true">
+          <div class="dev-bar"><i></i><i></i><i></i><span style="margin-left:8px" class="js-room-title">mock-interview · setup</span><span class="live" style="color:var(--c1)" data-i18n="mock.saved">自动保存</span></div>
+          <div class="pane-wrap">
+            <!-- 0 setup -->
+            <div class="pane on" data-pane="0">
+              <div class="label-s" data-i18n="mp.src">题目来源</div>
+              <div class="seg"><span data-i18n="b1.c1">AI 智能生成</span><span data-i18n="b1.c2">知识库面试题库</span><span class="sel" data-i18n="b1.c3">混合模式</span></div>
+              <div class="label-s" data-i18n="mp.len">面试题量</div>
+              <div><div class="slider"><i></i></div><div style="display:flex;justify-content:space-between" class="label-s"><span>1</span><span style="color:var(--c1)" data-i18n="mp.n">6 道主问题</span><span>50</span></div></div>
+              <div class="cfg-row"><span><b data-i18n="mp.fu">AI 动态追问</b><br /><span style="color:var(--muted);font-size:12.5px" data-i18n="mp.fud">根据回答深入追问，不占用主问题数量</span></span><span class="switch on"></span></div>
+              <div class="cfg-row"><span data-i18n="mp.order">出题顺序</span><span class="mono" style="font-size:12.5px;color:var(--c1)" data-i18n="mp.random">随机抽取</span></div>
+              <div class="cfg-row"><span data-i18n="mp.kb">关联知识库</span><span class="mono" style="font-size:12.5px;color:var(--muted)" data-i18n="mp.kbv">简历 · 项目 · 面经 Q&A</span></div>
+            </div>
+            <!-- 1 ask -->
+            <div class="pane" data-pane="1">
+              <div style="display:flex;justify-content:space-between" class="label-s"><span data-i18n="mp.prog">面试进度 · 2 / 6</span><span style="color:var(--ok)" data-i18n="mp.mic">● 麦克风已连接</span></div>
+              <div class="progress"><i style="width:33%;animation:none"></i></div>
+              <div class="orb-wrap"><div class="orb"></div></div>
+              <div class="mini-wave js-mini-wave"></div>
+              <div class="bubble q" style="text-align:center" data-i18n="mp.q">“你在简历里提到把流失预测召回率提升了 12%，当时的 baseline 是怎么定的？”</div>
+              <div style="display:flex;gap:8px;justify-content:center"><span class="chip" data-i18n="mp.replay">↻ 重播</span><span class="chip hl" data-i18n="mp.persp">面试官视角</span></div>
+            </div>
+            <!-- 2 answer -->
+            <div class="pane" data-pane="2">
+              <div style="display:flex;justify-content:space-between;align-items:center"><span class="label-s" data-i18n="mp.live">实时转录 · 我的回答</span><span class="seg" style="padding:3px"><span class="sel" style="padding:4px 10px" data-i18n="mp.voice">语音回答</span><span style="padding:4px 10px" data-i18n="mp.text">文字回答</span></span></div>
+              <div class="mini-wave js-mini-wave" style="justify-content:flex-start"></div>
+              <div class="tr js-type" data-i18n-html="mp.ans">我们先用上一季度的规则模型作为 baseline，召回率 61%。我把<b>时间窗口特征</b>和<b>行为序列</b>加进来，用 LightGBM 重新训练……</div>
+              <div class="followup"><div class="label-s" data-i18n="mp.fut">AI 动态追问 · 不占题量</div><div style="margin-top:4px" data-i18n="mp.fuq">“如果线上分布漂移了，你会怎么发现并处理？”</div></div>
+            </div>
+            <!-- 3 eval -->
+            <div class="pane" data-pane="3">
+              <div class="eval">
+                <div class="ring-score">
+                  <svg viewBox="0 0 150 150"><circle class="track" cx="75" cy="75" r="64" fill="none" stroke-width="10"/><circle class="val" cx="75" cy="75" r="64" fill="none" stroke-width="10" stroke-linecap="round"/></svg>
+                  <div class="num"><div>86<small data-i18n="mp.score">综合得分</small></div></div>
+                </div>
+                <svg class="radar" viewBox="0 0 200 170" width="100%" style="max-height:170px">
+                  <g transform="translate(100 88)" fill="none" stroke="rgba(255,255,255,.1)">
+                    <polygon points="0,-70 66.6,-21.6 41.1,56.6 -41.1,56.6 -66.6,-21.6"/>
+                    <polygon points="0,-46 43.7,-14.2 27,37.2 -27,37.2 -43.7,-14.2"/>
+                    <polygon points="0,-23 21.9,-7.1 13.5,18.6 -13.5,18.6 -21.9,-7.1"/>
+                    <polygon class="fill" points="0,-62 58,-19 30,41 -36,49.5 -55,-18"/>
+                  </g>
+                  <text x="100" y="12" text-anchor="middle" data-i18n="r.1">结构</text>
+                  <text x="172" y="66" text-anchor="start" data-i18n="r.2">深度</text>
+                  <text x="146" y="162" text-anchor="middle" data-i18n="r.3">证据</text>
+                  <text x="54" y="162" text-anchor="middle" data-i18n="r.4">岗位匹配</text>
+                  <text x="28" y="66" text-anchor="end" data-i18n="r.5">表达</text>
+                </svg>
+              </div>
+              <div class="eval-list">
+                <div class="g"><b data-i18n="mp.str">✓ 优势</b><span data-i18n="mp.strd">数据与结果量化清晰，项目细节扎实。</span></div>
+                <div class="w"><b data-i18n="mp.imp">△ 改进建议</b><span data-i18n="mp.impd">按 STAR 补充背景与个人行动，并联系目标岗位。</span></div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="chip" data-i18n="mp.review">逐题复盘详情</span><span class="chip" data-i18n="mp.sugg">参考回答</span><span class="chip hl" data-i18n="mp.pdf">⇩ 导出 PDF</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="divider"></div>
+
+<!-- ================= FORMAL INTERVIEW ================= -->
+<section id="formal">
+  <div class="wrap">
+    <div class="center reveal">
+      <span class="eyebrow">// 02 · formal interview</span>
+      <h2 class="s-title" data-i18n-html="formal.title">正式面试，<span class="grad">选一种最适合你的交互方式</span></h2>
+      <p class="s-sub" data-i18n="formal.sub">开始面试前选择设备与交互方式：继续用电脑上的提示板，或连接第二台设备获得更隐蔽的辅助。</p>
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="0" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg><span data-i18n="t.0">电脑模式</span></button>
+        <button class="tab" data-tab="1" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h7v7h-7z"/></svg><span data-i18n="t.1">扫码连接</span></button>
+        <button class="tab" data-tab="2" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></svg><span data-i18n="t.2">浮动文字</span></button>
+        <button class="tab" data-tab="3" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m4 4 7 16 2.5-6.5L20 11z"/></svg><span data-i18n="t.3">远程控制</span></button>
+      </div>
+    </div>
+
+    <div class="formal">
+      <div class="card scene-box reveal" aria-hidden="true">
+        <!-- 0 computer mode -->
+        <div class="scene on" data-scene="0">
+          <svg viewBox="0 0 640 400">
+            <rect x="90" y="36" width="460" height="282" rx="16" fill="url(#g-screen)" class="s-stroke" style="fill:url(#g-screen)"/>
+            <path d="M40 330 H600 L580 352 H60 Z" fill="#141827" stroke="rgba(255,255,255,.14)"/>
+            <rect x="290" y="330" width="60" height="6" rx="3" fill="rgba(255,255,255,.12)"/>
+            <!-- meeting tiles -->
+            <rect x="116" y="118" width="196" height="176" rx="12" fill="#151B2C"/>
+            <rect x="328" y="118" width="196" height="176" rx="12" fill="#151B2C"/>
+            <circle cx="214" cy="190" r="30" fill="#24304D"/><path d="M174 262 a40 30 0 0 1 80 0" fill="#24304D"/>
+            <circle cx="426" cy="190" r="30" fill="#2B2546"/><path d="M386 262 a40 30 0 0 1 80 0" fill="#2B2546"/>
+            <circle cx="214" cy="190" r="36" fill="none" stroke="#60A5FA" stroke-width="2" class="speak"/>
+            <text x="128" y="284" class="s-text" data-i18n="sc.iv">面试官</text><text x="340" y="284" class="s-text" data-i18n="sc.me">我</text>
+            <!-- island -->
+            <rect x="250" y="46" width="140" height="22" rx="11" fill="#000" stroke="rgba(255,255,255,.18)"/>
+            <circle cx="264" cy="57" r="4" fill="#4ADE80"><animate attributeName="opacity" values="1;.3;1" dur="1.4s" repeatCount="indefinite"/></circle>
+            <text x="276" y="61" class="s-text" style="font-size:10px;fill:#C9CEDC">AI · listening</text>
+            <g class="island-panel">
+              <rect x="190" y="74" width="260" height="104" rx="14" fill="rgba(8,10,16,.94)" stroke="url(#g-main)" stroke-width="1.4"/>
+              <text x="206" y="96" class="s-text" style="fill:#5EEAD4" data-i18n="sc.ans">回答建议</text>
+              <rect x="206" y="106" width="226" height="7" rx="3.5" fill="#C9CEDC" class="grow-x typeline"/>
+              <rect x="206" y="122" width="200" height="7" rx="3.5" fill="#8C93A8" class="grow-x typeline l2"/>
+              <rect x="206" y="138" width="214" height="7" rx="3.5" fill="#8C93A8" class="grow-x typeline l3"/>
+              <rect x="206" y="154" width="130" height="7" rx="3.5" fill="#8C93A8" class="grow-x typeline l4"/>
+            </g>
+          </svg>
+        </div>
+        <!-- 1 scan connect -->
+        <div class="scene" data-scene="1">
+          <svg viewBox="0 0 640 400">
+            <rect x="30" y="80" width="330" height="210" rx="14" fill="url(#g-screen)" stroke="rgba(255,255,255,.16)" stroke-width="1.5"/>
+            <path d="M10 300 H380 L366 318 H24 Z" fill="#141827" stroke="rgba(255,255,255,.14)"/>
+            <g class="before-scan">
+              <rect x="145" y="112" width="100" height="100" rx="10" fill="#fff"/>
+              <g transform="translate(150 117)" class="js-qr"></g>
+              <text x="195" y="238" text-anchor="middle" class="sv-title" style="font-size:12px" data-i18n="sc.scan">使用手机或其他设备扫码</text>
+              <text x="195" y="256" text-anchor="middle" class="s-text">LAN · port 10001</text>
+            </g>
+            <g class="after-scan">
+              <circle cx="195" cy="170" r="34" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="1.5"/>
+              <path d="M170 170 q25 -24 50 0 q-25 24 -50 0z" fill="none" stroke="#8C93A8" stroke-width="2"/>
+              <path d="M172 194 L218 146" stroke="#8C93A8" stroke-width="2"/>
+              <text x="195" y="232" text-anchor="middle" class="sv-title" style="font-size:12px" data-i18n="sc.hidden">电脑端提示板已隐藏</text>
+            </g>
+            <!-- link -->
+            <path id="p-link" d="M362 186 C 400 186, 410 200, 452 200" class="flow"/>
+            <circle r="4" fill="#5EEAD4" filter="url(#glow)" class="after-scan"><animateMotion dur="1.4s" repeatCount="indefinite" path="M362 186 C 400 186, 410 200, 452 200"/></circle>
+            <!-- phone -->
+            <rect x="452" y="46" width="160" height="312" rx="26" fill="#0B0E18" stroke="rgba(255,255,255,.22)" stroke-width="2"/>
+            <rect x="510" y="56" width="44" height="10" rx="5" fill="#000"/>
+            <g class="before-scan">
+              <rect x="472" y="110" width="120" height="120" rx="12" fill="none" stroke="rgba(94,234,212,.5)" stroke-dasharray="20 80" stroke-width="2"/>
+              <rect x="476" y="114" width="112" height="3" fill="#5EEAD4" filter="url(#glow)" class="scanline"/>
+              <text x="532" y="262" text-anchor="middle" class="s-text" data-i18n="sc.scanning">扫描中…</text>
+            </g>
+            <g class="after-scan">
+              <rect x="468" y="84" width="128" height="22" rx="11" fill="rgba(74,222,128,.12)" stroke="rgba(74,222,128,.45)"/>
+              <text x="532" y="99" text-anchor="middle" class="s-text" style="fill:#4ADE80" data-i18n="sc.connected">● 已连接</text>
+              <text x="470" y="134" class="s-text" style="fill:#5EEAD4" data-i18n="sc.ans">回答建议</text>
+              <rect x="470" y="144" width="122" height="7" rx="3.5" fill="#C9CEDC" class="grow-x typeline scan"/>
+              <rect x="470" y="160" width="104" height="7" rx="3.5" fill="#8C93A8" class="grow-x typeline scan l2"/>
+              <rect x="470" y="176" width="116" height="7" rx="3.5" fill="#8C93A8" class="grow-x typeline scan l3"/>
+              <rect x="470" y="192" width="80" height="7" rx="3.5" fill="#8C93A8" class="grow-x typeline scan l4"/>
+              <rect x="468" y="300" width="60" height="30" rx="10" fill="rgba(255,255,255,.06)"/><text x="498" y="319" text-anchor="middle" class="s-text" data-i18n="sc.mic">麦克风</text>
+              <rect x="536" y="300" width="60" height="30" rx="10" fill="rgba(255,255,255,.06)"/><text x="566" y="319" text-anchor="middle" class="s-text" data-i18n="sc.mute">静音</text>
+            </g>
+          </svg>
+        </div>
+        <!-- 2 floating text -->
+        <div class="scene" data-scene="2">
+          <svg viewBox="0 0 640 400">
+            <rect x="40" y="26" width="560" height="320" rx="14" fill="url(#g-screen)" stroke="rgba(255,255,255,.16)" stroke-width="1.5"/>
+            <rect x="290" y="346" width="60" height="22" fill="#141827"/><rect x="230" y="366" width="180" height="8" rx="4" fill="#141827"/>
+            <!-- a meeting / editor -->
+            <rect x="60" y="46" width="520" height="22" rx="6" fill="rgba(255,255,255,.04)"/>
+            <circle cx="74" cy="57" r="4" fill="#FF5F57"/><circle cx="88" cy="57" r="4" fill="#FEBC2E"/><circle cx="102" cy="57" r="4" fill="#28C840"/>
+            <g fill="rgba(255,255,255,.07)">
+              <rect x="70" y="88" width="180" height="8" rx="4"/><rect x="70" y="106" width="240" height="8" rx="4"/><rect x="90" y="124" width="200" height="8" rx="4"/>
+              <rect x="90" y="142" width="160" height="8" rx="4"/><rect x="70" y="160" width="120" height="8" rx="4"/><rect x="70" y="196" width="260" height="8" rx="4"/>
+              <rect x="90" y="214" width="190" height="8" rx="4"/><rect x="90" y="232" width="230" height="8" rx="4"/><rect x="70" y="250" width="90" height="8" rx="4"/>
+            </g>
+            <rect x="380" y="88" width="196" height="130" rx="10" fill="#151B2C"/><circle cx="478" cy="140" r="22" fill="#24304D"/><path d="M448 196 a30 22 0 0 1 60 0" fill="#24304D"/>
+            <!-- floating text -->
+            <g class="ftext">
+              <rect x="372" y="236" width="196" height="64" rx="8" fill="none" stroke="rgba(255,255,255,.18)" stroke-dasharray="3 4"/>
+              <text x="382" y="258" style="font-family:var(--mono);font-size:12px;fill:#C9CEDC" data-i18n="sc.ft1">A. 用哈希表记录下标</text>
+              <text x="382" y="278" style="font-family:var(--mono);font-size:12px;fill:#C9CEDC">O(n) · O(n)</text>
+              <text x="382" y="294" style="font-family:var(--mono);font-size:9px;fill:#8C93A8" data-i18n="sc.drag">⠿ 可拖拽</text>
+              <circle cx="556" cy="250" r="8" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="2"/>
+              <circle cx="556" cy="250" r="8" fill="none" stroke="#5EEAD4" stroke-width="2" class="countdown" pathLength="101"/>
+            </g>
+            <g class="fcursor"><path d="M470 250 l0 18 l5 -5 l4 9 l3 -1.5 l-4 -9 l7 0 z" fill="#fff" stroke="#000" stroke-width="1"/></g>
+            <!-- hud -->
+            <g transform="translate(60 290)">
+              <rect width="220" height="44" rx="10" fill="rgba(8,10,16,.9)" stroke="rgba(255,255,255,.14)"/>
+              <text x="12" y="18" class="s-text" data-i18n="sc.vis">文字可见度</text>
+              <rect x="12" y="27" width="120" height="5" rx="2.5" fill="#1E2330"/>
+              <rect x="12" y="27" width="100" height="5" rx="2.5" fill="url(#g-main)" class="vis-fill"/>
+              <circle cx="112" cy="29.5" r="6" fill="#fff" class="vis-knob"/>
+              <text x="146" y="18" class="s-text" data-i18n="sc.hide">自动隐藏</text>
+              <text x="146" y="35" class="s-text" style="fill:#5EEAD4;font-size:13px">5 s</text>
+            </g>
+          </svg>
+        </div>
+        <!-- 3 remote control -->
+        <div class="scene" data-scene="3">
+          <svg viewBox="0 0 640 400">
+            <!-- tablet / phone controller -->
+            <rect x="24" y="92" width="236" height="170" rx="18" fill="#0B0E18" stroke="rgba(255,255,255,.22)" stroke-width="2"/>
+            <rect x="38" y="104" width="208" height="130" rx="6" fill="url(#g-screen)" class="frame-flash" style="animation-duration:.066s"/>
+            <g fill="rgba(255,255,255,.08)"><rect x="50" y="118" width="80" height="5" rx="2.5"/><rect x="50" y="130" width="110" height="5" rx="2.5"/><rect x="50" y="142" width="90" height="5" rx="2.5"/></g>
+            <rect x="160" y="118" width="72" height="54" rx="5" fill="#151B2C"/>
+            <rect x="38" y="240" width="96" height="14" rx="4" fill="rgba(255,255,255,.07)"/><rect x="150" y="240" width="96" height="14" rx="4" fill="rgba(255,255,255,.07)"/>
+            <text x="86" y="250" text-anchor="middle" class="s-text" style="font-size:8px">L</text><text x="198" y="250" text-anchor="middle" class="s-text" style="font-size:8px">R</text>
+            <g class="rc-touch" transform="translate(0 0)"><g transform="translate(70 150)"><circle r="8" fill="rgba(94,234,212,.35)"/><circle r="8" fill="none" stroke="#5EEAD4" stroke-width="2" class="ripple"/></g></g>
+            <text x="142" y="288" text-anchor="middle" class="s-text" data-i18n="sc.ctrl">副设备 · 浏览器即可控制</text>
+            <!-- channels -->
+            <path d="M262 150 C 300 150, 310 140, 340 140" class="flow rev"/>
+            <path d="M262 200 C 300 200, 310 210, 340 210" class="flow"/>
+            <circle r="4" fill="#60A5FA" filter="url(#glow)"><animateMotion dur="1s" repeatCount="indefinite" path="M340 140 C 310 140, 300 150, 262 150"/></circle>
+            <circle r="4" fill="#F472B6" filter="url(#glow)"><animateMotion dur="1.3s" repeatCount="indefinite" path="M262 200 C 300 200, 310 210, 340 210"/></circle>
+            <text x="300" y="128" text-anchor="middle" class="s-text" style="fill:#60A5FA">~30fps</text>
+            <text x="300" y="234" text-anchor="middle" class="s-text" style="fill:#F472B6">WS input</text>
+            <!-- laptop -->
+            <rect x="340" y="70" width="276" height="180" rx="12" fill="url(#g-screen)" stroke="rgba(255,255,255,.16)" stroke-width="1.5"/>
+            <path d="M318 260 H638 L626 276 H330 Z" fill="#141827" stroke="rgba(255,255,255,.14)"/>
+            <g fill="rgba(255,255,255,.08)"><rect x="356" y="88" width="104" height="7" rx="3.5"/><rect x="356" y="104" width="142" height="7" rx="3.5"/><rect x="356" y="120" width="116" height="7" rx="3.5"/></g>
+            <rect x="500" y="88" width="98" height="72" rx="8" fill="#151B2C"/>
+            <g class="rc-cursor"><path d="M370 160 l0 18 l5 -5 l4 9 l3 -1.5 l-4 -9 l7 0 z" fill="#fff" stroke="#000" stroke-width="1"/></g>
+            <rect x="460" y="300" width="160" height="26" rx="13" fill="rgba(94,234,212,.08)" stroke="rgba(94,234,212,.35)"/>
+            <text x="540" y="317" text-anchor="middle" class="s-text" style="fill:#5EEAD4" data-i18n="sc.single">单光标 · 低延迟</text>
+            <rect x="340" y="300" width="110" height="26" rx="13" fill="rgba(255,255,255,.04)" stroke="rgba(255,255,255,.14)"/>
+            <text x="395" y="317" text-anchor="middle" class="s-text">LAN only</text>
+          </svg>
+        </div>
+      </div>
+
+      <div class="card fdesc reveal d1">
+        <div class="d on" data-desc="0">
+          <span class="eyebrow" style="font-size:11px">computer mode</span>
+          <h3 data-i18n="fd0.t">电脑模式 · 原有提示板</h3>
+          <p data-i18n="fd0.p">一台电脑就够。像灵动岛一样的悬浮提示板停靠在屏幕顶部，听到问题几秒内给出回答。</p>
+          <ul class="ticks"><li data-i18n="fd0.a">Markdown 渲染，代码框带行号与复制按钮</li><li data-i18n="fd0.b">可在截图与屏幕共享时隐藏（取决于系统与会议软件）</li><li data-i18n="fd0.c">声纹识别区分你与面试官，不把自己的回答当新问题</li></ul>
+        </div>
+        <div class="d" data-desc="1">
+          <span class="eyebrow" style="font-size:11px">dual-device · scan</span>
+          <h3 data-i18n="fd1.t">扫码连接 · 双机位模式</h3>
+          <p data-i18n="fd1.p">用手机或平板扫码即可接入，无需安装 App。继续后电脑端不显示提示板，回答与音频控制都出现在副设备上。</p>
+          <ul class="ticks"><li data-i18n="fd1.a">仅限局域网，两台设备在同一网络即可</li><li data-i18n="fd1.b">双机位模式默认静音，在副设备上切换麦克风 / 扬声器</li><li data-i18n="fd1.c">macOS 与 Windows 都可以作为主机</li></ul>
+        </div>
+        <div class="d" data-desc="2">
+          <span class="eyebrow" style="font-size:11px">dual-device · floating text</span>
+          <h3 data-i18n="fd2.t">浮动文字 · 若隐若现</h3>
+          <p data-i18n="fd2.p">不需要完整窗口，答案以可拖拽的低对比度文字浮在屏幕上，自动适配背景颜色。</p>
+          <ul class="ticks"><li data-i18n="fd2.a">文字可见度 0–100%，0% 时完全不可见</li><li data-i18n="fd2.b">自动隐藏时间按秒自定义，0 s 则一直显示</li><li data-i18n="fd2.c">快捷键随时调深 / 调浅文字、切换音频模式</li></ul>
+        </div>
+        <div class="d" data-desc="3">
+          <span class="eyebrow" style="font-size:11px">dual-device · remote control</span>
+          <h3 data-i18n="fd3.t">远程控制 · 用另一台设备操控电脑</h3>
+          <p data-i18n="fd3.p">副设备的浏览器里就能看到并操作电脑屏幕。基于 WebSocket 的实时画面，点按、拖拽、滚动、键盘、粘贴都支持。</p>
+          <ul class="ticks"><li data-i18n="fd3.a">低延迟画面流，Retina / 高分屏也清晰</li><li data-i18n="fd3.b">支持触控板物理按键，控制时只有一个光标</li><li data-i18n="fd3.c">一次性链接在面试结束时失效，退出快捷键立即撤销控制</li></ul>
+        </div>
+        <div class="foot"><div class="progress"><i class="js-tab-progress"></i></div></div>
+      </div>
+    </div>
+
+    <div class="ao">
+      <div class="reveal">
+        <span class="eyebrow">answer-only</span>
+        <h3 class="s-title" style="font-size:clamp(24px,3vw,34px)" data-i18n="ao.t">只要答案？一个开关的事</h3>
+        <p class="s-sub" data-i18n="ao.p">在正式面试选项里勾选「只显示答案（不含解析）」，选择题、填空、代码题都只返回最终结果。配合浮动文字，一眼即可。</p>
+        <div class="keys" style="margin-top:20px"><span data-i18n="ao.k">截图快捷键</span><kbd>⌘</kbd><kbd>⇧</kbd><kbd>S</kbd><span>/</span><kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>S</kbd></div>
+      </div>
+      <div class="card reveal d1">
+        <div class="ao-toggle"><span class="switch js-ao-switch"></span><span data-i18n="ao.sw">只显示答案（不含解析）</span></div>
+        <div class="ao-card js-ao-card">
+          <div class="ao-q" data-i18n="ao.q">Q: 对长度为 n 的数组做归并排序，时间复杂度是？ A. O(n) B. O(n log n) C. O(n²) D. O(log n)</div>
+          <div class="ao-ans">B. O(n log n)</div>
+          <div class="ao-exp"><div><p data-i18n="ao.e">解析：归并排序每层把数组一分为二，共 log n 层，每层合并需要 O(n)，因此总复杂度为 O(n log n)，且最好、最坏情况相同。</p></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="divider"></div>
+
+<!-- ================= RAG ================= -->
+<section id="rag">
+  <div class="wrap">
+    <div class="center reveal">
+      <span class="eyebrow">// 03 · local enhanced rag</span>
+      <h2 class="s-title" data-i18n-html="rag.title">你的资料，<span class="grad">只在你的电脑上被检索</span></h2>
+      <p class="s-sub" data-i18n="rag.sub">导入简历、项目文档、PDF、GitHub 与面经。切分、向量化、建索引、检索全部离线完成，每次只把最相关的几段交给 AI。</p>
+    </div>
+    <div class="card pipe reveal" aria-hidden="true">
+      <svg viewBox="0 0 1120 250">
+        <g class="flows">
+          <path d="M150 125 H230" class="flow"/><path d="M370 125 H430" class="flow"/><path d="M570 125 H630" class="flow"/><path d="M770 125 H830" class="flow"/><path d="M970 125 H1000" class="flow"/>
+        </g>
+        <circle r="5" fill="#5EEAD4" filter="url(#glow)"><animateMotion dur="3.2s" repeatCount="indefinite" path="M150 125 H1000"/></circle>
+        <circle r="4" fill="#A78BFA" filter="url(#glow)"><animateMotion dur="3.2s" begin="1.1s" repeatCount="indefinite" path="M150 125 H1000"/></circle>
+        <circle r="4" fill="#F472B6" filter="url(#glow)"><animateMotion dur="3.2s" begin="2.1s" repeatCount="indefinite" path="M150 125 H1000"/></circle>
+        <!-- docs -->
+        <g class="node">
+          <rect x="20" y="40" width="130" height="170" rx="14"/>
+          <g font-family="JetBrains Mono, monospace" font-size="10.5">
+            <rect x="36" y="58" width="98" height="24" rx="6" fill="rgba(244,114,182,.12)"/><text x="85" y="74" text-anchor="middle" fill="#F472B6">resume.pdf</text>
+            <rect x="36" y="88" width="98" height="24" rx="6" fill="rgba(96,165,250,.12)"/><text x="85" y="104" text-anchor="middle" fill="#60A5FA">project.md</text>
+            <rect x="36" y="118" width="98" height="24" rx="6" fill="rgba(94,234,212,.12)"/><text x="85" y="134" text-anchor="middle" fill="#5EEAD4">github repo</text>
+            <rect x="36" y="148" width="98" height="24" rx="6" fill="rgba(167,139,250,.12)"/><text x="85" y="164" text-anchor="middle" fill="#A78BFA">Q&amp;A bank</text>
+          </g>
+          <text x="85" y="196" class="s" data-i18n="rg.docs">导入资料</text>
+        </g>
+        <!-- chunk -->
+        <g class="node">
+          <rect x="230" y="60" width="140" height="130" rx="14"/>
+          <g fill="rgba(255,255,255,.12)"><rect x="252" y="80" width="96" height="10" rx="3"/><rect x="252" y="96" width="70" height="10" rx="3" fill="rgba(94,234,212,.4)"><animate attributeName="opacity" values=".3;1;.3" dur="1.6s" repeatCount="indefinite"/></rect><rect x="252" y="112" width="86" height="10" rx="3"/><rect x="252" y="128" width="60" height="10" rx="3"/></g>
+          <text x="300" y="162" class="t" data-i18n="rg.chunk">智能切分</text><text x="300" y="178" class="s">chunks</text>
+        </g>
+        <!-- embed -->
+        <g class="node">
+          <rect x="430" y="60" width="140" height="130" rx="14"/>
+          <g transform="translate(500 108)">
+            <g fill="#60A5FA"><circle cx="-30" cy="-12" r="3"/><circle cx="-14" cy="8" r="3"/><circle cx="4" cy="-18" r="3"/><circle cx="20" cy="4" r="3"/><circle cx="32" cy="-14" r="3"/><circle cx="-2" cy="14" r="3"/></g>
+            <g stroke="rgba(96,165,250,.4)" fill="none"><path d="M-30 -12 L-14 8 L4 -18 L20 4 L32 -14 M-14 8 L-2 14 L20 4"/></g>
+            <animateTransform attributeName="transform" type="rotate" values="0 500 108;6 500 108;0 500 108" dur="4s" additive="sum" repeatCount="indefinite"/>
+          </g>
+          <text x="500" y="162" class="t" data-i18n="rg.embed">离线向量化</text><text x="500" y="178" class="s" data-i18n="rg.embeds">内置多语言模型</text>
+        </g>
+        <!-- index -->
+        <g class="node">
+          <rect x="630" y="60" width="140" height="130" rx="14"/>
+          <g transform="translate(662 76)" fill="rgba(255,255,255,.08)">
+            <rect width="18" height="12" rx="2"/><rect x="22" width="18" height="12" rx="2" fill="rgba(167,139,250,.5)"/><rect x="44" width="18" height="12" rx="2"/><rect x="66" width="10" height="12" rx="2"/>
+            <rect y="16" width="18" height="12" rx="2"/><rect x="22" y="16" width="18" height="12" rx="2"/><rect x="44" y="16" width="18" height="12" rx="2" fill="rgba(94,234,212,.5)"/><rect x="66" y="16" width="10" height="12" rx="2"/>
+            <rect y="32" width="18" height="12" rx="2" fill="rgba(244,114,182,.5)"/><rect x="22" y="32" width="18" height="12" rx="2"/><rect x="44" y="32" width="18" height="12" rx="2"/><rect x="66" y="32" width="10" height="12" rx="2"/>
+          </g>
+          <text x="700" y="162" class="t" data-i18n="rg.index">本地索引</text><text x="700" y="178" class="s">SQLite · on-device</text>
+        </g>
+        <!-- hybrid -->
+        <g class="node hot">
+          <rect x="830" y="50" width="140" height="150" rx="14"/>
+          <circle cx="884" cy="104" r="22" fill="rgba(94,234,212,.15)" stroke="#5EEAD4"/><circle cx="916" cy="104" r="22" fill="rgba(167,139,250,.15)" stroke="#A78BFA"/>
+          <text x="900" y="152" class="t" data-i18n="rg.hybrid">混合检索</text><text x="900" y="168" class="s" data-i18n="rg.hybrids">语义 + 关键词</text><text x="900" y="184" class="s" style="fill:#5EEAD4">top-k</text>
+        </g>
+        <!-- llm -->
+        <g class="node">
+          <rect x="1000" y="70" width="100" height="110" rx="14"/>
+          <circle cx="1050" cy="112" r="18" fill="url(#g-main)"><animate attributeName="r" values="16;20;16" dur="2s" repeatCount="indefinite"/></circle>
+          <text x="1050" y="156" class="t">AI</text><text x="1050" y="170" class="s" data-i18n="rg.only">只收相关片段</text>
+        </g>
+      </svg>
+    </div>
+    <div class="rag-points">
+      <div class="card reveal"><h4 data-i18n="rp1.t">更准</h4><p data-i18n="rp1.d">能听懂“具体怎么解决的”这类追问，找到你项目里真正相关的那一段。</p></div>
+      <div class="card reveal d1"><h4 data-i18n="rp2.t">更省</h4><p data-i18n="rp2.d">资料再多也不会整份上传，只发送最相关的几段，token 用量可控。</p></div>
+      <div class="card reveal d2"><h4 data-i18n="rp3.t">更私密</h4><p data-i18n="rp3.d">不使用任何云端向量服务；更换数据目录时，索引与导入的 PDF 会一起迁移。</p></div>
+    </div>
+  </div>
+</section>
+
+<div class="divider"></div>
+
+<!-- ================= ALL FEATURES ================= -->
+<section id="features">
+  <div class="wrap">
+    <div class="center reveal">
+      <span class="eyebrow">// 04 · toolkit</span>
+      <h2 class="s-title" data-i18n="features.title">面试前、面试中、面试后，全程陪你</h2>
+      <p class="s-sub" data-i18n="features.sub">从准备资料到实时提示，再到模拟练习与复盘，一个 App 搞定。</p>
+    </div>
+    <div class="fgrid">
+      <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div><h3 data-i18n="f1.t">实时提示板</h3><p data-i18n="f1.d">听到面试官提问，几秒内给出第一人称的口语化回答。支持麦克风和会议软件声音，可最小化，并可在屏幕共享时隐藏。</p></div>
+      <div class="card reveal d1"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="m9 10-2 2 2 2M15 10l2 2-2 2"/></svg></div><h3 data-i18n="f2.t">截图解题</h3><p data-i18n="f2.d">算法题、笔试题一键截图，按「思路 · 步骤 · 代码 · 复杂度」作答，代码框带行号与高亮，语言随你选。</p></div>
+      <div class="card reveal d2"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h2M6 8v8M10 5v14M14 8v8M18 10v4M22 12h-2"/></svg></div><h3 data-i18n="f5.t">声纹识别</h3><p data-i18n="f5.d">本地区分你和面试官的声音，你自己回答时不会被误当成新问题。声纹加密保存在本机，绝不上传。</p></div>
+      <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></div><h3 data-i18n="f6.t">导演模式</h3><p data-i18n="f6.d">同一局域网内，让信任的朋友在另一台设备上实时把问题和 Markdown 回答推送到你的提示板，网页端扫码即可发送。</p></div>
+      <div class="card reveal d1"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4A5.6 5.6 0 0 0 22 9.8C22 5.5 17.5 2 12 2Z"/></svg></div><h3 data-i18n="f7.t">可定制提示板主题</h3><p data-i18n="f7.d">浅色、深色与自定义配色，字号、透明度随心调，设置变化立即反映到悬浮提示板。</p></div>
+      <div class="card reveal d2"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><h3 data-i18n="f8.t">历史与复盘</h3><p data-i18n="f8.d">正式面试与模拟面试统一归档在本机：搜索、重命名、查看截图与回答，模拟面试评估可导出 PDF。</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="companies" class="brands">
+  <div class="wrap"><p class="kicker" data-i18n="logos.companies">从大厂技术面到行为面，都能帮你准备</p></div>
   <div class="marquee"><div class="marquee-track js-marquee"></div></div>
   <div class="wrap">
-    <div class="meet-row">
-      <span class="meet-label" data-i18n="logos.meetings">搭配任意会议软件使用</span>
-      <div class="meet-chips js-meetings"></div>
-    </div>
+    <div class="meet-row"><span class="meet-label" data-i18n="logos.meetings">搭配任意会议软件使用</span><div class="meet-chips js-meetings"></div></div>
     <p class="note" data-i18n="logos.note">所有商标归其各自所有者。Interview AI 是独立的开源项目，与上述公司不存在关联或背书关系。</p>
   </div>
 </section>
 
-<section id="features">
-  <div class="wrap">
-    <h2 class="section-title" data-i18n="features.title">面试前、面试中、面试后，全程陪你</h2>
-    <p class="section-sub" data-i18n="features.sub">从准备资料到实时提示，再到模拟练习与复盘，一个 App 搞定。</p>
-    <div class="grid">
-      <div class="card">
-        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg></div>
-        <h3 data-i18n="f1.t">实时提示板</h3>
-        <p data-i18n="f1.d">听到面试官提问，几秒内给出第一人称的口语化回答。支持麦克风和会议软件声音，可最小化，并可在屏幕共享时隐藏。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="m9 10-2 2 2 2M15 10l2 2-2 2"/></svg></div>
-        <h3 data-i18n="f2.t">截图解题</h3>
-        <p data-i18n="f2.d">算法题、笔试题一键截图，按「思路 · 步骤 · 代码 · 复杂度」作答，代码框带行号与高亮，语言随你选。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg></div>
-        <h3 data-i18n="f3.t">个人知识库 · 本地增强 RAG</h3>
-        <p data-i18n="f3.d">导入简历、项目文档、PDF、GitHub 和面经。本地增强 RAG 在你的电脑上把资料建成索引，语义 + 关键词混合检索，每次只把和当前问题最相关的几段交给 AI；能听懂“具体怎么解决的”这类追问。资料再多也不会整份上传，回答更准、更省 token。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg></div>
-        <h3 data-i18n="f4.t">模拟面试与复盘</h3>
-        <p data-i18n="f4.d">根据岗位和 JD 出题，用语音作答，逐题评分、点评并给出参考答案，评估报告可导出 PDF。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h2M6 8v8M10 5v14M14 9v6M18 7v10M22 12h-2"/></svg></div>
-        <h3 data-i18n="f5.t">声纹识别</h3>
-        <p data-i18n="f5.d">本地区分你和面试官的声音，你自己回答时不会被误当成新问题。声纹加密保存在本机，绝不上传。</p>
-      </div>
-      <div class="card">
-        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div>
-        <h3 data-i18n="f6.t">导演模式</h3>
-        <p data-i18n="f6.d">同一局域网内，让信任的朋友在另一台设备上实时把问题和 Markdown 回答推送到你的提示板。</p>
-      </div>
-    </div>
+<div class="divider"></div>
 
-    <div class="showcase">
-      <div>
-        <h3 data-i18n="s1.t">像灵动岛一样的悬浮提示板</h3>
-        <ul>
-          <li data-i18n="s1.a">停靠在屏幕顶部，不挡视线，一键收起</li>
-          <li data-i18n="s1.b">回答以 Markdown 渲染，代码框带行号和复制按钮</li>
-          <li data-i18n="s1.c">可在截图和屏幕共享中隐藏（取决于系统与会议软件）</li>
-          <li data-i18n="s1.d">回答语言跟随你设置的面试官语言，中英自动切换</li>
-        </ul>
-      </div>
-      <div class="island" aria-label="Prompt panel preview">
-        <div class="island-top">
-          <span class="q" data-i18n="mock.q">能讲讲你做过最有挑战的一个项目吗？</span>
-          <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-        </div>
-        <div class="island-body">
-          <p class="ans" data-i18n-html="mock.a">印象最深的是我做的<b>用户流失预测</b>项目。原始数据很乱，我先花时间做清洗和校验，再用 <code>LightGBM</code> 建模，比基线提升了 12% 的召回率……</p>
-          <div class="code">
-            <div class="ln">1<br>2<br>3<br>4<br>5<br>6</div>
-            <pre><span class="k">def</span> <span class="f">two_sum</span>(nums, target):
-    seen = {}
-    <span class="k">for</span> i, x <span class="k">in</span> enumerate(nums):
-        <span class="k">if</span> target - x <span class="k">in</span> seen:
-            <span class="k">return</span> [seen[target - x], i]
-        seen[x] = i</pre>
-            <span class="copy" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></span>
-          </div>
-        </div>
-        <div class="island-bar" aria-hidden="true">
-          <span class="ib"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg></span>
-          <span class="ib wide">&lt;/&gt; python</span>
-          <span class="ib"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg></span>
-          <span class="ib wide"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg> 2</span>
-          <span class="spacer"></span>
-          <span class="ib muted">×</span>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
+<!-- ================= OPEN SOURCE ================= -->
 <section id="open-source">
   <div class="wrap">
-    <div class="open">
-      <h2 class="section-title" data-i18n="open.title">完全免费，开源透明</h2>
-      <p class="section-sub" data-i18n="open.sub">不订阅、不按分钟收费。用你自己的 API Key，直接付费给模型服务商，或用 Ollama 本地模型零成本运行。</p>
-      <div class="pillars">
-        <div class="pillar"><div class="big">¥0</div><p data-i18n="open.p1">App 本身永久免费，没有会员、没有分钟包，也没有功能限制。</p></div>
-        <div class="pillar"><div class="big">6+</div><p data-i18n="open.p2">自选模型服务商：DeepSeek、OpenAI、Claude、Gemini、火山方舟，或本地 Ollama。</p></div>
-        <div class="pillar"><div class="big">MIT</div><p data-i18n="open.p3">源码完全公开，可以审计、修改、自行构建。数据存在本机，没有我们的服务器。</p></div>
-      </div>
-      <div class="table-scroll">
-        <table class="compare">
-          <thead><tr><th></th><th>Interview AI</th><th data-i18n="cmp.them">常见订阅制面试工具</th></tr></thead>
-          <tbody>
-            <tr><td data-i18n="cmp.r1">价格</td><td class="us" data-i18n="cmp.r1a">免费</td><td class="them" data-i18n="cmp.r1b">按月订阅或按分钟计费</td></tr>
-            <tr><td data-i18n="cmp.r2">AI 模型</td><td class="us" data-i18n="cmp.r2a">自己选择，随时切换，支持本地模型</td><td class="them" data-i18n="cmp.r2b">通常由平台指定</td></tr>
-            <tr><td data-i18n="cmp.r3">费用去向</td><td class="us" data-i18n="cmp.r3a">按用量直接付给模型服务商</td><td class="them" data-i18n="cmp.r3b">付给平台，包含平台加价</td></tr>
-            <tr><td data-i18n="cmp.r4">数据</td><td class="us" data-i18n="cmp.r4a">知识库与历史记录保存在本机</td><td class="them" data-i18n="cmp.r4b">通常保存在厂商服务器</td></tr>
-            <tr><td data-i18n="cmp.r6">知识检索</td><td class="us" data-i18n="cmp.r6a">本地增强 RAG：在本机建索引、混合检索，只发送相关片段</td><td class="them" data-i18n="cmp.r6b">整份上传资料，或在云端建索引</td></tr>
-            <tr><td data-i18n="cmp.r5">透明度</td><td class="us" data-i18n="cmp.r5a">源码公开，可审计、可修改</td><td class="them" data-i18n="cmp.r5b">闭源</td></tr>
-          </tbody>
-        </table>
-      </div>
+    <div class="center reveal">
+      <span class="eyebrow">// 05 · open source</span>
+      <h2 class="s-title" data-i18n="open.title">完全免费，开源透明</h2>
+      <p class="s-sub" data-i18n="open.sub">不订阅、不按分钟收费。用你自己的 API Key，直接付费给模型服务商，或用 Ollama 本地模型零成本运行。</p>
     </div>
-
-    <p class="kicker" style="margin-top:56px" data-i18n="models.title">支持的模型服务商</p>
-    <div class="chips">
+    <div class="pillars">
+      <div class="card pillar reveal"><div class="big grad">¥0</div><p data-i18n="open.p1">App 本身永久免费，没有会员、没有分钟包，也没有功能限制。</p></div>
+      <div class="card pillar reveal d1"><div class="big">6+</div><p data-i18n="open.p2">自选模型服务商：DeepSeek、OpenAI、Claude、Gemini、火山方舟，或本地 Ollama。</p></div>
+      <div class="card pillar reveal d2"><div class="big">MIT</div><p data-i18n="open.p3">源码完全公开，可以审计、修改、自行构建。数据存在本机，没有我们的服务器。</p></div>
+    </div>
+    <div class="card cmp reveal">
+      <table>
+        <thead><tr><th></th><th>Interview AI</th><th data-i18n="cmp.them">常见订阅制面试工具</th></tr></thead>
+        <tbody>
+          <tr><td data-i18n="cmp.r1">价格</td><td class="us" data-i18n="cmp.r1a">免费</td><td class="them" data-i18n="cmp.r1b">按月订阅或按分钟计费</td></tr>
+          <tr><td data-i18n="cmp.r2">AI 模型</td><td class="us" data-i18n="cmp.r2a">自己选择，随时切换，支持本地模型</td><td class="them" data-i18n="cmp.r2b">通常由平台指定</td></tr>
+          <tr><td data-i18n="cmp.r3">费用去向</td><td class="us" data-i18n="cmp.r3a">按用量直接付给模型服务商</td><td class="them" data-i18n="cmp.r3b">付给平台，包含平台加价</td></tr>
+          <tr><td data-i18n="cmp.r4">数据</td><td class="us" data-i18n="cmp.r4a">知识库与历史记录保存在本机</td><td class="them" data-i18n="cmp.r4b">通常保存在厂商服务器</td></tr>
+          <tr><td data-i18n="cmp.r6">知识检索</td><td class="us" data-i18n="cmp.r6a">本地增强 RAG：在本机建索引、混合检索，只发送相关片段</td><td class="them" data-i18n="cmp.r6b">整份上传资料，或在云端建索引</td></tr>
+          <tr><td data-i18n="cmp.r7">第二设备</td><td class="us" data-i18n="cmp.r7a">局域网扫码直连，不经过任何服务器</td><td class="them" data-i18n="cmp.r7b">通常需要云端中转</td></tr>
+          <tr><td data-i18n="cmp.r5">透明度</td><td class="us" data-i18n="cmp.r5a">源码公开，可审计、可修改</td><td class="them" data-i18n="cmp.r5b">闭源</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="kicker" style="margin-top:48px" data-i18n="models.title">支持的模型服务商</p>
+    <div class="providers">
       <span class="chip">DeepSeek</span><span class="chip">OpenAI</span><span class="chip">Claude</span><span class="chip">Gemini</span>
-      <span class="chip" data-i18n="models.ark">火山方舟</span><span class="chip" data-i18n="models.ollama">Ollama（本地）</span>
+      <span class="chip" data-i18n="models.ark">火山方舟</span><span class="chip hl" data-i18n="models.ollama">Ollama（本地）</span>
       <span class="chip" data-i18n="models.asr">豆包语音 / 系统本地语音识别</span>
     </div>
   </div>
 </section>
 
-<section id="how">
+<!-- ================= HOW ================= -->
+<section id="how" style="padding-top:40px">
   <div class="wrap">
-    <h2 class="section-title" data-i18n="how.title">三步开始</h2>
-    <div class="steps">
-      <div class="step"><h3 data-i18n="how.1t">下载安装</h3><p data-i18n="how.1d">macOS 下载 DMG 拖进「应用程序」；Windows 下载 exe 双击运行，无需安装。</p></div>
-      <div class="step"><h3 data-i18n="how.2t">填入你的 API Key</h3><p data-i18n="how.2d">在「设置 → API 配置」选择模型服务商，填 Key 并测试连接。想零成本就用本地 Ollama。</p></div>
-      <div class="step"><h3 data-i18n="how.3t">准备资料，开始面试</h3><p data-i18n="how.3d">填写岗位与 JD，选择知识库，点击「开始面试」或先来一场模拟面试。</p></div>
+    <div class="center reveal">
+      <span class="eyebrow">// 06 · get started</span>
+      <h2 class="s-title" data-i18n="how.title">三步开始</h2>
+    </div>
+    <div class="hsteps">
+      <div class="card hstep reveal"><div class="n">01 —</div><h3 data-i18n="how.1t">下载安装</h3><p data-i18n="how.1d">macOS 下载 DMG 拖进「应用程序」；Windows 下载安装包或免安装 exe 双击运行。</p></div>
+      <div class="card hstep reveal d1"><div class="n">02 —</div><h3 data-i18n="how.2t">填入你的 API Key</h3><p data-i18n="how.2d">在「设置 → API 配置」选择模型服务商，填 Key 并测试连接。想零成本就用本地 Ollama。</p></div>
+      <div class="card hstep reveal d2"><div class="n">03 —</div><h3 data-i18n="how.3t">准备资料，开始面试</h3><p data-i18n="how.3d">填写岗位与 JD，选择知识库，先来一场模拟面试热身，再选择交互方式开始正式面试。</p></div>
     </div>
   </div>
 </section>
 
-<section id="faq">
+<!-- ================= FAQ ================= -->
+<section id="faq" style="padding-top:40px">
   <div class="wrap">
-    <h2 class="section-title" data-i18n="faq.title">常见问题</h2>
-    <div class="faq">
+    <div class="center reveal"><span class="eyebrow">// faq</span><h2 class="s-title" data-i18n="faq.title">常见问题</h2></div>
+    <div class="faq reveal">
       <details><summary data-i18n="faq.q1">真的完全免费吗？</summary><p data-i18n="faq.a1">是的。App 本身免费且开源（MIT 协议）。你只需要为自己选择的模型服务商付费，费用按实际用量直接结算给服务商；使用本地 Ollama 模型则完全不需要 API 费用。</p></details>
+      <details><summary data-i18n="faq.q8">双机位模式需要什么？</summary><p data-i18n="faq.a8">两台设备连到同一个局域网即可，副设备用浏览器扫码打开，不需要安装 App，也不经过任何服务器。若 Windows 运行在虚拟机中，请使用桥接网络，并允许 Windows 防火墙放行 10001 端口。远程控制的一次性链接会在面试结束时失效，也可以用退出快捷键立即撤销。</p></details>
+      <details><summary data-i18n="faq.q9">模拟面试的题目从哪里来？</summary><p data-i18n="faq.a9">可以选择 AI 根据岗位、JD 和知识库智能生成，也可以从你整理的结构化面试问答题库中抽题（随机或按题库顺序），或两者混合。开启 AI 动态追问后，面试官会根据你的实际回答继续深挖，追问不占主问题题量。</p></details>
       <details><summary data-i18n="faq.q2">需要准备什么 API？</summary><p data-i18n="faq.a2">一个大模型 API Key（DeepSeek、OpenAI、Claude、Gemini、火山方舟任选其一），或在本机安装 Ollama。语音识别可用系统自带的本地识别，也可以配置豆包流式语音识别以获得更好的中文效果和会议软件声音识别。</p></details>
       <details><summary data-i18n="faq.q3">我的数据安全吗？</summary><p data-i18n="faq.a3">面试历史、知识库和截图都保存在你的电脑上，项目没有任何接收数据的服务器。知识库的切分、索引和检索也都在本机完成，不使用任何云端向量服务。只有在你使用外部模型或语音服务时，请求所需的内容才会直接发送给你选择的服务商。API Key 保存在系统钥匙串 / Windows 凭据管理器中。</p></details>
       <details><summary data-i18n="faq.q7">什么是本地增强 RAG？会把整个知识库发给 AI 吗？</summary><p data-i18n="faq.a7">不会。导入的资料会在你的电脑上切成小段并建立索引（内置多语言向量模型，离线运行，不需要额外的 API Key）。每次提问时，App 在本机用语义 + 关键词混合检索找出最相关的几段，连同一份简短的个人档案一起交给你选择的模型。这样资料再多也不会把 token 用爆，回答也更贴合问题；面经按「Q: … A: …」的格式写，问题和答案会被一起找到。</p></details>
       <details><summary data-i18n="faq.q4">Windows 打开时提示「已保护你的电脑」怎么办？</summary><p data-i18n="faq.a4">Windows 版暂未进行代码签名，点击「更多信息 → 仍要运行」即可。请只从本项目的 GitHub Releases 下载。macOS 版已签名并通过 Apple 公证。</p></details>
       <details><summary data-i18n="faq.q5">支持哪些语言？</summary><p data-i18n="faq.a5">界面支持简体中文和英文。面试官语言可单独设置为中文或英文，AI 回答会使用对应语言。</p></details>
-      <details><summary data-i18n="faq.q6">可以在任何面试中使用吗？</summary><p data-i18n="faq.a6">本项目适合面试练习、知识整理，以及在获得许可的场景中提供辅助。使用实时提示、录音或屏幕捕获前，请确认符合面试方规则、当地法律和第三方服务条款。</p></details>
+      <details><summary data-i18n="faq.q6">可以在任何面试中使用吗？</summary><p data-i18n="faq.a6">本项目适合面试练习、知识整理，以及在获得许可的场景中提供辅助。使用实时提示、录音、屏幕捕获或远程控制前，请确认符合面试方规则、当地法律和第三方服务条款。</p></details>
     </div>
   </div>
 </section>
 
-<section id="download" style="padding-top:24px">
+<!-- ================= DOWNLOAD ================= -->
+<section id="download" style="padding-top:40px">
   <div class="wrap">
-    <div class="final">
-      <h2 class="section-title" data-i18n="final.title">下一场面试，带上你的 AI 搭档</h2>
-      <p class="section-sub" data-i18n="final.sub">免费下载，五分钟完成配置。</p>
+    <div class="card final reveal">
+      <span class="eyebrow">// download</span>
+      <h2 class="s-title" data-i18n-html="final.title">下一场面试，<span class="grad">带上你的 AI 搭档</span></h2>
+      <p class="s-sub" data-i18n="final.sub">免费下载，五分钟完成配置。</p>
       <div class="cta-row">
-        <a class="btn btn-dark js-dl-mac" href="https://github.com/pennyzhaozhao/AI-interview-Assistant/releases/latest">
+        <a class="btn btn-primary js-dl-mac" href="https://github.com/pennyzhaozhao/AI-interview-Assistant/releases/latest">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>
           <span class="lines"><span data-i18n="dl.mac">下载 macOS 版</span><small class="js-mac-meta">Apple Silicon & Intel · macOS 14+</small></span>
         </a>
-        <a class="btn btn-dark js-dl-win" href="https://github.com/pennyzhaozhao/AI-interview-Assistant/releases/latest">
+        <a class="btn btn-ghost js-dl-win" href="https://github.com/pennyzhaozhao/AI-interview-Assistant/releases/latest">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.1 10.4 4v7.2H3zm8.4-1.2L21 2.5v8.7h-9.6zM3 12.6h7.4v7.2L3 18.7zm8.4 0H21v8.9l-9.6-1.4z"/></svg>
           <span class="lines"><span data-i18n="dl.win">下载 Windows 版</span><small class="js-win-meta">Windows 10 / 11 · x64</small></span>
         </a>
+        <a class="btn btn-ghost" href="https://github.com/pennyzhaozhao/AI-interview-Assistant" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/></svg>
+          <span data-i18n="dl.star">在 GitHub 上 Star</span>
+        </a>
       </div>
-      <p class="hero-meta"><a href="https://github.com/pennyzhaozhao/AI-interview-Assistant/releases" target="_blank" rel="noopener" data-i18n="final.all">查看所有版本与更新说明 →</a></p>
+      <p class="hero-meta" style="justify-content:center"><a href="https://github.com/pennyzhaozhao/AI-interview-Assistant/releases" target="_blank" rel="noopener" data-i18n="final.all">查看所有版本与更新说明 →</a></p>
     </div>
   </div>
 </section>
@@ -601,43 +1127,80 @@
 (function () {
   "use strict";
   var REPO = "pennyzhaozhao/AI-interview-Assistant";
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   var I18N = {
     en: {
-      "nav.features": "Features", "nav.open": "Free & open source", "nav.how": "How it works", "nav.faq": "FAQ", "nav.download": "Free download",
-      "hero.badge1": "100% free", "hero.badge2": "MIT open source", "hero.badge3": "Bring your own API key",
-      "hero.title": "An AI copilot that <span class=\"hl\">knows your story</span>,<br />right there in the interview",
-      "hero.lead": "Interview AI hears the interviewer's question and suggests an answer in your own voice, grounded in your resume, projects and the job description. Solve coding questions from a screenshot and practice with scored mock interviews. Free and open source — use your own model and API key, and keep your data on your computer.",
-      "hero.meta": "See GitHub Releases for the latest version",
+      "nav.new": "New", "nav.mock": "Mock", "nav.formal": "Formal", "nav.rag": "Knowledge", "nav.open": "Open source", "nav.faq": "FAQ", "nav.download": "Free download",
+      "hero.announce": "New mock interview · dual-device formal interview · remote control",
+      "hero.title": "An AI copilot that<br /><span class=\"grad\">knows your story</span>",
+      "hero.lead": "Interview AI hears the interviewer's question and suggests an answer in your own voice, grounded in your resume, projects and the job description. The new mock interview asks follow-ups and scores you; formal interviews now support a second device via QR code, floating text and LAN remote control. Free, open source, and your data stays on your computer.",
+      "hero.badge1": "100% free", "hero.badge2": "MIT open source", "hero.badge3": "Bring your own API key", "hero.meta": "See GitHub Releases for the latest version",
+      "hero.chip1": "3 local passages matched", "hero.chip2": "Hidden from screen sharing", "hero.live": "listening", "hero.iv": "Interviewer", "hero.ai": "Suggested answer · first person",
       "dl.mac": "Download for macOS", "dl.win": "Download for Windows", "dl.star": "Star on GitHub",
-      "logos.companies": "From big-tech technical rounds to behavioral interviews",
-      "logos.meetings": "Use it alongside any meeting app",
-      "logos.note": "All trademarks belong to their respective owners. Interview AI is an independent open-source project and is not affiliated with or endorsed by these companies.",
-      "features.title": "Before, during and after the interview",
-      "features.sub": "From preparing materials to live suggestions to practice and review — all in one app.",
+      "stat.1": "Free forever, no membership", "stat.2": "Model providers, incl. local Ollama", "stat.3": "Same experience on macOS & Windows", "stat.4": "Knowledge indexed on your device",
+      "new.title": "This release upgrades <span class=\"grad\">both ways to interview</span>",
+      "new.sub": "Mock interviews now feel like the real thing, and formal interviews gain the freedom of a second device.",
+      "b1.t": "Mock interview · an AI interviewer that follows up", "b1.d": "Questions come from AI, your own Q&A banks, or a mix. Follow-ups dig into what you actually said without using up the question count. Answer by voice or text with a live transcript.",
+      "b1.c1": "AI generated", "b1.c2": "Q&A banks", "b1.c3": "Mixed", "b1.c4": "1–50 questions",
+      "b2.t": "In-depth evaluation", "b2.d": "Per-question scores, AI feedback and model answers, plus strengths and improvements and STAR-based rewrite tips. Export to PDF.",
+      "b3.t": "Scan to connect · dual device", "b3.d": "Scan with your phone and you're connected — no app to install. The computer prompt board stays hidden; answers and audio controls live on the companion device.",
+      "b4.t": "Floating text", "b4.d": "Draggable, low-contrast answer text. Visibility from 0–100% (0% is fully invisible) and an auto-hide timer you set in seconds.",
+      "b5.t": "Remote control", "b5.d": "Control this computer from another device: low-latency WebSocket stream, touchpad buttons, a single cursor, LAN only.",
+      "b6.t": "Answer only (no explanation)", "b6.d": "Multiple choice, fill-in and coding questions return just the final result — readable at a glance. Works for screenshots and spoken questions.",
+      "b7.t": "One-key exit & shortcuts", "b7.d": "leave dual-device mode and revoke control",
+      "mock.title": "A mock interview that <span class=\"grad\">actually follows up</span>",
+      "mock.sub": "The AI interviewer builds questions from your role, JD and knowledge bases, listens to your spoken answer, then digs deeper. No hints during the interview — just a review you can act on afterwards.",
+      "m1.t": "Configure questions", "m1.d": "AI generated / Q&A banks / mixed, random or bank order, 1–50 main questions.",
+      "m2.t": "The AI interviewer asks", "m2.d": "Questions are spoken aloud and can be replayed; interviewer or candidate perspective.",
+      "m3.t": "Answer & dynamic follow-ups", "m3.d": "Answer by voice or text with a live, editable transcript; the AI follows up on what you said.",
+      "m4.t": "Evaluate & review", "m4.d": "Per-question scores, deep feedback, model answers, strengths and improvements, PDF export.",
+      "mock.saved": "auto-saved",
+      "mp.src": "Question source", "mp.len": "Interview length", "mp.n": "6 main questions", "mp.fu": "AI dynamic follow-ups", "mp.fud": "Deeper questions from your answer, outside the quota",
+      "mp.order": "Question order", "mp.random": "Random", "mp.kb": "Linked knowledge", "mp.kbv": "Resume · projects · Q&A",
+      "mp.prog": "Progress · 2 / 6", "mp.mic": "● Microphone connected",
+      "mp.q": "“Your resume says you lifted churn-prediction recall by 12%. How did you set the baseline?”",
+      "mp.replay": "↻ Replay", "mp.persp": "Interviewer perspective",
+      "mp.live": "Live transcript · my answer", "mp.voice": "Voice", "mp.text": "Text",
+      "mp.ans": "We used last quarter's rule-based model as the baseline, at 61% recall. I added <b>time-window features</b> and <b>behavior sequences</b> and retrained with LightGBM…",
+      "mp.fut": "AI follow-up · outside the quota", "mp.fuq": "“If the live distribution drifted, how would you notice and handle it?”",
+      "mp.score": "overall", "mp.str": "✓ Strengths", "mp.strd": "Clear, quantified results and solid project detail.", "mp.imp": "△ Improve", "mp.impd": "Use STAR: add context and your own actions, tie it to the role.",
+      "mp.review": "Per-question review", "mp.sugg": "Model answers", "mp.pdf": "⇩ Export PDF",
+      "r.1": "Structure", "r.2": "Depth", "r.3": "Evidence", "r.4": "Role fit", "r.5": "Delivery",
+      "formal.title": "Formal interviews, <span class=\"grad\">your way of interacting</span>",
+      "formal.sub": "Before you start, pick the devices and interaction method: keep the prompt board on this computer, or connect a second device for discreet assistance.",
+      "t.0": "Computer mode", "t.1": "Scan to connect", "t.2": "Floating text", "t.3": "Remote control",
+      "sc.iv": "Interviewer", "sc.me": "Me", "sc.ans": "Suggested answer", "sc.scan": "Scan with a phone or another device", "sc.hidden": "Computer prompt board hidden",
+      "sc.scanning": "Scanning…", "sc.connected": "● Connected", "sc.mic": "Mic", "sc.mute": "Muted", "sc.ft1": "A. Track indices in a hash map", "sc.drag": "⠿ draggable",
+      "sc.vis": "Text visibility", "sc.hide": "Auto-hide", "sc.ctrl": "Companion device · just a browser", "sc.single": "Single cursor · low latency",
+      "fd0.t": "Computer mode · the prompt board", "fd0.p": "One computer is enough. A Dynamic Island–style panel docks at the top of the screen and answers within seconds of the question.",
+      "fd0.a": "Markdown with line-numbered, copyable code blocks", "fd0.b": "Can hide from screenshots and screen sharing (depends on OS and meeting app)", "fd0.c": "Voiceprints tell you apart from the interviewer",
+      "fd1.t": "Scan to connect · dual device", "fd1.p": "Scan with a phone or tablet to connect — no app needed. After you continue, the computer shows no prompt board; answers and audio controls appear on the companion device.",
+      "fd1.a": "LAN only — keep both devices on the same network", "fd1.b": "Dual-device modes start muted; switch mic / speaker from the companion", "fd1.c": "Both macOS and Windows can host",
+      "fd2.t": "Floating text · barely there", "fd2.p": "No window at all: the answer floats as draggable, low-contrast text that adapts to what's behind it.",
+      "fd2.a": "Visibility 0–100%; at 0% it is fully invisible", "fd2.b": "Auto-hide after a number of seconds you choose; 0 s keeps it visible", "fd2.c": "Shortcuts to make text lighter / darker and switch audio mode",
+      "fd3.t": "Remote control · drive the computer from another device", "fd3.p": "See and operate the computer's screen from the companion's browser. A real-time WebSocket stream with click, drag, scroll, keyboard and paste.",
+      "fd3.a": "Low-latency stream that stays sharp on Retina / HiDPI", "fd3.b": "Physical touchpad buttons work, and there's only one cursor while you control", "fd3.c": "The one-time link expires when the interview ends; the exit shortcut revokes control instantly",
+      "ao.t": "Just the answer? One switch.", "ao.p": "Tick “Answer only (no explanation)” in the formal interview options and multiple choice, fill-in and coding questions return only the final result. Pair it with floating text and a glance is enough.",
+      "ao.k": "Screenshot shortcut", "ao.sw": "Answer only (no explanation)",
+      "ao.q": "Q: What is the time complexity of merge sort on n elements? A. O(n) B. O(n log n) C. O(n²) D. O(log n)",
+      "ao.e": "Explanation: merge sort halves the array at each level, giving log n levels, and each level merges in O(n), so the total is O(n log n) in the best and worst case alike.",
+      "rag.title": "Your materials, <span class=\"grad\">searched only on your computer</span>",
+      "rag.sub": "Import your resume, project docs, PDFs, GitHub and prepared Q&A. Chunking, embedding, indexing and retrieval all run offline, and only the most relevant passages are sent to the AI.",
+      "rg.docs": "Import", "rg.chunk": "Smart chunking", "rg.embed": "Offline embedding", "rg.embeds": "built-in multilingual", "rg.index": "Local index", "rg.hybrid": "Hybrid search", "rg.hybrids": "semantic + keyword", "rg.only": "relevant only",
+      "rp1.t": "More accurate", "rp1.d": "Understands follow-ups like “how exactly did you fix it?” and finds the passage of your project that actually matters.",
+      "rp2.t": "Cheaper", "rp2.d": "However much you import, nothing is uploaded wholesale — only the top passages are sent, keeping token use in check.",
+      "rp3.t": "More private", "rp3.d": "No cloud vector service. When you move the data folder, the index and imported PDFs move with it.",
+      "features.title": "Before, during and after the interview", "features.sub": "From preparing materials to live suggestions to practice and review — all in one app.",
       "f1.t": "Live prompt panel", "f1.d": "Get a natural, first-person answer seconds after the question. Works with your microphone or meeting-app audio, collapses out of the way, and can hide from screen sharing.",
       "f2.t": "Screenshot solving", "f2.d": "Capture a coding or written question and get Approach · Steps · Code · Complexity, with line-numbered, highlighted code in the language you choose.",
-      "f3.t": "Personal knowledge base · local enhanced RAG", "f3.d": "Import your resume, project docs, PDFs, GitHub repos and prepared Q&A. Local enhanced RAG indexes them on your computer and combines semantic and keyword search, so each answer gets only the few passages that matter for the current question — and follow-ups like “how did you solve it?” stay on topic. However much you import, nothing is uploaded wholesale: sharper answers, fewer tokens.",
-      "f4.t": "Mock interviews & review", "f4.d": "Questions generated from the role and JD, answered by voice, with per-question scores, feedback and model answers — exportable as PDF.",
       "f5.t": "Voice recognition", "f5.d": "Tells your voice apart from the interviewer's on-device, so your own answer is never mistaken for a new question. Voiceprints stay encrypted on your computer.",
-      "f6.t": "Director mode", "f6.d": "On the same local network, a trusted friend can push questions and Markdown answers to your panel from another device.",
-      "s1.t": "A floating panel that stays out of the way",
-      "s1.a": "Docks at the top of the screen and collapses with one click",
-      "s1.b": "Answers render as Markdown, with line-numbered code and a copy button",
-      "s1.c": "Can hide from screenshots and screen sharing (depends on OS and meeting app)",
-      "s1.d": "Answers follow your interviewer-language setting — Chinese or English",
-      "mock.q": "Can you walk me through your most challenging project?",
-      "mock.hq": "Could you start by introducing yourself?",
-      "mock.ha": "Sure. I'm a data scientist who has spent the last three years on <b>user growth and churn prediction</b> — my latest project lifted recall on a key model by 12%…",
-      "app.tag": "AI-native interview prep", "app.nav1": "Interview", "app.nav2": "Knowledge", "app.nav3": "History", "app.nav4": "Settings",
-      "app.sub": "Practice smarter. Ace your next interview.", "app.start": "✦ Start Interview", "app.mock": "Mock Interview",
-      "app.kb": "Resume & projects", "app.kbsub": "3 sources · enabled",
-      "app.role": "Role", "app.rolesub": "Shape the interview around the exact opportunity.",
-      "app.target": "Target role", "app.targetv": "Senior Data Scientist · Growth",
-      "app.jd": "Job description", "app.jdv": "Own growth and churn-prediction modeling, build A/B testing and metrics; strong Python, SQL and applied ML, and able to turn analysis into clear recommendations the business acts on.",
-      "mock.a": "The one that stands out is a <b>customer churn prediction</b> project. The raw data was messy, so I spent real time on cleaning and validation, then modeled it with <code>LightGBM</code>, lifting recall 12% over the baseline…",
-      "open.title": "Free forever. Open source.",
-      "open.sub": "No subscriptions, no per-minute billing. Bring your own API key and pay the model provider directly — or run a local Ollama model at zero cost.",
+      "f6.t": "Director mode", "f6.d": "On the same local network, a trusted friend can push questions and Markdown answers to your panel from another device — even from a web page via QR code.",
+      "f7.t": "Customizable prompter themes", "f7.d": "Light, dark and custom colors, font size and opacity — changes show up on the floating panel immediately.",
+      "f8.t": "History & review", "f8.d": "Formal and mock interviews are archived together on your computer: search, rename, view screenshots and answers, export mock evaluations as PDF.",
+      "logos.companies": "From big-tech technical rounds to behavioral interviews", "logos.meetings": "Use it alongside any meeting app",
+      "logos.note": "All trademarks belong to their respective owners. Interview AI is an independent open-source project and is not affiliated with or endorsed by these companies.",
+      "open.title": "Free forever. Open source.", "open.sub": "No subscriptions, no per-minute billing. Bring your own API key and pay the model provider directly — or run a local Ollama model at zero cost.",
       "open.p1": "The app itself is free forever: no memberships, no minute packs, no locked features.",
       "open.p2": "Pick your provider: DeepSeek, OpenAI, Claude, Gemini, Volcengine Ark, or local Ollama.",
       "open.p3": "Fully open source — audit it, change it, build it yourself. Your data stays on your device; we run no servers.",
@@ -647,50 +1210,60 @@
       "cmp.r3": "Where your money goes", "cmp.r3a": "Pay-as-you-go, directly to the model provider", "cmp.r3b": "To the vendor, including its markup",
       "cmp.r4": "Data", "cmp.r4a": "Knowledge bases and history stay on your computer", "cmp.r4b": "Usually stored on vendor servers",
       "cmp.r6": "Knowledge retrieval", "cmp.r6a": "Local enhanced RAG: indexed on your computer, hybrid search, only relevant passages are sent", "cmp.r6b": "Whole documents uploaded, or indexed in the cloud",
+      "cmp.r7": "Second device", "cmp.r7a": "Direct LAN connection by QR code, no server in between", "cmp.r7b": "Usually relayed through the cloud",
       "cmp.r5": "Transparency", "cmp.r5a": "Open source, auditable and modifiable", "cmp.r5b": "Closed source",
       "models.title": "Supported providers", "models.ark": "Volcengine Ark", "models.ollama": "Ollama (local)", "models.asr": "Doubao ASR / on-device speech",
       "how.title": "Get started in three steps",
-      "how.1t": "Download", "how.1d": "On macOS, open the DMG and drag the app to Applications. On Windows, download the exe and double-click — no installer needed.",
+      "how.1t": "Download", "how.1d": "On macOS, open the DMG and drag the app to Applications. On Windows, run the installer or the portable exe.",
       "how.2t": "Add your API key", "how.2d": "Open Settings → API Configuration, pick a provider, paste your key and test the connection. Want it free? Use local Ollama.",
-      "how.3t": "Prepare and start", "how.3d": "Enter the role and JD, choose your knowledge bases, then start the interview — or warm up with a mock interview.",
+      "how.3t": "Prepare and start", "how.3d": "Enter the role and JD, choose your knowledge bases, warm up with a mock interview, then pick an interaction method and start the real one.",
       "faq.title": "FAQ",
       "faq.q1": "Is it really free?", "faq.a1": "Yes. The app is free and open source (MIT). You only pay the model provider you choose, directly and based on usage — or nothing at all with a local Ollama model.",
+      "faq.q8": "What do I need for dual-device mode?", "faq.a8": "Just two devices on the same local network. The companion opens the page in a browser by scanning a QR code — no app to install and no server in between. If Windows runs in a virtual machine, use a bridged network and allow port 10001 through Windows Firewall. The remote-control link is one-time and expires when the interview ends, and the exit shortcut revokes it instantly.",
+      "faq.q9": "Where do mock interview questions come from?", "faq.a9": "Let the AI generate them from your role, JD and knowledge bases, draw them from your structured Q&A banks (random or in bank order), or mix both. With AI dynamic follow-ups on, the interviewer digs into your actual answers, and follow-ups don't count toward the main-question total.",
       "faq.q2": "Which APIs do I need?", "faq.a2": "One LLM API key (DeepSeek, OpenAI, Claude, Gemini or Volcengine Ark), or Ollama installed locally. For speech, use the built-in on-device recognition, or configure Doubao streaming ASR for stronger Chinese recognition and meeting-app audio.",
       "faq.q3": "Is my data safe?", "faq.a3": "Interview history, knowledge bases and screenshots are stored on your computer; the project runs no servers that receive data. Knowledge-base indexing and retrieval also run on your computer, with no cloud vector service. Only when you use an external model or speech service is the content needed for that request sent directly to the provider you chose. API keys are stored in the macOS Keychain / Windows Credential Manager.",
-      "faq.q7": "What is local enhanced RAG? Is my whole knowledge base sent to the AI?", "faq.a7": "No. Your materials are split into passages and indexed on your computer, using a built-in multilingual embedding model that runs offline and needs no extra API key. For each question the app finds the most relevant passages with hybrid semantic + keyword search on your machine, and sends only those plus a short profile to the model you chose. Large knowledge bases no longer blow up token usage, and answers fit the question better. Write prepared answers as “Q: … A: …” so each question is found together with its answer.",
+      "faq.q7": "What is local enhanced RAG? Is my whole knowledge base sent to the AI?", "faq.a7": "No. Your materials are split into passages and indexed on your computer, using a built-in multilingual embedding model that runs offline and needs no extra API key. For each question, the app runs a hybrid semantic + keyword search locally and sends only the most relevant passages, with a short personal profile, to the model you chose. That keeps token use in check however much you import, and answers stay on point; write prepared Q&A as “Q: … A: …” and questions and answers are found together.",
       "faq.q4": "Windows says “Windows protected your PC”", "faq.a4": "The Windows build is not code-signed yet. Click “More info → Run anyway”, and only download from this project's GitHub Releases. The macOS build is signed and notarized by Apple.",
       "faq.q5": "Which languages are supported?", "faq.a5": "The interface is available in Simplified Chinese and English. The interviewer language can be set separately to Chinese or English, and answers follow it.",
-      "faq.q6": "Can I use it in any interview?", "faq.a6": "It is designed for interview practice, organizing your knowledge, and assistance where it is permitted. Before using live suggestions, recording or screen capture, make sure this complies with the interviewer's rules, local law and third-party terms.",
-      "final.title": "Bring your AI copilot to your next interview", "final.sub": "Free download. Set up in five minutes.", "final.all": "All versions and release notes →",
+      "faq.q6": "Can I use it in any interview?", "faq.a6": "It is designed for interview practice, organizing your knowledge, and assistance where it is permitted. Before using live suggestions, recording, screen capture or remote control, make sure this complies with the interviewer's rules, local law and third-party terms of service.",
+      "final.title": "Bring your <span class=\"grad\">AI copilot</span> to your next interview", "final.sub": "Free download. Set up in five minutes.", "final.all": "All versions and release notes →",
       "footer.license": "MIT License", "footer.feedback": "Feedback",
       "footer.legal": "For interview preparation and permitted assistance only. Brand icons from Simple Icons (CC0); trademarks belong to their respective owners, with no affiliation implied.",
       "meta.version": "Latest version {v}", "doc.title": "Interview AI — Free & open-source AI interview copilot",
-      "doc.description": "Interview AI is a free, open-source AI interview assistant for macOS and Windows: real-time answers, screenshot Q&A, personal knowledge bases with local enhanced RAG, and mock interviews. Bring your own API key; your data stays on your computer."
+      "doc.description": "Interview AI is a free, open-source AI interview assistant for macOS and Windows: real-time answers, screenshot Q&A, local enhanced RAG, mock interviews with AI follow-ups, and dual-device formal interviews with scan-to-connect, floating text and remote control. Bring your own API key; your data stays on your computer."
     },
     zh: { "meta.version": "最新版本 {v}", "doc.title": "Interview AI — 免费开源的 AI 面试助手",
-          "doc.description": "Interview AI：免费开源的 AI 面试助手，支持 macOS 与 Windows。实时识别面试问题、截图解题、个人知识库（本地增强 RAG）、模拟面试。自带 API Key，数据留在本机。" }
+          "doc.description": "Interview AI：免费开源的 AI 面试助手，支持 macOS 与 Windows。实时识别面试问题、截图解题、个人知识库（本地增强 RAG）、全新模拟面试与双机位正式面试（扫码连接、浮动文字、远程控制）。自带 API Key，数据留在本机。" }
+  };
+
+  // Hero demo script: question → retrieved passages → streamed answer.
+  var HERO = {
+    zh: [
+      { q: "能讲讲你做过最有挑战的一个项目吗？", hits: ["简历.pdf · 项目经历", "churn-model.md · §3", "面经 Q&A · 12"], a: "最有挑战的是一个<b>用户流失预测</b>项目。原始数据很脏，我先花时间做清洗和校验，再用 LightGBM 建模，召回率比 baseline 提升了 <b>12%</b>，最后推动运营做了分层挽留……" },
+      { q: "如果线上数据分布漂移了，你会怎么处理？", hits: ["monitoring.md · §2", "简历.pdf · 技能"], a: "我会先用 <b>PSI 和特征分布监控</b>做告警，确认漂移来源；短期用最近窗口的数据重新校准阈值，长期则把<b>定期重训</b>和 A/B 验证接进流水线……" },
+      { q: "Two Sum 能用 O(n) 解吗？", hits: ["leetcode-notes.md · 哈希"], a: "可以。遍历数组时用<b>哈希表</b>记录「值 → 下标」，对每个数检查 target − x 是否已出现，时间 <b>O(n)</b>，空间 O(n)。" }
+    ],
+    en: [
+      { q: "Can you walk me through your most challenging project?", hits: ["resume.pdf · Projects", "churn-model.md · §3", "Q&A bank · 12"], a: "The one that stands out is a <b>customer churn prediction</b> project. The raw data was messy, so I invested in cleaning and validation, then modeled it with LightGBM — recall rose <b>12%</b> over baseline and drove a tiered retention campaign…" },
+      { q: "What would you do if the live data distribution drifted?", hits: ["monitoring.md · §2", "resume.pdf · Skills"], a: "First, alert on it with <b>PSI and feature-distribution monitoring</b> and find the source. Short term, recalibrate thresholds on a recent window; long term, wire <b>scheduled retraining</b> and A/B validation into the pipeline…" },
+      { q: "Can you solve Two Sum in O(n)?", hits: ["leetcode-notes.md · hashing"], a: "Yes. Walk the array with a <b>hash map</b> of value → index and check whether target − x has been seen: <b>O(n)</b> time, O(n) space." }
+    ]
+  };
+  var TERM = {
+    zh: ["interview-ai start --mode formal --device dual", "interview-ai mock --source mixed --questions 6 --follow-ups", "interview-ai kb index ./resume.pdf --local", "interview-ai remote --lan --single-cursor"],
+    en: ["interview-ai start --mode formal --device dual", "interview-ai mock --source mixed --questions 6 --follow-ups", "interview-ai kb index ./resume.pdf --local", "interview-ai remote --lan --single-cursor"]
   };
 
   // Marks come from Simple Icons (CC0); brands without one are shown as wordmarks.
   var COMPANIES = [
-    { name: "Google", icon: "google" },
-    { name: { zh: "字节跳动", en: "ByteDance" }, icon: "bytedance" },
-    { name: "NVIDIA", icon: "nvidia" },
-    { name: { zh: "腾讯", en: "Tencent" } },
-    { name: "Meta", icon: "meta" },
-    { name: { zh: "阿里云", en: "Alibaba Cloud" }, icon: "alibabacloud" },
-    { name: "Apple", icon: "apple" },
-    { name: { zh: "美团", en: "Meituan" } },
-    { name: "TikTok", icon: "tiktok" },
-    { name: "Amazon" }
+    { name: "Google", icon: "google" }, { name: { zh: "字节跳动", en: "ByteDance" }, icon: "bytedance" }, { name: "NVIDIA", icon: "nvidia" },
+    { name: { zh: "腾讯", en: "Tencent" } }, { name: "Meta", icon: "meta" }, { name: { zh: "阿里云", en: "Alibaba Cloud" }, icon: "alibabacloud" },
+    { name: "Apple", icon: "apple" }, { name: { zh: "美团", en: "Meituan" } }, { name: "TikTok", icon: "tiktok" }, { name: "Amazon" }
   ];
   var MEETINGS = [
-    { name: "Zoom" },
-    { name: { zh: "腾讯会议", en: "Tencent Meeting" } },
-    { name: { zh: "飞书", en: "Feishu / Lark" } },
-    { name: "Microsoft Teams" },
-    { name: "Google Meet", icon: "googlemeet" },
-    { name: "Webex", icon: "webex" }
+    { name: "Zoom" }, { name: { zh: "腾讯会议", en: "Tencent Meeting" } }, { name: { zh: "飞书", en: "Feishu / Lark" } },
+    { name: "Microsoft Teams" }, { name: "Google Meet", icon: "googlemeet" }, { name: "Webex", icon: "webex" }
   ];
 
   var zhDefaults = {};
@@ -704,7 +1277,6 @@
     } catch (e) { return null; }
     return null;
   }
-
   function initialLang() {
     var query = new URLSearchParams(window.location.search).get("lang");
     if (query === "en" || query === "zh") return query;
@@ -714,10 +1286,8 @@
     if (saved === "en" || saved === "zh") return saved;
     return (navigator.language || "zh").toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
   }
-
   var lang = initialLang();
   var latestVersion = null;
-
   function t(key) {
     if (lang === "en" && I18N.en[key] != null) return I18N.en[key];
     if (I18N.zh[key] != null) return I18N.zh[key];
@@ -735,7 +1305,6 @@
     node.appendChild(word);
     return node;
   }
-
   function renderLogos() {
     var track = document.querySelector(".js-marquee");
     if (track) {
@@ -750,10 +1319,7 @@
       }
     }
     var chips = document.querySelector(".js-meetings");
-    if (chips) {
-      chips.innerHTML = "";
-      MEETINGS.forEach(function (brand) { chips.appendChild(brandNode(brand, "meet-chip")); });
-    }
+    if (chips) { chips.innerHTML = ""; MEETINGS.forEach(function (brand) { chips.appendChild(brandNode(brand, "meet-chip")); }); }
   }
 
   function applyLang() {
@@ -766,15 +1332,187 @@
     document.querySelectorAll("[data-i18n]").forEach(function (el) { el.textContent = t(el.getAttribute("data-i18n")); });
     document.querySelectorAll("[data-i18n-html]").forEach(function (el) { el.innerHTML = t(el.getAttribute("data-i18n-html")); });
     document.getElementById("langToggle").textContent = lang === "en" ? "中文" : "EN";
-    if (latestVersion) document.querySelectorAll(".js-version").forEach(function (el) { el.textContent = t("meta.version").replace("{v}", latestVersion); });
+    if (latestVersion) {
+      document.querySelectorAll(".js-version").forEach(function (el) { el.textContent = t("meta.version").replace("{v}", latestVersion); });
+      document.querySelectorAll(".js-version-tag").forEach(function (el) { el.textContent = latestVersion; });
+    }
     renderLogos();
+    restartHero();
   }
-
   document.getElementById("langToggle").addEventListener("click", function () {
     lang = lang === "en" ? "zh" : "en";
     storage("set", lang);
     applyLang();
   });
+
+  // ---------- small helpers ----------
+  function bars(container, count, maxDelay) {
+    container.innerHTML = "";
+    for (var i = 0; i < count; i++) {
+      var s = document.createElement("span");
+      s.style.animationDelay = (-Math.random() * (maxDelay || 1)).toFixed(2) + "s";
+      s.style.animationDuration = (0.7 + Math.random() * 0.7).toFixed(2) + "s";
+      container.appendChild(s);
+    }
+  }
+  document.querySelectorAll(".js-wave").forEach(function (w) { bars(w, 18); });
+  document.querySelectorAll(".js-mini-wave").forEach(function (w) { bars(w, 32); });
+
+  // Deterministic QR-like pattern for the scan scene.
+  (function drawQR() {
+    var g = document.querySelector(".js-qr");
+    if (!g) return;
+    var n = 21, cell = 90 / n, seed = 7, out = "";
+    function rnd() { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; }
+    function finder(x, y) {
+      return '<rect x="' + (x * cell) + '" y="' + (y * cell) + '" width="' + (7 * cell) + '" height="' + (7 * cell) + '" fill="#05060A"/>' +
+        '<rect x="' + ((x + 1) * cell) + '" y="' + ((y + 1) * cell) + '" width="' + (5 * cell) + '" height="' + (5 * cell) + '" fill="#fff"/>' +
+        '<rect x="' + ((x + 2) * cell) + '" y="' + ((y + 2) * cell) + '" width="' + (3 * cell) + '" height="' + (3 * cell) + '" fill="#05060A"/>';
+    }
+    for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) {
+      var inFinder = (x < 8 && y < 8) || (x > 12 && y < 8) || (x < 8 && y > 12);
+      if (!inFinder && rnd() > 0.52) out += '<rect x="' + (x * cell).toFixed(2) + '" y="' + (y * cell).toFixed(2) + '" width="' + cell.toFixed(2) + '" height="' + cell.toFixed(2) + '" fill="#05060A"/>';
+    }
+    g.innerHTML = out + finder(0, 0) + finder(14, 0) + finder(0, 14);
+  })();
+
+  // ---------- hero: streamed answer ----------
+  var heroTimer = null, heroIndex = 0;
+  var qEl = document.querySelector(".js-hero-q"), aEl = document.querySelector(".js-hero-a"), hitsEl = document.querySelector(".js-hits"), latEl = document.querySelector(".js-latency");
+  function tokens(html) { return html.match(/<[^>]+>|[一-鿿]|[^<一-鿿\s]+\s*|\s+/g) || []; }
+  function restartHero() {
+    clearTimeout(heroTimer);
+    runHero();
+  }
+  function runHero() {
+    var list = HERO[lang] || HERO.zh, item = list[heroIndex % list.length];
+    qEl.textContent = ""; aEl.innerHTML = ""; hitsEl.innerHTML = "";
+    if (reduceMotion) {
+      qEl.textContent = item.q; aEl.innerHTML = item.a;
+      item.hits.forEach(function (h) { var s = document.createElement("span"); s.className = "hit on"; s.textContent = h; hitsEl.appendChild(s); });
+      return;
+    }
+    var qi = 0;
+    (function typeQ() {
+      qEl.textContent = item.q.slice(0, ++qi);
+      if (qi < item.q.length) { heroTimer = setTimeout(typeQ, lang === "en" ? 22 : 55); return; }
+      var hi = 0;
+      (function showHit() {
+        if (hi < item.hits.length) {
+          var s = document.createElement("span"); s.className = "hit"; s.textContent = item.hits[hi++]; hitsEl.appendChild(s);
+          requestAnimationFrame(function () { s.classList.add("on"); });
+          heroTimer = setTimeout(showHit, 260); return;
+        }
+        latEl.textContent = "first token " + (0.6 + Math.random() * 0.6).toFixed(1) + "s";
+        var tk = tokens(item.a), ti = 0, buf = "";
+        (function stream() {
+          buf += tk[ti++]; aEl.innerHTML = buf + (/<b>[^<]*$/.test(buf) ? "</b>" : "");
+          if (ti < tk.length) { heroTimer = setTimeout(stream, 28 + Math.random() * 40); return; }
+          heroTimer = setTimeout(function () { heroIndex++; runHero(); }, 3200);
+        })();
+      })();
+    })();
+  }
+
+  // ---------- terminal line ----------
+  (function term() {
+    var el = document.querySelector(".js-term"); if (!el) return;
+    var i = 0, c = 0, deleting = false;
+    if (reduceMotion) { el.textContent = TERM.en[0]; return; }
+    (function tick() {
+      var lines = TERM[lang] || TERM.en, s = lines[i % lines.length];
+      if (!deleting) { c++; el.textContent = s.slice(0, c); if (c >= s.length) { deleting = true; return setTimeout(tick, 2200); } return setTimeout(tick, 38); }
+      c -= 2; el.textContent = s.slice(0, Math.max(0, c)); if (c <= 0) { deleting = false; i++; c = 0; return setTimeout(tick, 300); }
+      setTimeout(tick, 14);
+    })();
+  })();
+
+  // ---------- generic auto-rotating stepper ----------
+  function stepper(opts) {
+    var idx = 0, timer = null, userPicked = false;
+    function show(n) {
+      idx = n;
+      opts.buttons.forEach(function (b, i) {
+        b.classList.toggle("active", i === n);
+        b.setAttribute("aria-selected", i === n ? "true" : "false");
+        var bar = b.querySelector(".bar"); if (bar) { bar.style.animation = "none"; void bar.offsetWidth; bar.style.animation = ""; }
+      });
+      opts.onShow(n);
+      clearTimeout(timer);
+      if (!userPicked && !reduceMotion && opts.visible()) timer = setTimeout(function () { show((idx + 1) % opts.buttons.length); }, opts.interval);
+    }
+    opts.buttons.forEach(function (b, i) { b.addEventListener("click", function () { userPicked = true; show(i); }); });
+    return { show: show, resume: function () { if (!userPicked) show(idx); }, pause: function () { clearTimeout(timer); } };
+  }
+
+  // Mock interview room
+  var mockSection = document.getElementById("mock");
+  var roomTitle = document.querySelector(".js-room-title");
+  var roomTitles = ["mock-interview · setup", "mock-interview · question 2/6", "mock-interview · answering", "mock-interview · evaluation"];
+  var mockVisible = false;
+  var mock = stepper({
+    buttons: Array.prototype.slice.call(document.querySelectorAll(".step-v")),
+    interval: 4200,
+    visible: function () { return mockVisible; },
+    onShow: function (n) {
+      document.querySelectorAll("[data-pane]").forEach(function (p) { p.classList.toggle("on", +p.getAttribute("data-pane") === n); });
+      roomTitle.textContent = roomTitles[n];
+    }
+  });
+
+  // Formal interview tabs
+  var formalVisible = false;
+  var tabProgress = document.querySelector(".js-tab-progress");
+  var formal = stepper({
+    buttons: Array.prototype.slice.call(document.querySelectorAll(".tab")),
+    interval: 7000,
+    visible: function () { return formalVisible; },
+    onShow: function (n) {
+      document.querySelectorAll("[data-scene]").forEach(function (s) { s.classList.toggle("on", +s.getAttribute("data-scene") === n); });
+      document.querySelectorAll("[data-desc]").forEach(function (s) { s.classList.toggle("on", +s.getAttribute("data-desc") === n); });
+      tabProgress.classList.remove("run"); void tabProgress.offsetWidth;
+      if (formalVisible && !reduceMotion) tabProgress.classList.add("run");
+    }
+  });
+  document.querySelectorAll(".tab").forEach(function (b) { b.addEventListener("click", function () { tabProgress.classList.remove("run"); tabProgress.style.width = "100%"; }); });
+
+  // Answer-only toggle demo
+  var aoSwitch = document.querySelector(".js-ao-switch"), aoCard = document.querySelector(".js-ao-card"), aoOn = false;
+  function setAO(v) { aoOn = v; aoSwitch.classList.toggle("on", v); aoCard.classList.toggle("only", v); }
+  aoSwitch.parentElement.style.cursor = "pointer";
+  aoSwitch.parentElement.addEventListener("click", function () { clearInterval(aoTimer); setAO(!aoOn); });
+  var aoTimer = reduceMotion ? null : setInterval(function () { setAO(!aoOn); }, 2800);
+
+  // ---------- visibility-driven behaviour ----------
+  if ("IntersectionObserver" in window) {
+    var revealObs = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add("in"); revealObs.unobserve(e.target); } });
+    }, { threshold: 0.12, rootMargin: "0px 0px -40px 0px" });
+    document.querySelectorAll(".reveal").forEach(function (el) { revealObs.observe(el); });
+
+    new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.target === mockSection) { mockVisible = e.isIntersecting; mockVisible ? mock.resume() : mock.pause(); }
+        else { formalVisible = e.isIntersecting; formalVisible ? formal.resume() : formal.pause(); }
+      });
+    }, { threshold: 0.3 }).observe(mockSection);
+  } else {
+    document.querySelectorAll(".reveal").forEach(function (el) { el.classList.add("in"); });
+  }
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { formalVisible = e.isIntersecting; formalVisible ? formal.resume() : formal.pause(); });
+    }, { threshold: 0.3 }).observe(document.getElementById("formal"));
+  }
+
+  // Cursor spotlight on cards
+  document.addEventListener("pointermove", function (e) {
+    var card = e.target.closest && e.target.closest(".card");
+    if (!card) return;
+    var r = card.getBoundingClientRect();
+    card.style.setProperty("--mx", (e.clientX - r.left) + "px");
+    card.style.setProperty("--my", (e.clientY - r.top) + "px");
+  }, { passive: true });
 
   // Point the download buttons at the newest release assets (.dmg / .exe).
   function loadLatestRelease() {
@@ -794,7 +1532,8 @@
         // Prefer the installer (Start menu shortcut, uninstall); fall back to the portable exe.
         var win = winSetup || winPortable;
         if (win) document.querySelectorAll(".js-dl-win").forEach(function (a) { a.href = win; });
-        applyLang();
+        document.querySelectorAll(".js-version").forEach(function (el) { el.textContent = t("meta.version").replace("{v}", latestVersion); });
+        document.querySelectorAll(".js-version-tag").forEach(function (el) { el.textContent = latestVersion; });
       })
       .catch(function () {});
   }
