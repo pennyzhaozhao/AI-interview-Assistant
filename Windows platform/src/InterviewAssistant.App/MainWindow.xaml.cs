@@ -85,7 +85,7 @@ public partial class MainWindow : Window
             return;
         }
         if (dialog.AnswerOnlySelected)
-            session.Context += "\n\nOUTPUT FORMAT: Return only the final answer, option, code, or result. Do not include explanation.";
+            session.Context += "\n\n" + Services.InterviewPromptBuilder.AnswerOnlyMarker;
 
         var prompter = new PrompterWindow(session, PrompterAudioPolicy.AllModesMutedDefault);
         _prompterWindow = prompter;
@@ -93,7 +93,7 @@ public partial class MainWindow : Window
         if (dialog.LaunchMode == FormalInterviewLaunchMode.FloatingText)
         {
             if (previewHost is not null) await previewHost.DisposeAsync();
-            floating = new FloatingAnswerWindow(dialog.TextOpacity, dialog.FloatingPreviewPosition);
+            floating = new FloatingAnswerWindow(dialog.TextOpacity, dialog.FloatingPreviewPosition, dialog.FloatingHideSeconds);
             _floatingAnswerWindow = floating;
             prompter.AnswerUpdated += floating.SetAnswer;
         }

@@ -29,6 +29,8 @@ public sealed class AppPreferences
     public string InterviewerLanguage { get; set; } = "followApp";
     public bool HidePrompterFromCapture { get; set; } = true;
     public bool HideTaskbarIconDuringInterview { get; set; }
+    /// <summary>Seconds the floating answer stays visible; 0 keeps it visible.</summary>
+    public double FloatingTextHideSeconds { get; set; } = 5;
     public string ScreenshotMode { get; set; } = "presetRegion";
     public string ScreenshotHotkey { get; set; } = "Ctrl+Shift+S";
     public double ScreenshotRegionX { get; set; }

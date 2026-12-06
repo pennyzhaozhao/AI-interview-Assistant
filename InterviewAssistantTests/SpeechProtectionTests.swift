@@ -150,6 +150,29 @@ final class SpeechProtectionTests: XCTestCase {
         XCTAssertTrue(prompt.contains("第 3 个图形"))
     }
 
+    func testAnswerOnlyPromptDropsExplanation() {
+        let context = "Role: iOS\n\n" + KnowledgeContextBuilder.answerOnlyMarker
+        XCTAssertTrue(KnowledgeContextBuilder.isAnswerOnly(context: context))
+        let prompt = KnowledgeContextBuilder.buildQuestionPrompt(
+            rawText: "下列排序算法中，平均时间复杂度为 O(nlogn) 的是\nA. 冒泡排序\nB. 快速排序",
+            answerLanguage: "zh-CN",
+            answerOnly: true
+        )
+        XCTAssertTrue(prompt.contains("ANSWER-ONLY MODE"))
+        XCTAssertFalse(prompt.contains("解析：…"))
+        let system = KnowledgeContextBuilder.buildStructuredTechnicalSystemPrompt(context: context, knowledge: .empty)
+        XCTAssertFalse(system.contains("followed by a concise explanation"))
+    }
+
+    @MainActor
+    func testExplanationIsStrippedInAnswerOnlyMode() {
+        XCTAssertEqual(ReceiverCoordinator.strippingExplanation("答案：B. 快速排序\n解析：快速排序平均 O(nlogn)。"), "答案：B. 快速排序")
+        XCTAssertEqual(ReceiverCoordinator.strippingExplanation("Answer: B\n**Explanation:** because"), "Answer: B")
+        XCTAssertEqual(ReceiverCoordinator.strippingExplanation("答案：B"), "答案：B")
+        let code = "```python\n# Reason: two pointers\nx = 1\n```"
+        XCTAssertEqual(ReceiverCoordinator.strippingExplanation(code), code)
+    }
+
     @MainActor
     func testHiddenReasoningIsStripped() {
         XCTAssertEqual(ReceiverCoordinator.strippingHiddenReasoning("<analysis>check B</analysis>答案：B. Linux"), "答案：B. Linux")

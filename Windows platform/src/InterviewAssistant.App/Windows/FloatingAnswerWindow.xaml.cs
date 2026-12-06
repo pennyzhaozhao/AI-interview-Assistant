@@ -14,10 +14,13 @@ public partial class FloatingAnswerWindow : Window
     private Color _adaptiveColor = Colors.White;
     private bool _isTextVisible = true;
     private bool _isDraggingText;
-    public FloatingAnswerWindow(double visibility, Point? startPosition = null)
+    private readonly double _hideAfterSeconds;
+    /// <param name="hideAfterSeconds">Seconds the answer stays visible after it changes; 0 keeps it visible.</param>
+    public FloatingAnswerWindow(double visibility, Point? startPosition = null, double hideAfterSeconds = 5)
     {
         InitializeComponent();
-        _visibility = Math.Clamp(visibility, 0.12, 0.82);
+        _visibility = Math.Clamp(visibility, 0, 1);
+        _hideAfterSeconds = Math.Clamp(hideAfterSeconds, 0, 3600);
         ApplyVisibility();
         var area = SystemParameters.WorkArea;
         // AnswerText has 18 px padding; offset the transparent window so the visible
@@ -27,7 +30,7 @@ public partial class FloatingAnswerWindow : Window
         _backgroundSampler = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
         _backgroundSampler.Tick += (_, _) => SampleBackgroundColor();
         _backgroundSampler.Start();
-        _hideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _hideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Math.Max(0.1, _hideAfterSeconds)) };
         _hideTimer.Tick += (_, _) => { _hideTimer.Stop(); _isTextVisible = false; ApplyVisibility(); };
         Loaded += (_, _) => RevealAndScheduleHide();
         Closed += (_, _) => { _backgroundSampler.Stop(); _hideTimer.Stop(); };
@@ -37,16 +40,24 @@ public partial class FloatingAnswerWindow : Window
     {
         // First press while hidden only wakes the answer. The next press adjusts it.
         if (!_isTextVisible) { RevealAndScheduleHide(); return; }
-        _visibility = Math.Clamp(_visibility + delta, 0.12, 0.82);
+        _visibility = Math.Clamp(_visibility + delta, 0, 1);
         RevealAndScheduleHide();
     }
-    private void ApplyVisibility() => AnswerText.Foreground = new SolidColorBrush(Color.FromArgb((byte)((_isTextVisible ? _visibility : 0) * 255), _adaptiveColor.R, _adaptiveColor.G, _adaptiveColor.B));
+    private void ApplyVisibility()
+    {
+        var alpha = _isTextVisible ? _visibility : 0;
+        AnswerText.Foreground = new SolidColorBrush(Color.FromArgb((byte)Math.Round(alpha * 255), _adaptiveColor.R, _adaptiveColor.G, _adaptiveColor.B));
+        // The resize grip is drawn opaque, so it is shown only while the text itself can be seen;
+        // at 0 % visibility (or once hidden) nothing of the window is visible.
+        var resizeMode = alpha > 0 ? ResizeMode.CanResizeWithGrip : ResizeMode.CanResize;
+        if (ResizeMode != resizeMode) ResizeMode = resizeMode;
+    }
     private void RevealAndScheduleHide()
     {
         _hideTimer.Stop();
         _isTextVisible = true;
         ApplyVisibility();
-        if (!_isDraggingText) _hideTimer.Start();
+        if (!_isDraggingText && _hideAfterSeconds > 0) _hideTimer.Start();
     }
     private void SampleBackgroundColor()
     {

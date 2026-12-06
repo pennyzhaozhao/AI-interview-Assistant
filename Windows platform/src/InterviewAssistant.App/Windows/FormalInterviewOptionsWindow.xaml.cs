@@ -15,6 +15,8 @@ public partial class FormalInterviewOptionsWindow : Window
     public FormalInterviewLaunchMode LaunchMode { get; private set; } = FormalInterviewLaunchMode.ScanCompanion;
     public bool AnswerOnlySelected => LaunchMode == FormalInterviewLaunchMode.FloatingText && AnswerOnly.IsChecked == true;
     public double TextOpacity => OpacitySlider.Value / 100;
+    /// <summary>Seconds the floating answer stays visible after it changes; 0 keeps it visible.</summary>
+    public double FloatingHideSeconds => ParseHideSeconds(HideSecondsBox.Text) ?? Services.AppServices.Current.DataStore.Data.Preferences.FloatingTextHideSeconds;
     public bool ShareRemoteAudio => RemoteWithAudio.IsChecked == true;
     public Point? FloatingPreviewPosition { get; private set; }
     private bool _isDraggingPreview;
@@ -33,13 +35,14 @@ public partial class FormalInterviewOptionsWindow : Window
             ["InteractionMethodText"] = LocalizationManager.Text("Interaction Method"),
             ["ScanConnectText"] = LocalizationManager.Text("Scan to Connect"), ["FloatingTextText"] = LocalizationManager.Text("Floating Text"), ["RemoteLaterText"] = LocalizationManager.Text("Remote Control"),
             ["ScanWithDeviceText"] = LocalizationManager.Text("Scan with a phone or another device"), ["HiddenBoardHintText"] = LocalizationManager.Text("After continuing, the computer prompt board stays hidden. Answers and audio controls appear on the companion device."),
-            ["AnswerOnlyText"] = LocalizationManager.Text("Answer only (no explanation)"), ["TextVisibilityText"] = LocalizationManager.Text("Text visibility"), ["AdaptiveTextHintText"] = LocalizationManager.Text("The draggable text uses an adaptive low-contrast color."),
+            ["AnswerOnlyText"] = LocalizationManager.Text("Answer only (no explanation)"), ["TextVisibilityText"] = LocalizationManager.Text("Text visibility"), ["AutoHideAfterText"] = LocalizationManager.Text("Auto-hide after"), ["ZeroKeepsVisibleText"] = LocalizationManager.Text("0 s keeps the text visible."), ["AdaptiveTextHintText"] = LocalizationManager.Text("The draggable text uses an adaptive low-contrast color."),
             ["PreviewText"] = LocalizationManager.Text("Preview"), ["FloatingPreviewText"] = LocalizationManager.Text("A  Floating answer preview"),
             ["CompanionNetworkHintText"] = LocalizationManager.Text("Keep both devices on the same LAN. In a Windows virtual machine, use Bridged Network and allow port 10001 through Windows Firewall."),
             ["RemoteControlTitleText"] = LocalizationManager.Text("Control this computer from another device"), ["ShareNoAudioText"] = LocalizationManager.Text("Share without audio"), ["ShareWithAudioText"] = LocalizationManager.Text("Share with audio · Coming next"), ["RemoteSecurityHintText"] = LocalizationManager.Text("LAN only. The one-time link expires when the interview ends; use the exit shortcut to revoke control immediately."), ["DualMutedHintText"] = LocalizationManager.Text("Dual-device modes start muted."),
             ["CancelText"] = LocalizationManager.Text("Cancel"), ["ContinueText"] = LocalizationManager.Text("Continue")
         };
         foreach (var label in labels) Resources[label.Key] = label.Value;
+        HideSecondsBox.Text = FormatSeconds(AppServices.Current.DataStore.Data.Preferences.FloatingTextHideSeconds);
         var url = $"http://{DirectorConnectionService.GetLocalIPv4Address()}:10001/?companion=1";
         CompanionUrl.Text = url;
         QrImage.Source = CreateQrImage(url);
@@ -67,7 +70,7 @@ public partial class FormalInterviewOptionsWindow : Window
         if (DualPanel is null) return;
         var dualMode = DualMode.IsChecked == true;
         DualPanel.Visibility = dualMode ? Visibility.Visible : Visibility.Collapsed;
-        Height = dualMode ? 610 : 380;
+        Height = dualMode ? 654 : 380;
         RecenterOnOwner();
     }
     private void Method_Changed(object sender, RoutedEventArgs e)
@@ -90,6 +93,9 @@ public partial class FormalInterviewOptionsWindow : Window
                     : FormalInterviewLaunchMode.ScanCompanion;
         if (LaunchMode == FormalInterviewLaunchMode.FloatingText)
         {
+            var preferences = AppServices.Current.DataStore.Data.Preferences;
+            preferences.FloatingTextHideSeconds = FloatingHideSeconds;
+            AppServices.Current.DataStore.ScheduleSave();
             var devicePoint = PreviewTextSample.PointToScreen(new Point(0, 0));
             var source = PresentationSource.FromVisual(PreviewTextSample);
             FloatingPreviewPosition = source?.CompositionTarget?.TransformFromDevice.Transform(devicePoint) ?? devicePoint;
@@ -101,6 +107,13 @@ public partial class FormalInterviewOptionsWindow : Window
         if (PreviewTextSample is not null) PreviewTextSample.Opacity = e.NewValue / 100;
         UpdateOpacityProgress();
     }
+    private static double? ParseHideSeconds(string? text) =>
+        double.TryParse(text?.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value) && double.IsFinite(value)
+            ? Math.Clamp(Math.Round(value, 1), 0, 3600)
+            : null;
+    private static string FormatSeconds(double value) => Math.Clamp(value, 0, 3600).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+    private void HideSecondsBox_PreviewTextInput(object sender, TextCompositionEventArgs e) => e.Handled = e.Text.Any(character => !char.IsDigit(character) && character != '.');
+    private void HideSecondsBox_LostFocus(object sender, RoutedEventArgs e) => HideSecondsBox.Text = FormatSeconds(FloatingHideSeconds);
     private void OpacitySlider_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateOpacityProgress();
     private void UpdateOpacityProgress()
     {

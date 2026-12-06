@@ -38,6 +38,7 @@ struct SetupView: View {
     @State private var dualMethod = 0
     @State private var dualAnswerOnly = false
     @State private var dualTextOpacity = 0.34
+    @AppStorage(AppPreferenceKey.floatingTextHideSeconds) private var floatingHideSeconds = 5.0
     @State private var dualPreviewOffset: CGSize = .zero
     @State private var dualPreviewDragStart: CGSize = .zero
     #if os(macOS)
@@ -209,11 +210,10 @@ struct SetupView: View {
             if formalUsesDualDevice {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(L.t("Interaction Method")).font(.appBodyMedium)
-                    Picker("", selection: $dualMethod) {
-                        Text(L.t("Scan to Connect")).tag(0)
-                        Text(L.t("Floating Text")).tag(1)
-                        Text(L.t("Remote Control")).tag(2)
-                    }.pickerStyle(.segmented)
+                    MethodSegmentedTabs(
+                        selection: $dualMethod,
+                        titles: [L.t("Scan to Connect"), L.t("Floating Text"), L.t("Remote Control")]
+                    )
                     if dualMethod == 0 { scanConnectionPanel }
                     else if dualMethod == 1 { floatingTextPanel }
                     else { remoteControlPanel }
@@ -267,9 +267,9 @@ struct SetupView: View {
                     let concise = formalUsesDualDevice && dualMethod == 1 && dualAnswerOnly
                     #if os(macOS)
                     let previewPosition = style == .floatingAnswer ? dualPreviewScreenPosition : nil
-                    Task { await startInterview(displayStyle: style, concise: concise, textOpacity: dualTextOpacity, floatingPreviewPosition: previewPosition, directorServer: directorServer) }
+                    Task { await startInterview(displayStyle: style, concise: concise, textOpacity: dualTextOpacity, floatingHideSeconds: floatingHideSeconds, floatingPreviewPosition: previewPosition, directorServer: directorServer) }
                     #else
-                    Task { await startInterview(displayStyle: style, concise: concise, textOpacity: dualTextOpacity) }
+                    Task { await startInterview(displayStyle: style, concise: concise, textOpacity: dualTextOpacity, floatingHideSeconds: floatingHideSeconds) }
                     #endif
                 }.buttonStyle(AppButtonStyle(prominent: true))
             }
@@ -345,7 +345,20 @@ struct SetupView: View {
     private var floatingTextPanel: some View {
         VStack(alignment: .leading, spacing: 14) {
             Toggle(L.t("Answer only (no explanation)"), isOn: $dualAnswerOnly)
-            HStack { Text(L.t("Text visibility")); Slider(value: $dualTextOpacity, in: 0.12...0.82); Text("\(Int(dualTextOpacity * 100))%").monospacedDigit().frame(width: 46) }
+            HStack { Text(L.t("Text visibility")); Slider(value: $dualTextOpacity, in: 0...1); Text("\(Int((dualTextOpacity * 100).rounded()))%").monospacedDigit().frame(width: 46) }
+            HStack(spacing: 8) {
+                Text(L.t("Auto-hide after"))
+                TextField("", value: $floatingHideSeconds, format: .number.precision(.fractionLength(0...1)))
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 72)
+                    .onChange(of: floatingHideSeconds) { _, value in
+                        let clamped = min(3600, max(0, value.isFinite ? value : 5))
+                        if clamped != value { floatingHideSeconds = clamped }
+                    }
+                Text("s").foregroundStyle(Color.appMuted)
+                Text(L.t("0 s keeps the text visible.")).font(.appCaption).foregroundStyle(Color.appMuted)
+            }
             Text(L.t("The draggable text uses adaptive difference blending so it remains faintly readable across changing backgrounds.")).font(.appCaption).foregroundStyle(Color.appMuted)
         }
         .onAppear {
@@ -864,6 +877,7 @@ struct SetupView: View {
         displayStyle: PrompterDisplayStyle = .standard,
         concise: Bool = false,
         textOpacity: Double = 0.34,
+        floatingHideSeconds: Double = 5,
         floatingPreviewPosition: CGPoint? = nil,
         directorServer: TCPLineServer? = nil
     ) async {
@@ -875,7 +889,7 @@ struct SetupView: View {
         let cleanRole = role.trimmingCharacters(in: .whitespacesAndNewlines)
         let titleRole = cleanRole.isEmpty ? "Local Interview" : cleanRole
         var context = interviewContext(role: cleanRole, jobDescription: jobDescription)
-        if concise { context += "\n\nOUTPUT FORMAT: Return only the final answer, option, code, or result. Do not include explanation." }
+        if concise { context += "\n\n" + KnowledgeContextBuilder.answerOnlyMarker }
         let newSession = InterviewSession(
             title: titleRole,
             role: cleanRole,
@@ -904,7 +918,7 @@ struct SetupView: View {
         var hintController: ShortcutHintWindowController?
         var didClose = false
         let isDualDevice = displayStyle != .standard
-        let root = ReceiverContainerView(session: newSession, host: "", audioPolicy: receiverAudioPolicy, displayStyle: displayStyle, floatingTextOpacity: textOpacity, directorServer: directorServer, closeWindow: {
+        let root = ReceiverContainerView(session: newSession, host: "", audioPolicy: receiverAudioPolicy, displayStyle: displayStyle, floatingTextOpacity: textOpacity, floatingHideSeconds: floatingHideSeconds, directorServer: directorServer, closeWindow: {
             // Can be reached twice (hotkey, companion page, close button); clean up only once.
             guard !didClose else { return }
             didClose = true
@@ -1009,6 +1023,43 @@ struct SetupView: View {
 }
 
 #if os(macOS)
+/// Segmented tabs styled like the Windows app: equal-width segments in a light rounded track,
+/// the selected one filled with the accent color.
+private struct MethodSegmentedTabs: View {
+    @Binding var selection: Int
+    let titles: [String]
+    @State private var hovered: Int?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(titles.indices, id: \.self) { index in
+                let selected = selection == index
+                Button {
+                    selection = index
+                } label: {
+                    Text(titles[index])
+                        .font(.system(size: 14, weight: selected ? .semibold : .regular))
+                        .foregroundStyle(selected ? Color.white : Color.appText)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 34)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(selected ? Color.appPrimary : (hovered == index ? Color.appText.opacity(0.06) : Color.clear))
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { inside in hovered = inside ? index : (hovered == index ? nil : hovered) }
+            }
+        }
+        .padding(2)
+        .frame(width: 460, height: 38)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.appField))
+        .animation(.easeOut(duration: 0.12), value: selection)
+    }
+}
+
 /// Reports the preview glyph's exact AppKit screen point so the real floating answer
 /// can open where the user placed the marker instead of jumping to a default location.
 private struct FloatingPreviewPositionReader: NSViewRepresentable {
