@@ -104,7 +104,7 @@ public sealed class LocalizationManager : INotifyPropertyChanged
     {
         ["Interview"] = "面试", ["Director Mode"] = "导演模式", ["Knowledge Base"] = "知识库", ["History"] = "历史", ["Settings"] = "设置",
         ["Interview AI"] = "Interview AI",
-        ["Start Interview"] = "开始面试", ["Formal Interview"] = "正式面试", ["Mock Interview"] = "模拟面试", ["Choose Knowledge"] = "选择知识库",
+        ["Start Interview"] = "开始面试", ["Formal Interview"] = "正式面试", ["Mock Interview"] = "模拟面试", ["Choose Knowledge"] = "选择知识库", ["Manage Knowledge"] = "管理知识库", ["No knowledge selected"] = "未选择知识库",
         ["Choose the devices and interaction method for this interview."] = "请选择本次面试的设备与交互方式。", ["Dual-device Mode"] = "双机位模式", ["Computer Mode"] = "电脑模式",
         ["Connect a second device for discreet assistance."] = "连接第二台设备获得隐蔽辅助。", ["Use the existing prompt board on this computer."] = "使用当前电脑上的原有提示板。", ["Interaction Method"] = "交互方式", ["Scan to Connect"] = "扫码连接", ["Floating Text"] = "浮动文字", ["Remote Control"] = "远程控制", ["Remote Control · Later"] = "远程控制 · 稍后实现",
         ["Control this computer from another device"] = "使用另一台设备控制这台电脑", ["Share without audio"] = "不共享音频", ["Share with audio · Coming next"] = "共享音频 · 即将支持", ["LAN only. The one-time link expires when the interview ends; use the exit shortcut to revoke control immediately."] = "仅限局域网。一次性链接会在面试结束时失效，也可使用退出快捷键立即撤销控制。",

@@ -210,11 +210,10 @@ struct SetupView: View {
             if formalUsesDualDevice {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(L.t("Interaction Method")).font(.appBodyMedium)
-                    Picker("", selection: $dualMethod) {
-                        Text(L.t("Scan to Connect")).tag(0)
-                        Text(L.t("Floating Text")).tag(1)
-                        Text(L.t("Remote Control")).tag(2)
-                    }.pickerStyle(.segmented)
+                    MethodSegmentedTabs(
+                        selection: $dualMethod,
+                        titles: [L.t("Scan to Connect"), L.t("Floating Text"), L.t("Remote Control")]
+                    )
                     if dualMethod == 0 { scanConnectionPanel }
                     else if dualMethod == 1 { floatingTextPanel }
                     else { remoteControlPanel }
@@ -1024,6 +1023,43 @@ struct SetupView: View {
 }
 
 #if os(macOS)
+/// Segmented tabs styled like the Windows app: equal-width segments in a light rounded track,
+/// the selected one filled with the accent color.
+private struct MethodSegmentedTabs: View {
+    @Binding var selection: Int
+    let titles: [String]
+    @State private var hovered: Int?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(titles.indices, id: \.self) { index in
+                let selected = selection == index
+                Button {
+                    selection = index
+                } label: {
+                    Text(titles[index])
+                        .font(.system(size: 14, weight: selected ? .semibold : .regular))
+                        .foregroundStyle(selected ? Color.white : Color.appText)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 34)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(selected ? Color.appPrimary : (hovered == index ? Color.appText.opacity(0.06) : Color.clear))
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { inside in hovered = inside ? index : (hovered == index ? nil : hovered) }
+            }
+        }
+        .padding(2)
+        .frame(width: 460, height: 38)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.appField))
+        .animation(.easeOut(duration: 0.12), value: selection)
+    }
+}
+
 /// Reports the preview glyph's exact AppKit screen point so the real floating answer
 /// can open where the user placed the marker instead of jumping to a default location.
 private struct FloatingPreviewPositionReader: NSViewRepresentable {

@@ -97,9 +97,27 @@ public sealed class HomeViewModel : PageViewModel
     public string KnowledgeCountText => LocalizationManager.Instance.IsChinese
         ? $"{ActiveKnowledgeBaseCount} 个知识库"
         : $"{ActiveKnowledgeBaseCount} {(ActiveKnowledgeBaseCount == 1 ? "knowledge base" : "knowledge bases")}";
-    public string KnowledgePickerTitle => ActiveKnowledgeBaseCount == 0
-        ? LocalizationManager.Text("Choose Knowledge")
-        : _store.Data.KnowledgeBases.FirstOrDefault(item => _store.Data.Workspace.ActiveKnowledgeBaseIds.Contains(item.Id))?.Name ?? KnowledgeCountText;
+    private List<KnowledgeBaseModel> ActiveKnowledgeBases => _store.Data.KnowledgeBases
+        .Where(item => _store.Data.Workspace.ActiveKnowledgeBaseIds.Contains(item.Id)).ToList();
+    // Same wording as the macOS home screen: no selection → "Choose Knowledge", one → its name,
+    // several → the count; the subtitle counts the enabled sources.
+    public string KnowledgePickerTitle => ActiveKnowledgeBases switch
+    {
+        [] => LocalizationManager.Text("Choose Knowledge"),
+        [var single] => single.Name,
+        _ => KnowledgeCountText
+    };
+    public string KnowledgePickerSubtitle
+    {
+        get
+        {
+            var bases = ActiveKnowledgeBases;
+            if (bases.Count == 0) return LocalizationManager.Text("No knowledge selected");
+            var sources = bases.Sum(item => item.Entries.Count(entry => entry.IsEnabled));
+            return LocalizationManager.Instance.IsChinese ? $"{sources} 个来源" : $"{sources} {(sources == 1 ? "source" : "sources")}";
+        }
+    }
+    public string KnowledgeActionText => LocalizationManager.Text(ActiveKnowledgeBaseCount == 0 ? "Choose Knowledge" : "Manage Knowledge");
 
     public string StatusMessage
     {
@@ -121,6 +139,8 @@ public sealed class HomeViewModel : PageViewModel
         OnPropertyChanged(nameof(ActiveKnowledgeBaseCount));
         OnPropertyChanged(nameof(KnowledgeCountText));
         OnPropertyChanged(nameof(KnowledgePickerTitle));
+        OnPropertyChanged(nameof(KnowledgePickerSubtitle));
+        OnPropertyChanged(nameof(KnowledgeActionText));
     }
 
     private void ReloadWorkspace()
