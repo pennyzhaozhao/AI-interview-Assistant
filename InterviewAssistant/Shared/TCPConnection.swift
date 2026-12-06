@@ -1,5 +1,8 @@
 import Foundation
 import Network
+#if os(macOS)
+import CryptoKit
+#endif
 import Observation
 #if canImport(Darwin)
 import Darwin
@@ -215,6 +218,7 @@ final class TCPLineServer {
     #if os(macOS)
     private let remoteDesktop = MacRemoteDesktopService()
     private var remoteToken: String?
+    private var remoteSessions: [String: RemoteWebSocketSession] = [:]
     #endif
 
     init(port: UInt16 = 9999, advertisesBonjour: Bool = true) {
@@ -328,6 +332,12 @@ final class TCPLineServer {
         restartTask = nil
         listener?.cancel()
         listener = nil
+        #if os(macOS)
+        // Closing a session calls back into remoteSessionClosed, so iterate over a copy.
+        let sessions = Array(remoteSessions.values)
+        remoteSessions.removeAll()
+        sessions.forEach { $0.close() }
+        #endif
         connections.forEach { $0.cancel() }
         connections = []
         clientCount = 0
@@ -420,6 +430,12 @@ final class TCPLineServer {
         let path = String(first[1])
         let contentLength = headerLines.first { $0.lowercased().hasPrefix("content-length:") }
             .flatMap { Int($0.split(separator: ":", maxSplits: 1).last?.trimmingCharacters(in: .whitespaces) ?? "0") } ?? 0
+        #if os(macOS)
+        if method == "GET", path.hasPrefix("/remote/ws") {
+            upgradeRemoteWebSocket(path: path, headers: headerLines, leftover: Data(data[headerEnd.upperBound...]), on: connection)
+            return true
+        }
+        #endif
         let bodyBytes = data[headerEnd.upperBound...]
         guard bodyBytes.count >= contentLength else { return false }
         let bodyData = Data(bodyBytes.prefix(contentLength))
@@ -483,20 +499,7 @@ final class TCPLineServer {
         }
         switch (method, route) {
         case ("GET", "/remote/status"):
-            let displays = remoteDesktop.displays.map { ["index": $0.index, "width": $0.width, "height": $0.height, "main": $0.main] as [String: Any] }
-            sendJSON(200, [
-                "active": remoteDesktop.isEnabled,
-                "controlEnabled": remoteDesktop.isEnabled,
-                "inputReady": remoteDesktop.canControlInput,
-                "accessibility": MacRemoteDesktopService.accessibilityGranted,
-                "screenRecording": MacRemoteDesktopService.screenRecordingGranted,
-                "shareAudio": remoteDesktop.shareAudio,
-                "displays": displays,
-                "display": remoteDesktop.selectedDisplayIndex,
-                "clipboardSeq": remoteDesktop.clipboardChangeCount,
-                "appPath": MacRemoteDesktopService.appPath,
-                "adHocSigned": MacRemoteDesktopService.isAdHocSigned
-            ], on: connection)
+            sendJSON(200, remoteStatus(), on: connection)
         case ("GET", "/remote/frame"):
             Task { @MainActor [weak self, weak connection] in
                 guard let self, let connection else { return }
@@ -521,7 +524,7 @@ final class TCPLineServer {
                 sendJSON(400, ["ok": false, "error": RemoteInputError.invalidCommand.rawValue], on: connection)
                 return true
             }
-            let result = remoteDesktop.apply(commands)
+            let result = applyRemoteInput(commands, viewerID: "http")
             if let error = result.error {
                 sendJSON(error.httpStatus, ["ok": false, "error": error.rawValue, "processed": result.processed], on: connection)
             } else {
@@ -534,6 +537,85 @@ final class TCPLineServer {
             sendJSON(404, ["ok": false, "error": "not_found"], on: connection)
         }
         return true
+    }
+
+    /// Shared by `/remote/status` and the WebSocket status messages.
+    func remoteStatus() -> [String: Any] {
+        let displays = remoteDesktop.displays.map { ["index": $0.index, "width": $0.width, "height": $0.height, "main": $0.main] as [String: Any] }
+        return [
+            "type": "status",
+            "platform": "mac",
+            "active": remoteDesktop.isEnabled,
+            "controlEnabled": remoteDesktop.isEnabled,
+            "inputReady": remoteDesktop.canControlInput,
+            "accessibility": MacRemoteDesktopService.accessibilityGranted,
+            "screenRecording": MacRemoteDesktopService.screenRecordingGranted,
+            "shareAudio": remoteDesktop.shareAudio,
+            "displays": displays,
+            "display": remoteDesktop.selectedDisplayIndex,
+            "clipboardSeq": remoteDesktop.clipboardChangeCount,
+            "appPath": MacRemoteDesktopService.appPath,
+            "adHocSigned": MacRemoteDesktopService.isAdHocSigned
+        ]
+    }
+
+    /// Applies input from one viewer. `control` events are handled here because they need to know
+    /// which viewer sent them (the pointer is hidden from the stream while anyone controls).
+    func applyRemoteInput(_ commands: [RemoteInputCommand], viewerID: String) -> (processed: Int, error: RemoteInputError?) {
+        var processed = 0
+        var batch: [RemoteInputCommand] = []
+        func flush() -> RemoteInputError? {
+            guard !batch.isEmpty else { return nil }
+            let result = remoteDesktop.apply(batch)
+            processed += result.processed
+            batch.removeAll()
+            return result.error
+        }
+        for command in commands {
+            if command.normalizedType == "control" {
+                if let error = flush() { return (processed, error) }
+                guard remoteDesktop.isEnabled else { return (processed, .remoteControlDisabled) }
+                remoteDesktop.setControlling(command.active == true, id: viewerID)
+                if command.active != true { remoteDesktop.releaseHeldInput() }
+                processed += 1
+            } else {
+                batch.append(command)
+            }
+        }
+        if let error = flush() { return (processed, error) }
+        return (processed, nil)
+    }
+
+    private func upgradeRemoteWebSocket(path: String, headers: [String], leftover: Data, on connection: NWConnection) {
+        guard remoteAuthorized(path) else {
+            sendJSON(RemoteInputError.unauthorized.httpStatus, ["ok": false, "error": RemoteInputError.unauthorized.rawValue], on: connection)
+            return
+        }
+        let key = headers.dropFirst().first { $0.lowercased().hasPrefix("sec-websocket-key:") }?
+            .split(separator: ":", maxSplits: 1).last?.trimmingCharacters(in: .whitespaces)
+        guard let key, !key.isEmpty else {
+            sendJSON(400, ["ok": false, "error": "websocket_required"], on: connection)
+            return
+        }
+        let accept = Data(Insecure.SHA1.hash(data: Data((key + WebSocketCodec.acceptGUID).utf8))).base64EncodedString()
+        let response = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(accept)\r\n\r\n"
+        // A WebSocket must not receive the director line protocol broadcast by sendLine.
+        connections.removeAll { $0 === connection }
+        clientCount = connections.count
+        connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in })
+        let session = RemoteWebSocketSession(connection: connection, server: self, streamer: remoteDesktop.streamer)
+        remoteSessions[session.id] = session
+        remoteDesktop.viewerConnected()
+        session.start(leftover: leftover)
+    }
+
+    func remoteSessionClosed(_ id: String) {
+        guard remoteSessions.removeValue(forKey: id) != nil else { return }
+        remoteDesktop.viewerDisconnected(id: id)
+    }
+
+    func remoteExitRequested() {
+        onPacket?(DirectorPacket(kind: .command, text: "session:exit"))
     }
 
     private func sendJSON(_ status: Int, _ object: [String: Any], on connection: NWConnection) {
@@ -706,3 +788,157 @@ extension String {
         return first != 0 && first != 127 && first < 224 && !hasPrefix("169.254.")
     }
 }
+
+#if os(macOS)
+/// One remote-control viewer connected over WebSocket. Input arrives as JSON text messages and
+/// is applied in order on the main actor; screen frames are pushed as binary messages from a
+/// background task as soon as a new frame exists (no polling round trips), which is what keeps
+/// clicks and pointer movement responsive.
+/// Carries a value the compiler cannot prove Sendable (NWConnection is thread-safe) into a task.
+struct UncheckedSendableBox<Value>: @unchecked Sendable {
+    let value: Value
+    init(_ value: Value) { self.value = value }
+}
+
+@MainActor
+final class RemoteWebSocketSession {
+    let id = UUID().uuidString
+    private let connection: NWConnection
+    private weak var server: TCPLineServer?
+    private let streamer: MacScreenStreamer
+    private var buffer = Data()
+    private var fragments = Data()
+    private var fragmentOpcode: UInt8 = 0
+    private var frameTask: Task<Void, Never>?
+    private var statusTask: Task<Void, Never>?
+    private var reportedError = false
+    private var isClosed = false
+
+    init(connection: NWConnection, server: TCPLineServer, streamer: MacScreenStreamer) {
+        self.connection = connection
+        self.server = server
+        self.streamer = streamer
+    }
+
+    func start(leftover: Data) {
+        buffer = leftover
+        processFrames()
+        receive()
+        sendStatus()
+        statusTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !self.isClosed else { return }
+                self.sendStatus()
+            }
+        }
+        let connection = UncheckedSendableBox(self.connection)
+        let streamer = self.streamer
+        frameTask = Task.detached(priority: .userInitiated) {
+            var sequence = -1
+            while !Task.isCancelled {
+                guard let frame = streamer.jpeg(after: sequence) else {
+                    try? await Task.sleep(for: .milliseconds(8))
+                    continue
+                }
+                sequence = frame.sequence
+                let message = WebSocketCodec.encode(opcode: 0x2, payload: frame.data)
+                // Waiting for each frame to be sent keeps at most one frame in flight, so a slow
+                // network drops frames instead of building up delay.
+                let sent = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                    connection.value.send(content: message, completion: .contentProcessed { error in
+                        continuation.resume(returning: error == nil)
+                    })
+                }
+                if !sent { return }
+            }
+        }
+    }
+
+    func close() {
+        guard !isClosed else { return }
+        isClosed = true
+        frameTask?.cancel()
+        statusTask?.cancel()
+        connection.send(content: WebSocketCodec.encode(opcode: 0x8, payload: Data()), completion: .contentProcessed { [connection] _ in
+            connection.cancel()
+        })
+        server?.remoteSessionClosed(id)
+    }
+
+    private func receive() {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, isComplete, error in
+            Task { @MainActor in
+                guard let self, !self.isClosed else { return }
+                if let data, !data.isEmpty {
+                    self.buffer.append(data)
+                    self.processFrames()
+                }
+                if isComplete || error != nil {
+                    self.close()
+                } else if !self.isClosed {
+                    self.receive()
+                }
+            }
+        }
+    }
+
+    private func processFrames() {
+        while !isClosed, let frame = WebSocketCodec.parse(&buffer) {
+            switch frame.opcode {
+            case 0x0:
+                fragments.append(frame.payload)
+                if frame.fin {
+                    handleMessage(opcode: fragmentOpcode, payload: fragments)
+                    fragments = Data()
+                }
+            case 0x1, 0x2:
+                if frame.fin {
+                    handleMessage(opcode: frame.opcode, payload: frame.payload)
+                } else {
+                    fragmentOpcode = frame.opcode
+                    fragments = frame.payload
+                }
+            case 0x8:
+                close()
+            case 0x9:
+                sendFrame(opcode: 0xA, payload: frame.payload)
+            default:
+                break
+            }
+        }
+    }
+
+    private func handleMessage(opcode: UInt8, payload: Data) {
+        guard opcode == 0x1, let server else { return }
+        guard let commands = try? RemoteInputCommand.decodeBatch(from: payload), !commands.isEmpty else {
+            sendJSON(["type": "error", "error": RemoteInputError.invalidCommand.rawValue])
+            reportedError = true
+            return
+        }
+        let result = server.applyRemoteInput(commands, viewerID: id)
+        if let error = result.error {
+            sendJSON(["type": "error", "error": error.rawValue, "processed": result.processed])
+            reportedError = true
+        } else if reportedError {
+            sendJSON(["type": "ok"])
+            reportedError = false
+        }
+    }
+
+    private func sendStatus() {
+        guard let server else { return }
+        sendJSON(server.remoteStatus())
+    }
+
+    private func sendJSON(_ object: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: object) else { return }
+        sendFrame(opcode: 0x1, payload: data)
+    }
+
+    private func sendFrame(opcode: UInt8, payload: Data) {
+        guard !isClosed else { return }
+        connection.send(content: WebSocketCodec.encode(opcode: opcode, payload: payload), completion: .contentProcessed { _ in })
+    }
+}
+#endif

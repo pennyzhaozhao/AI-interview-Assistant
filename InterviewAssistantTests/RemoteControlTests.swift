@@ -27,6 +27,33 @@ final class RemoteControlTests: XCTestCase {
         XCTAssertThrowsError(try RemoteInputCommand.decodeBatch(from: Data("not json".utf8)))
     }
 
+    func testClickCountAndControlDecode() throws {
+        let commands = try RemoteInputCommand.decodeBatch(from: Data(#"{"events":[{"type":"control","active":true},{"type":"down","button":"right","x":0.5,"y":0.5,"clicks":2}]}"#.utf8))
+        XCTAssertEqual(commands.first?.active, true)
+        XCTAssertEqual(commands.last?.clicks, 2)
+        XCTAssertEqual(commands.last?.button, "right")
+    }
+
+    func testWebSocketFramesRoundTrip() {
+        for size in [5, 300, 70_000] {
+            let payload = Data((0..<size).map { UInt8($0 & 0xFF) })
+            var buffer = WebSocketCodec.encode(opcode: 0x2, payload: payload)
+            let frame = WebSocketCodec.parse(&buffer)
+            XCTAssertEqual(frame?.opcode, 0x2)
+            XCTAssertEqual(frame?.payload, payload)
+            XCTAssertTrue(buffer.isEmpty)
+        }
+        // A masked client text frame, delivered in two pieces.
+        let text = Data(#"{"events":[]}"#.utf8)
+        let mask: [UInt8] = [1, 2, 3, 4]
+        var masked = Data([0x81, 0x80 | UInt8(text.count)] + mask)
+        masked.append(contentsOf: text.enumerated().map { $0.element ^ mask[$0.offset & 3] })
+        var partial = masked.prefix(5)
+        XCTAssertNil(WebSocketCodec.parse(&partial))
+        var whole = masked
+        XCTAssertEqual(WebSocketCodec.parse(&whole)?.payload, text)
+    }
+
     func testKeyCodes() {
         XCTAssertEqual(RemoteKeyMap.keyCode(code: "KeyC", key: nil), 8)
         XCTAssertEqual(RemoteKeyMap.keyCode(code: "KeyV", key: nil), 9)

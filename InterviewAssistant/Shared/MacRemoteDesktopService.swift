@@ -2,6 +2,8 @@
 import AppKit
 import ApplicationServices
 import CoreGraphics
+import CoreImage
+import CoreMedia
 import ScreenCaptureKit
 import Security
 
@@ -31,10 +33,14 @@ struct RemoteInputCommand: Codable, Equatable {
     var alt: Bool?
     var shift: Bool?
     var meta: Bool?
+    /// Click count computed by the page (1 = single, 2 = double, 3 = triple click).
+    var clicks: Int?
+    /// For `control` events: whether the page is now controlling this computer.
+    var active: Bool?
 
     // Declared explicitly: the synthesized CodingKeys is not visible to the custom decoder helpers.
     enum CodingKeys: String, CodingKey {
-        case type, x, y, button, dx, dy, delta, code, key, text, index, ctrl, alt, shift, meta
+        case type, x, y, button, dx, dy, delta, code, key, text, index, ctrl, alt, shift, meta, clicks, active
     }
 
     init(type: String? = nil) { self.type = type }
@@ -56,6 +62,8 @@ struct RemoteInputCommand: Codable, Equatable {
         alt = try? c.decodeIfPresent(Bool.self, forKey: .alt)
         shift = try? c.decodeIfPresent(Bool.self, forKey: .shift)
         meta = try? c.decodeIfPresent(Bool.self, forKey: .meta)
+        clicks = Self.lenientDouble(c, .clicks).map { Int($0) }
+        active = try? c.decodeIfPresent(Bool.self, forKey: .active)
     }
 
     private static func lenientDouble(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> Double? {
@@ -182,6 +190,198 @@ enum RemoteKeyMap {
 
 }
 
+/// Continuous screen capture with ScreenCaptureKit. Frames are captured on the GPU at the target
+/// size and JPEG-encoded with Core Image off the main thread, so streaming never blocks input
+/// handling. Thread-safe: all mutable state is guarded by `lock`.
+final class MacScreenStreamer: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var stream: SCStream?
+    private var configuration: SCStreamConfiguration?
+    private var latestBuffer: CVPixelBuffer?
+    private var latestSequence = 0
+    private var encoded: (data: Data, sequence: Int)?
+    private let sampleQueue = DispatchQueue(label: "InterviewAssistant.remote.capture", qos: .userInteractive)
+    private let context = CIContext(options: nil)
+
+    /// Longest edge of the streamed image in pixels. Retina displays are streamed at their pixel
+    /// resolution up to this size, which keeps text sharp on the controller.
+    static let maximumPixelEdge: CGFloat = 2880
+    static let jpegQuality = 0.8
+
+    func start(displayID: CGDirectDisplayID, pixelScale: CGFloat, showsCursor: Bool) async throws {
+        await stop()
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let display = content.displays.first(where: { $0.displayID == displayID }) ?? content.displays.first else {
+            throw RemoteDesktopError.noDisplay
+        }
+        let configuration = Self.configuration(for: display, pixelScale: pixelScale, showsCursor: showsCursor)
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
+        try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
+        try await stream.startCapture()
+        lock.withLock {
+            self.stream = stream
+            self.configuration = configuration
+            latestBuffer = nil
+            encoded = nil
+        }
+        NSLog("[RemoteDesktop] stream started %dx%d cursor=%@", configuration.width, configuration.height, showsCursor ? "true" : "false")
+    }
+
+    func stop() async {
+        let current: SCStream? = lock.withLock {
+            let current = stream
+            stream = nil
+            configuration = nil
+            latestBuffer = nil
+            encoded = nil
+            return current
+        }
+        guard let current else { return }
+        try? await current.stopCapture()
+    }
+
+    /// The remote pointer is hidden while someone controls this computer: the controller's own
+    /// pointer is then the only one on screen. When nobody controls it, the pointer is streamed.
+    func setShowsCursor(_ showsCursor: Bool) async {
+        let target: (SCStream, SCStreamConfiguration)? = lock.withLock {
+            guard let stream, let configuration, configuration.showsCursor != showsCursor else { return nil }
+            configuration.showsCursor = showsCursor
+            return (stream, configuration)
+        }
+        guard let target else { return }
+        try? await target.0.updateConfiguration(target.1)
+    }
+
+    /// JPEG of the newest frame when it is newer than `sequence`, otherwise nil.
+    func jpeg(after sequence: Int) -> (data: Data, sequence: Int)? {
+        let snapshot: (buffer: CVPixelBuffer, sequence: Int, cached: (data: Data, sequence: Int)?)? = lock.withLock {
+            guard let latestBuffer, latestSequence != sequence else { return nil }
+            return (latestBuffer, latestSequence, encoded)
+        }
+        guard let snapshot else { return nil }
+        if let cached = snapshot.cached, cached.sequence == snapshot.sequence { return cached }
+        let image = CIImage(cvPixelBuffer: snapshot.buffer)
+        let quality = CIImageRepresentationOption(rawValue: "kCGImageDestinationLossyCompressionQuality")
+        guard let data = context.jpegRepresentation(of: image, colorSpace: CGColorSpaceCreateDeviceRGB(), options: [quality: Self.jpegQuality]) else {
+            return nil
+        }
+        let result = (data: data, sequence: snapshot.sequence)
+        lock.withLock { encoded = result }
+        return result
+    }
+
+    static func configuration(for display: SCDisplay, pixelScale: CGFloat, showsCursor: Bool) -> SCStreamConfiguration {
+        let width = CGFloat(display.width) * max(1, pixelScale)
+        let height = CGFloat(display.height) * max(1, pixelScale)
+        let factor = min(1, maximumPixelEdge / max(1, max(width, height)))
+        let configuration = SCStreamConfiguration()
+        configuration.width = max(2, Int((width * factor).rounded()))
+        configuration.height = max(2, Int((height * factor).rounded()))
+        configuration.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+        configuration.queueDepth = 4
+        configuration.pixelFormat = kCVPixelFormatType_32BGRA
+        configuration.showsCursor = showsCursor
+        return configuration
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, sampleBuffer.isValid else { return }
+        // Only complete frames carry new pixels; idle frames mean "nothing changed".
+        if let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+           let rawStatus = attachments.first?[.status] as? Int,
+           let status = SCFrameStatus(rawValue: rawStatus),
+           status != .complete {
+            return
+        }
+        guard let pixelBuffer = sampleBuffer.imageBuffer else { return }
+        lock.withLock {
+            latestBuffer = pixelBuffer
+            latestSequence &+= 1
+        }
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: any Error) {
+        NSLog("[RemoteDesktop] stream stopped: %@", error.localizedDescription)
+        lock.withLock {
+            if self.stream === stream {
+                self.stream = nil
+                configuration = nil
+            }
+        }
+    }
+}
+
+/// Minimal RFC 6455 framing for the remote-control WebSocket (server side: unmasked frames out,
+/// masked frames in).
+enum WebSocketCodec {
+    struct Frame {
+        let fin: Bool
+        let opcode: UInt8
+        let payload: Data
+    }
+
+    static let acceptGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+    /// Removes and returns the first complete frame in `buffer`, or nil when more bytes are needed.
+    static func parse(_ buffer: inout Data) -> Frame? {
+        let header = [UInt8](buffer.prefix(14))
+        guard header.count >= 2 else { return nil }
+        let fin = header[0] & 0x80 != 0
+        let opcode = header[0] & 0x0F
+        let masked = header[1] & 0x80 != 0
+        var length = UInt64(header[1] & 0x7F)
+        var offset = 2
+        if length == 126 {
+            guard header.count >= 4 else { return nil }
+            length = UInt64(header[2]) << 8 | UInt64(header[3])
+            offset = 4
+        } else if length == 127 {
+            guard header.count >= 10 else { return nil }
+            length = (2..<10).reduce(UInt64(0)) { $0 << 8 | UInt64(header[$1]) }
+            offset = 10
+        }
+        guard length <= 16 * 1024 * 1024 else {
+            buffer.removeAll()
+            return Frame(fin: true, opcode: 0x8, payload: Data())
+        }
+        var mask = [UInt8]()
+        if masked {
+            guard header.count >= offset + 4 else { return nil }
+            mask = Array(header[offset..<(offset + 4)])
+            offset += 4
+        }
+        let total = offset + Int(length)
+        guard buffer.count >= total else { return nil }
+        let start = buffer.startIndex
+        var payload = [UInt8](buffer[(start + offset)..<(start + total)])
+        if masked {
+            for index in payload.indices { payload[index] ^= mask[index & 3] }
+        }
+        buffer = Data(buffer.dropFirst(total))
+        return Frame(fin: fin, opcode: opcode, payload: Data(payload))
+    }
+
+    static func encode(opcode: UInt8, payload: Data) -> Data {
+        var frame = Data([0x80 | opcode])
+        let count = payload.count
+        if count < 126 {
+            frame.append(UInt8(count))
+        } else if count <= 0xFFFF {
+            frame.append(126)
+            frame.append(UInt8(count >> 8))
+            frame.append(UInt8(count & 0xFF))
+        } else {
+            frame.append(127)
+            for shift in stride(from: 56, through: 0, by: -8) {
+                frame.append(UInt8((UInt64(count) >> UInt64(shift)) & 0xFF))
+            }
+        }
+        frame.append(payload)
+        return frame
+    }
+}
+
 /// Shares one display of this Mac to the LAN web page and injects the page's mouse and keyboard
 /// events with CGEvent. Requires Screen Recording (to capture) and Accessibility (to post events).
 /// The app is not sandboxed (see InterviewAssistant.entitlements), which CGEvent posting needs;
@@ -196,6 +396,13 @@ final class MacRemoteDesktopService {
     private var pressedButtons: Set<String> = []
     private var lastPoint: CGPoint?
     private var lastDown: (time: TimeInterval, point: CGPoint, button: String, count: Int)?
+
+    /// Continuous capture used by WebSocket viewers (HTTP fallback viewers use `captureJPEG`).
+    let streamer = MacScreenStreamer()
+    private var streamViewers = 0
+    private var streamChain: Task<Void, Never>?
+    /// Viewers currently controlling this Mac; while any are, the pointer is not streamed.
+    private var controllers: Set<String> = []
 
     // MARK: Permissions
 
@@ -264,6 +471,61 @@ final class MacRemoteDesktopService {
         shareAudio = false
         lastDown = nil
         lastPoint = nil
+        controllers.removeAll()
+        streamViewers = 0
+        enqueueStream { await $0.stop() }
+    }
+
+    // MARK: Streaming
+
+    func viewerConnected() {
+        streamViewers += 1
+        if streamViewers == 1 { restartStream() }
+    }
+
+    func viewerDisconnected(id: String) {
+        streamViewers = max(0, streamViewers - 1)
+        setControlling(false, id: id)
+        if streamViewers == 0 { enqueueStream { await $0.stop() } }
+    }
+
+    func setControlling(_ active: Bool, id: String) {
+        let wasEmpty = controllers.isEmpty
+        if active { controllers.insert(id) } else { controllers.remove(id) }
+        guard wasEmpty != controllers.isEmpty else { return }
+        let showsCursor = controllers.isEmpty
+        enqueueStream { await $0.setShowsCursor(showsCursor) }
+    }
+
+    private func restartStream() {
+        guard isEnabled, streamViewers > 0, Self.screenRecordingGranted else { return }
+        let displayID = currentDisplayID()
+        let scale = Self.pixelScale(for: displayID)
+        let showsCursor = controllers.isEmpty
+        enqueueStream { streamer in
+            do {
+                try await streamer.start(displayID: displayID, pixelScale: scale, showsCursor: showsCursor)
+            } catch {
+                NSLog("[RemoteDesktop] stream start failed: %@", error.localizedDescription)
+            }
+        }
+    }
+
+    /// Runs stream operations one after another so start, stop and reconfiguration never race.
+    private func enqueueStream(_ operation: @escaping @Sendable (MacScreenStreamer) async -> Void) {
+        let previous = streamChain
+        let streamer = self.streamer
+        streamChain = Task {
+            await previous?.value
+            await operation(streamer)
+        }
+    }
+
+    /// Pixels per point of the display (2 on Retina), so the stream matches its real sharpness.
+    private static func pixelScale(for displayID: CGDirectDisplayID) -> CGFloat {
+        let key = NSDeviceDescriptionKey("NSScreenNumber")
+        let screen = NSScreen.screens.first { ($0.deviceDescription[key] as? NSNumber)?.uint32Value == displayID }
+        return screen?.backingScaleFactor ?? 2
     }
 
     /// Releases any mouse button still held by the remote side (e.g. the page was closed mid-drag).
@@ -322,18 +584,13 @@ final class MacRemoteDesktopService {
         guard let display = content.displays.first(where: { $0.displayID == displayID }) ?? content.displays.first else {
             throw RemoteDesktopError.noDisplay
         }
-        // SCDisplay width/height are in points; the frame is normalized by the page, so the pixel
-        // size only affects sharpness. Cap the long edge to keep the LAN stream responsive.
-        let scale = min(1.5, 1920 / max(1, CGFloat(max(display.width, display.height))))
-        let configuration = SCStreamConfiguration()
-        configuration.width = max(1, Int(CGFloat(display.width) * scale))
-        configuration.height = max(1, Int(CGFloat(display.height) * scale))
-        configuration.showsCursor = true
+        // The page normalizes coordinates, so the pixel size only affects sharpness.
+        let configuration = MacScreenStreamer.configuration(for: display, pixelScale: Self.pixelScale(for: displayID), showsCursor: controllers.isEmpty)
         configuration.captureResolution = .best
         let filter = SCContentFilter(display: display, excludingWindows: [])
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
         let representation = NSBitmapImageRep(cgImage: image)
-        guard let data = representation.representation(using: .jpeg, properties: [.compressionFactor: 0.62]) else {
+        guard let data = representation.representation(using: .jpeg, properties: [.compressionFactor: MacScreenStreamer.jpegQuality]) else {
             throw RemoteDesktopError.encodingFailed
         }
         return data
@@ -397,7 +654,8 @@ final class MacRemoteDesktopService {
         case "down":
             guard let point = point(for: command) else { return .invalidCommand }
             let button = normalizedButton(command.button)
-            let clicks = clickCount(button: button, at: point)
+            let clicks = command.clicks.map { min(max($0, 1), 3) } ?? clickCount(button: button, at: point)
+            if command.clicks != nil { lastDown = (ProcessInfo.processInfo.systemUptime, point, button, clicks) }
             pressedButtons.insert(button)
             lastPoint = point
             return post(mouseType(button: button, down: true), at: point, button: button, flags: command.modifierFlags, clickState: clicks)
@@ -406,7 +664,7 @@ final class MacRemoteDesktopService {
             guard let point = point(for: command) ?? lastPoint else { return .invalidCommand }
             pressedButtons.remove(button)
             lastPoint = point
-            let clicks = lastDown?.button == button ? lastDown?.count ?? 1 : 1
+            let clicks = command.clicks.map { min(max($0, 1), 3) } ?? (lastDown?.button == button ? lastDown?.count ?? 1 : 1)
             return post(mouseType(button: button, down: false), at: point, button: button, flags: command.modifierFlags, clickState: clicks)
         case "wheel":
             return postScroll(command)
@@ -427,9 +685,13 @@ final class MacRemoteDesktopService {
             guard let index = command.index, ids.indices.contains(index) else { return .invalidCommand }
             releaseHeldInput()
             selectedDisplayID = ids[index]
+            if streamViewers > 0 { restartStream() }
             return nil
         case "release":
             releaseHeldInput()
+            return nil
+        case "control":
+            // Handled by the transport, which knows which viewer sent it (see TCPLineServer).
             return nil
         default:
             return .invalidCommand
@@ -587,64 +849,26 @@ final class MacRemoteDesktopService {
 
     // MARK: Web page
 
+    /// The remote-control page shared with the Windows app (shared/remote-control/remote-control.html,
+    /// copied in by scripts/sync_remote_page.py).
     static func webPage(token: String, chinese: Bool) -> String {
-        let strings: [String: String] = chinese ? [
-            "title": "局域网远程控制",
-            "waiting": "等待电脑开始共享…",
-            "connected": "已连接 · 点击画面开始控制",
-            "controlling": "控制中 · 鼠标移出蓝框即释放",
-            "fullscreenHint": "全屏中 · 点击画面开始控制，按 Esc 退出全屏",
-            "offline": "连接已断开，正在重试…",
-            "closed": "会话已结束",
-            "exit": "结束面试",
-            "fullscreen": "全屏",
-            "display": "切换显示器",
-            "hint": "点击蓝框内画面开始控制；鼠标移出蓝框即释放控制。支持 Ctrl/⌘+C、Ctrl/⌘+V 自动同步剪贴板。",
-            "accessibility_permission_missing": "Mac 尚未授予“辅助功能”权限，无法控制鼠标和键盘。请在 Mac 上打开 系统设置 → 隐私与安全性 → 辅助功能，允许 InterviewAssistant；若已允许仍无效，请完全退出并重新打开 App。",
-            "screen_recording_permission_missing": "Mac 尚未授予“屏幕录制”权限，无法显示画面。请在 系统设置 → 隐私与安全性 → 屏幕与系统录音 中允许 InterviewAssistant，然后完全退出并重新打开 App。",
-            "remote_control_disabled": "远程控制已关闭或会话已结束。",
-            "invalid_command": "Mac 无法识别这次输入。",
-            "input_injection_failed": "Mac 拒绝了这次输入注入，请检查辅助功能权限后重启 App。",
-            "unauthorized": "链接无效或已过期，请在 Mac 上重新扫码。",
-            "clipboardCopied": "已将 Mac 剪贴板同步到本机",
-            "clipboardTap": "Mac 剪贴板已更新。浏览器限制自动写入：再按一次 Ctrl/⌘+C 或点击此提示即可复制到本机。",
-            "clipboardPermission": "浏览器未授予剪贴板权限；请使用 Ctrl/⌘+V 粘贴（会自动同步到 Mac）。"
-        ] : [
-            "title": "LAN Remote Control",
-            "waiting": "Waiting for the Mac to start sharing…",
-            "connected": "Connected · click the screen to take control",
-            "controlling": "Controlling · move outside the blue frame to release",
-            "fullscreenHint": "Fullscreen · click the screen to take control, Esc to exit",
-            "offline": "Connection lost, retrying…",
-            "closed": "Session ended",
-            "exit": "End interview",
-            "fullscreen": "Fullscreen",
-            "display": "Switch display",
-            "hint": "Click inside the blue frame to take control; move outside it to release. Ctrl/⌘+C and Ctrl/⌘+V sync the clipboard automatically.",
-            "accessibility_permission_missing": "The Mac has not granted Accessibility permission, so mouse and keyboard input cannot be injected. On the Mac open System Settings → Privacy & Security → Accessibility and allow InterviewAssistant. If it is already allowed, fully quit and reopen the app.",
-            "screen_recording_permission_missing": "The Mac has not granted Screen Recording permission. Allow InterviewAssistant in System Settings → Privacy & Security → Screen & System Audio Recording, then fully quit and reopen the app.",
-            "remote_control_disabled": "Remote control is off or the session has ended.",
-            "invalid_command": "The Mac did not understand this input.",
-            "input_injection_failed": "The Mac rejected the injected input. Check Accessibility permission and restart the app.",
-            "unauthorized": "This link is invalid or expired. Scan the QR code on the Mac again.",
-            "clipboardCopied": "Mac clipboard copied to this device",
-            "clipboardTap": "The Mac clipboard changed. The browser blocks automatic writes here: press Ctrl/⌘+C again or click this message to copy it to this device.",
-            "clipboardPermission": "The browser did not allow clipboard access; paste with Ctrl/⌘+V (it syncs to the Mac automatically)."
-        ]
-        let json = (try? JSONSerialization.data(withJSONObject: strings))
-            .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         let tokenJSON = (try? JSONSerialization.data(withJSONObject: [token]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
-        return page
+        return sharedPageTemplate
             .replacingOccurrences(of: "__LANG__", with: chinese ? "zh-CN" : "en")
-            .replacingOccurrences(of: "__TITLE__", with: strings["title"] ?? "")
+            .replacingOccurrences(of: "__PLATFORM__", with: "mac")
+            .replacingOccurrences(of: "__API__", with: "/remote")
             .replacingOccurrences(of: "__TOKEN_JSON__", with: tokenJSON)
-            .replacingOccurrences(of: "__I18N__", with: json)
     }
 
-    /// The page is a raw string so JavaScript needs no Swift escaping.
-    private static let page = #"""
-    <!doctype html><html lang="__LANG__"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>__TITLE__</title>
+    static let sharedPageTemplate = #"""
+    <!doctype html><html lang="__LANG__"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Remote Control</title>
+    <!--
+      Shared LAN remote-control page for the macOS and Windows apps.
+      Source of truth: shared/remote-control/remote-control.html
+      After editing, run: python3 scripts/sync_remote_page.py
+      Placeholders (each wrapped in two underscores): LANG (zh-CN/en), PLATFORM (mac/windows), API (route prefix), TOKEN_JSON.
+    -->
     <style>
     *{box-sizing:border-box}html,body{margin:0;height:100%;background:#0c1220;color:#f7f9ff;font:14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overscroll-behavior:none}
     main{display:flex;flex-direction:column;height:100vh;max-width:1920px;margin:auto;padding:10px;gap:8px}
@@ -653,8 +877,8 @@ final class MacRemoteDesktopService {
     .hint{color:#71809b;font-size:12px;margin-top:3px}.actions{display:flex;gap:8px}
     .actions button{border:0;border-radius:10px;padding:9px 12px;background:#202c43;color:#fff;font-weight:600;cursor:pointer}.actions button:hover{background:#2a3958}
     .exit{background:#4a1e2a!important;color:#ffb8c3!important}
-    .notice{display:none;border-radius:10px;padding:10px 12px;background:#3b2a12;color:#ffd79a;font-size:13px;line-height:1.45}.notice.show{display:block}.notice.error{background:#431b25;color:#ffc2cc}
-    .screen{position:relative;flex:1;min-height:220px;background:#03060c;border:2px solid #326cff;border-radius:14px;overflow:hidden;touch-action:none;outline:none;transition:border-color .15s,box-shadow .15s}
+    .notice{display:none;border-radius:10px;padding:10px 12px;background:#3b2a12;color:#ffd79a;font-size:13px;line-height:1.45;word-break:break-word}.notice.show{display:block}.notice.error{background:#431b25;color:#ffc2cc}
+    .screen{position:relative;flex:1;min-height:220px;background:#03060c;border:2px solid #326cff;border-radius:14px;overflow:hidden;touch-action:none;outline:none;transition:border-color .15s,box-shadow .15s;cursor:default}
     .screen.controlling{border-color:#5d95ff;box-shadow:0 0 0 3px #326cff55,inset 0 0 0 1px #8fb4ff55}
     .screen img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none;pointer-events:none}
     .badge{position:absolute;left:50%;top:10px;transform:translateX(-50%);padding:5px 12px;border-radius:999px;background:#0c1220cc;color:#cfe0ff;font-size:12px;pointer-events:none;opacity:0;transition:opacity .2s;white-space:nowrap}
@@ -665,67 +889,156 @@ final class MacRemoteDesktopService {
     .bridge{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;resize:none;pointer-events:none}
     @media(max-width:650px){.hint{display:none}.top h2{font-size:15px}}
     </style></head><body><main>
-    <div class="top"><div><h2>__TITLE__</h2><div class="status"><span id="dot" class="dot"></span><span id="status"></span></div><div id="hint" class="hint"></div></div>
+    <div class="top"><div><h2 id="title"></h2><div class="status"><span id="dot" class="dot"></span><span id="status"></span></div><div id="hint" class="hint"></div></div>
     <div class="actions"><button id="display" style="display:none"></button><button id="full"></button><button id="exit" class="exit"></button></div></div>
     <div id="notice" class="notice"></div>
     <div id="screen" class="screen" tabindex="-1"><img id="frame" alt=""><div id="badge" class="badge"></div></div>
     </main><div id="toast" class="toast"></div><textarea id="bridge" class="bridge" aria-hidden="true" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
     <script>
     (()=>{
-    const T=__I18N__,token=(__TOKEN_JSON__)[0],q='token='+encodeURIComponent(token);
+    const P={lang:'__LANG__',platform:'__PLATFORM__',api:'__API__',token:(__TOKEN_JSON__)[0]};
+    const I18N={
+    zh:{title:'局域网远程控制',waiting:'等待电脑开始共享…',connected:'已连接 · 点击画面开始控制',controlling:'控制中 · 鼠标移出蓝框即释放',fullscreenHint:'全屏中 · 点击画面开始控制，按 Esc 退出全屏',offline:'连接已断开，正在重试…',closed:'会话已结束',exit:'结束面试',fullscreen:'全屏',display:'切换显示器',
+    hint:'点击蓝框内画面开始控制；鼠标移出蓝框即释放控制。Ctrl/⌘+C、Ctrl/⌘+V 自动同步剪贴板。',
+    accessibility_permission_missing:'Mac 尚未授予“辅助功能”权限，无法控制鼠标和键盘。请在 Mac 上打开 系统设置 → 隐私与安全性 → 辅助功能，允许 InterviewAssistant；若已允许仍无效，请移除后重新添加，并完全退出、重新打开 App。',
+    screen_recording_permission_missing:'Mac 尚未授予“屏幕录制”权限，无法显示画面。请在 系统设置 → 隐私与安全性 → 屏幕与系统录音 中允许 InterviewAssistant，然后完全退出并重新打开 App。',
+    remote_control_disabled:'远程控制已关闭或会话已结束。',invalid_command:'电脑无法识别这次输入。',
+    input_injection_failed_mac:'Mac 拒绝了这次输入注入，请检查辅助功能权限后重启 App。',
+    input_injection_failed_windows:'Windows 拒绝了这次输入。如果正在操作的窗口以管理员身份运行，请也以管理员身份运行 Interview AI。',
+    unauthorized:'链接无效或已过期，请在电脑上重新扫码。',clipboardCopied:'已将远程剪贴板同步到本机',
+    clipboardTap:'远程剪贴板已更新。浏览器限制自动写入：再按一次 Ctrl/⌘+C 或点击此提示即可复制到本机。'},
+    en:{title:'LAN Remote Control',waiting:'Waiting for the computer to start sharing…',connected:'Connected · click the screen to take control',controlling:'Controlling · move outside the blue frame to release',fullscreenHint:'Fullscreen · click the screen to take control, Esc to exit',offline:'Connection lost, retrying…',closed:'Session ended',exit:'End interview',fullscreen:'Fullscreen',display:'Switch display',
+    hint:'Click inside the blue frame to take control; move outside it to release. Ctrl/⌘+C and Ctrl/⌘+V sync the clipboard automatically.',
+    accessibility_permission_missing:'The Mac has not granted Accessibility permission, so mouse and keyboard input cannot be injected. On the Mac open System Settings → Privacy & Security → Accessibility and allow InterviewAssistant. If it is already allowed, remove it, add it again, then fully quit and reopen the app.',
+    screen_recording_permission_missing:'The Mac has not granted Screen Recording permission. Allow InterviewAssistant in System Settings → Privacy & Security → Screen & System Audio Recording, then fully quit and reopen the app.',
+    remote_control_disabled:'Remote control is off or the session has ended.',invalid_command:'The computer did not understand this input.',
+    input_injection_failed_mac:'The Mac rejected the injected input. Check Accessibility permission and restart the app.',
+    input_injection_failed_windows:'Windows rejected the input. If the window you are controlling runs as administrator, run Interview AI as administrator too.',
+    unauthorized:'This link is invalid or expired. Scan the QR code on the computer again.',clipboardCopied:'Remote clipboard copied to this device',
+    clipboardTap:'The remote clipboard changed. The browser blocks automatic writes here: press Ctrl/⌘+C again or click this message to copy it to this device.'}};
+    const T=I18N[P.lang.startsWith('zh')?'zh':'en'];
+    T.input_injection_failed=P.platform==='mac'?T.input_injection_failed_mac:T.input_injection_failed_windows;
+    const q='token='+encodeURIComponent(P.token);
     const $=id=>document.getElementById(id),frame=$('frame'),screen=$('screen'),bridge=$('bridge'),statusEl=$('status'),dot=$('dot'),notice=$('notice'),badge=$('badge'),toast=$('toast');
-    $('hint').textContent=T.hint;$('full').textContent='⛶ '+T.fullscreen;$('exit').textContent=T.exit;$('display').textContent='🖥 '+T.display;
+    document.title=T.title;$('title').textContent=T.title;$('hint').textContent=T.hint;$('full').textContent='⛶ '+T.fullscreen;$('exit').textContent=T.exit;$('display').textContent='🖥 '+T.display;
     const isMacClient=/Mac|iPhone|iPad|iPod/.test(navigator.platform||navigator.userAgent||'');
-    let controlling=false,closed=false,state={active:false,inputReady:false,screenRecording:true},inputError='',clipSeq=-1,remoteClip=null,remoteClipAt=0,pendingCopy=null,lastPointer=null,frameLoading=false,composing=false,offline=false,pulling=false,needsGesture=false;
+    let controlling=false,closed=false,offline=false,state={active:false,inputReady:true,screenRecording:true},inputError='';
+    let clipSeq=-1,remoteClip=null,remoteClipAt=0,pendingCopy=null,pulling=false,needsGesture=false,composing=false,lastPointer=null;
     const held=new Set();
 
     // ---------- status / notices ----------
     function render(){
       let text,cls='dot';
-      if(closed){text=T.closed}
-      else if(offline){text=T.offline}
-      else if(!state.active){text=T.waiting}
+      if(closed)text=T.closed;
+      else if(offline)text=T.offline;
+      else if(!state.active)text=T.waiting;
       else if(controlling){text=T.controlling;cls='dot live'}
       else if(isFullscreen()){text=T.fullscreenHint;cls='dot ok'}
       else{text=T.connected;cls='dot ok'}
       statusEl.textContent=text;dot.className=cls;
-      let msg='',err=false;
-      if(state.active&&state.screenRecording===false){msg=T.screen_recording_permission_missing;err=true}
-      else if(state.active&&state.inputReady===false){msg=T.accessibility_permission_missing+(state.appPath?' ['+state.appPath+(state.adHocSigned?' · ad-hoc':'')+']':'');err=true}
-      else if(inputError&&T[inputError]){msg=T[inputError];err=true}
-      notice.textContent=msg;notice.className='notice'+(msg?' show':'')+(err?' error':'');
+      let msg='';
+      if(inputError==='unauthorized')msg=T.unauthorized;
+      else if(state.active&&state.screenRecording===false)msg=T.screen_recording_permission_missing;
+      else if(state.active&&state.inputReady===false)msg=T.accessibility_permission_missing+(state.appPath?' ['+state.appPath+(state.adHocSigned?' · ad-hoc':'')+']':'');
+      else if(inputError&&T[inputError])msg=T[inputError];
+      notice.textContent=msg;notice.className='notice'+(msg?' show error':'');
       badge.textContent=controlling?T.controlling:(isFullscreen()?T.fullscreenHint:'');
       badge.classList.toggle('show',controlling||isFullscreen());
       screen.classList.toggle('controlling',controlling);
     }
     let toastTimer=0;
     function showToast(text,onClick){toast.textContent=text;toast.className='toast show'+(onClick?' action':'');toast.onclick=onClick?(e=>{e.stopPropagation();onClick()}):null;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.className='toast',onClick?9000:2200)}
-
-    async function refreshStatus(){
-      if(closed)return;
-      try{
-        const r=await fetch('/remote/status?'+q,{cache:'no-store'});
-        if(r.status===401||r.status===403){state={active:false};inputError='unauthorized';render();setTimeout(refreshStatus,2000);return}
-        const s=await r.json();state=s;offline=false;
-        if(s.inputReady&&inputError==='accessibility_permission_missing')inputError='';
-        const sel=$('display');sel.style.display=(s.displays&&s.displays.length>1)?'':'none';
-        if(s.displays&&s.displays.length>1)sel.textContent='🖥 '+T.display+' '+((s.display||0)+1)+'/'+s.displays.length;
-        if(clipSeq<0)clipSeq=s.clipboardSeq;
-        else if(s.clipboardSeq!==clipSeq&&!pulling){clipSeq=s.clipboardSeq;if(controlling)pullClipboard(false)}
-        if(s.active&&!frameLoading)loadFrame();
-      }catch{offline=true}
-      render();setTimeout(refreshStatus,800);
+    function applyStatus(s){
+      state=s;offline=false;
+      if(s.inputReady&&inputError==='accessibility_permission_missing')inputError='';
+      const sel=$('display'),n=(s.displays||[]).length;sel.style.display=n>1?'':'none';
+      if(n>1)sel.textContent='🖥 '+T.display+' '+((s.display||0)+1)+'/'+n;
+      if(clipSeq<0)clipSeq=s.clipboardSeq;
+      else if(s.clipboardSeq!==clipSeq&&!pulling){clipSeq=s.clipboardSeq;if(controlling)pullClipboard(false)}
+      render();
     }
 
     // ---------- frames ----------
-    function loadFrame(){if(closed||!state.active){frameLoading=false;return}frameLoading=true;frame.src='/remote/frame?'+q+'&t='+Date.now()}
-    frame.onload=()=>setTimeout(loadFrame,40);
-    frame.onerror=()=>setTimeout(loadFrame,700);
+    // Frames arrive as binary WebSocket messages. Only the newest frame is decoded; frames that
+    // arrive while one is still decoding replace each other, so the picture never lags behind.
+    let frameURL=null,decoding=false,pendingBlob=null;
+    function showFrame(blob){
+      if(decoding){pendingBlob=blob;return}
+      decoding=true;const url=URL.createObjectURL(blob);
+      frame.onload=frame.onerror=()=>{if(frameURL)URL.revokeObjectURL(frameURL);frameURL=url;decoding=false;if(pendingBlob){const b=pendingBlob;pendingBlob=null;showFrame(b)}};
+      frame.src=url;
+    }
+
+    // ---------- transport: WebSocket, HTTP polling as fallback ----------
+    let ws=null,wsReady=false,wsFailures=0,httpMode=false;
+    function connect(){
+      if(closed||httpMode)return;
+      let socket;
+      try{socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+P.api+'/ws?'+q)}catch{startHttp();return}
+      ws=socket;socket.binaryType='blob';
+      socket.onopen=()=>{wsReady=true;wsFailures=0;offline=false;sendNow({type:'control',active:controlling});flushQueue();render()};
+      socket.onmessage=e=>{
+        if(typeof e.data!=='string'){showFrame(e.data);return}
+        let m;try{m=JSON.parse(e.data)}catch{return}
+        if(m.type==='status')applyStatus(m);
+        else if(m.type==='error'){inputError=m.error||'';if(m.error==='accessibility_permission_missing')state.inputReady=false;render()}
+        else if(m.type==='ok'&&inputError&&inputError!=='unauthorized'){inputError='';render()}
+      };
+      socket.onclose=()=>{
+        const wasOpen=wsReady;wsReady=false;if(ws===socket)ws=null;if(closed)return;
+        if(!wasOpen&&++wsFailures>=3){startHttp();return}
+        offline=true;render();setTimeout(connect,wasOpen?300:800);
+      };
+    }
+    function sendNow(ev){if(wsReady&&ws){ws.send(JSON.stringify({events:[ev]}));return true}return false}
+
+    // Fallback for networks or browsers that block WebSockets: ordered HTTP batches and frame polling.
+    let queue=[],sending=false;
+    function startHttp(){if(httpMode)return;httpMode=true;refreshStatus();loadFrame()}
+    async function refreshStatus(){
+      if(closed)return;
+      try{
+        const r=await fetch(P.api+'/status?'+q,{cache:'no-store'});
+        if(r.status===401||r.status===403){inputError='unauthorized';state={active:false};render()}
+        else applyStatus(await r.json());
+      }catch{offline=true;render()}
+      setTimeout(refreshStatus,800);
+    }
+    function loadFrame(){if(closed)return;frame.onload=()=>setTimeout(loadFrame,30);frame.onerror=()=>setTimeout(loadFrame,700);frame.src=P.api+'/frame?'+q+'&t='+Date.now()}
+    async function flushHttp(){
+      if(sending||!queue.length)return;sending=true;
+      const batch=queue.splice(0,queue.length);
+      try{
+        const r=await fetch(P.api+'/input?'+q,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({events:batch})});
+        let j={};try{j=await r.json()}catch{}
+        const prev=inputError;inputError=(!r.ok||j.ok===false)?(j.error||'input_injection_failed'):'';
+        if(inputError==='accessibility_permission_missing')state.inputReady=false;
+        if(prev!==inputError)render();
+      }catch{offline=true;render()}
+      sending=false;if(queue.length)flushHttp();
+    }
+    function flushQueue(){
+      if(wsReady&&ws){if(queue.length){ws.send(JSON.stringify({events:queue.splice(0,queue.length)}))}return}
+      if(httpMode)flushHttp();
+    }
+    // Pointer moves are coalesced to one per animation frame; everything else is sent at once, in order.
+    let pendingMove=null,moveScheduled=false;
+    function send(ev){
+      if(ev.type==='move'){pendingMove=ev;if(!moveScheduled){moveScheduled=true;requestAnimationFrame(()=>{moveScheduled=false;if(pendingMove){const m=pendingMove;pendingMove=null;send2(m)}})}return}
+      if(pendingMove){const m=pendingMove;pendingMove=null;send2(m)}
+      send2(ev);
+    }
+    function send2(ev){
+      const last=queue[queue.length-1];
+      if(ev.type==='wheel'&&last&&last.type==='wheel'){last.dx+=ev.dx;last.dy+=ev.dy;last.x=ev.x;last.y=ev.y}
+      else queue.push(ev);
+      flushQueue();
+    }
 
     // ---------- coordinates ----------
-    // Maps a pointer to normalized coordinates of the *visible image content*, excluding the
-    // object-fit:contain letterbox. Returns null over the black bars. clientX/Y and the element
-    // rect are both CSS pixels, so browser zoom and device pixel ratio cancel out.
+    // Normalized coordinates of the visible image content, excluding the object-fit:contain
+    // letterbox (null over the black bars). Client coordinates and the element rect are both CSS
+    // pixels, so browser zoom and device pixel ratio cancel out.
     function point(e){
       const r=frame.getBoundingClientRect(),nw=frame.naturalWidth,nh=frame.naturalHeight;
       if(!nw||!nh||!r.width||!r.height)return null;
@@ -735,67 +1048,70 @@ final class MacRemoteDesktopService {
       return{x,y};
     }
 
-    // ---------- input queue (ordered, one request in flight, moves coalesced) ----------
-    let queue=[],sending=false;
-    function send(ev){
-      const last=queue[queue.length-1];
-      if(ev.type==='move'&&last&&last.type==='move'){queue[queue.length-1]=ev}
-      else if(ev.type==='wheel'&&last&&last.type==='wheel'){last.dx+=ev.dx;last.dy+=ev.dy;last.x=ev.x;last.y=ev.y}
-      else queue.push(ev);
-      flush();
-    }
-    async function flush(){
-      if(sending||!queue.length)return;sending=true;
-      const batch=queue.splice(0,queue.length);
-      try{
-        const r=await fetch('/remote/input?'+q,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({events:batch})});
-        let j={};try{j=await r.json()}catch{}
-        const prev=inputError;inputError=(!r.ok||j.ok===false)?(j.error||'input_injection_failed'):'';
-        if(inputError==='accessibility_permission_missing')state.inputReady=false;
-        if(prev!==inputError)render();
-      }catch{offline=true;render()}
-      sending=false;if(queue.length)flush();
-    }
+    // ---------- modifiers: map the controller's keyboard to the remote platform ----------
     function mods(e){
-      // Windows/Linux controllers: Ctrl acts as ⌘ on the Mac so Ctrl+C / Ctrl+V / Ctrl+Z work as expected.
-      return isMacClient?{meta:e.metaKey,ctrl:e.ctrlKey,alt:e.altKey,shift:e.shiftKey}:{meta:e.ctrlKey,ctrl:false,alt:e.altKey,shift:e.shiftKey};
+      if(P.platform==='mac')return isMacClient?{meta:e.metaKey,ctrl:e.ctrlKey,alt:e.altKey,shift:e.shiftKey}:{meta:e.ctrlKey,ctrl:false,alt:e.altKey,shift:e.shiftKey};
+      return isMacClient?{ctrl:e.metaKey||e.ctrlKey,meta:false,alt:e.altKey,shift:e.shiftKey}:{ctrl:e.ctrlKey,meta:e.metaKey,alt:e.altKey,shift:e.shiftKey};
     }
-    function btn(e){return e.button===2?'right':e.button===1?'middle':'left'}
+    function primaryMods(){return P.platform==='mac'?{meta:true}:{ctrl:true}}
+    function primaryPressed(e){return(isMacClient?e.metaKey&&!e.ctrlKey:e.ctrlKey&&!e.metaKey)&&!e.altKey}
 
     // ---------- control state ----------
     function activate(){
       if(controlling||closed||!state.active)return;
-      controlling=true;bridge.value='';bridge.focus({preventScroll:true});render();
+      controlling=true;bridge.value='';bridge.focus({preventScroll:true});send({type:'control',active:true});render();
       if(window.isSecureContext&&navigator.clipboard&&navigator.clipboard.readText){navigator.clipboard.readText().then(t=>{if(t)send({type:'clipboard',text:t})}).catch(()=>{})}
     }
     function release(){
       if(!controlling)return;
-      for(const b of held){const p=lastPointer||{x:0,y:0};send({type:'up',button:b,x:p.x,y:p.y})}
-      held.clear();controlling=false;bridge.blur();render();
+      const p=lastPointer||{x:0,y:0};
+      for(const b of held)send({type:'up',button:b,x:p.x,y:p.y});
+      held.clear();suppress=0;controlling=false;send({type:'control',active:false});bridge.blur();render();
+    }
+
+    // ---------- mouse ----------
+    // Buttons are tracked from the `buttons` bitmask of every pointer and mouse event rather than from
+    // pointerdown/pointerup alone: physical touchpad buttons (e.g. ThinkPad TrackPoint keys) and a
+    // second button pressed while another is held only show up as a bitmask change.
+    const BUTTONS=[[1,'left'],[2,'right'],[4,'middle']];
+    let suppress=0,lastClick={button:'',time:0,x:0,y:0,count:0};
+    function clickCount(button,e){
+      const now=performance.now(),near=Math.abs(e.clientX-lastClick.x)<6&&Math.abs(e.clientY-lastClick.y)<6;
+      const count=(lastClick.button===button&&now-lastClick.time<500&&near)?Math.min(lastClick.count+1,3):1;
+      lastClick={button,time:now,x:e.clientX,y:e.clientY,count};return count;
+    }
+    function syncButtons(e){
+      if(!controlling)return;
+      const mask=(e.buttons|0);suppress&=mask;
+      const p=point(e);if(p)lastPointer=p;const at=p||lastPointer;if(!at)return;
+      for(const[bit,name]of BUTTONS){
+        const pressed=(mask&bit)!==0&&(suppress&bit)===0;
+        if(pressed&&!held.has(name)){held.add(name);send(Object.assign({type:'down',button:name,x:at.x,y:at.y,clicks:clickCount(name,e)},mods(e)))}
+        else if(!pressed&&held.has(name)){held.delete(name);send(Object.assign({type:'up',button:name,x:at.x,y:at.y,clicks:lastClick.button===name?lastClick.count:1},mods(e)))}
+      }
     }
     screen.addEventListener('pointerdown',e=>{
       e.preventDefault();
-      if(!controlling){activate();return} // the activating click is not forwarded
-      bridge.focus({preventScroll:true});
-      const p=point(e);if(!p)return;lastPointer=p;const b=btn(e);held.add(b);
-      send(Object.assign({type:'down',button:b,x:p.x,y:p.y},mods(e)));
+      if(!controlling){activate();suppress=e.buttons|0;return} // the activating click is not forwarded
+      bridge.focus({preventScroll:true});syncButtons(e);
     });
+    screen.addEventListener('mousedown',e=>{e.preventDefault();syncButtons(e)});
     screen.addEventListener('pointermove',e=>{
-      if(!controlling)return;const p=point(e);if(!p)return;lastPointer=p;
+      if(!controlling)return;
+      syncButtons(e);
+      const p=point(e);if(!p)return;lastPointer=p;
       send(Object.assign({type:'move',x:p.x,y:p.y},mods(e)));
     });
-    window.addEventListener('pointerup',e=>{
-      if(!controlling)return;const b=btn(e);if(!held.has(b))return;held.delete(b);
-      const p=point(e)||lastPointer;if(!p)return;
-      send(Object.assign({type:'up',button:b,x:p.x,y:p.y},mods(e)));
-    });
-    screen.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'||e.pointerType==='pen')release()});
+    window.addEventListener('pointerup',syncButtons);
+    window.addEventListener('mouseup',syncButtons);
+    screen.addEventListener('pointerleave',e=>{if(e.pointerType!=='touch')release()});
     screen.addEventListener('contextmenu',e=>e.preventDefault());
+    screen.addEventListener('auxclick',e=>e.preventDefault());
     screen.addEventListener('dragstart',e=>e.preventDefault());
     screen.addEventListener('wheel',e=>{
       if(!controlling)return;e.preventDefault();const p=point(e)||lastPointer;
       const unit=e.deltaMode===1?40:e.deltaMode===2?800:1;
-      send(Object.assign({type:'wheel',dx:e.deltaX*unit,dy:e.deltaY*unit},p||{}));
+      send(Object.assign({type:'wheel',dx:e.deltaX*unit,dy:e.deltaY*unit},p||{},mods(e)));
     },{passive:false});
     window.addEventListener('blur',release);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)release()});
@@ -804,8 +1120,8 @@ final class MacRemoteDesktopService {
     function isFullscreen(){return(document.fullscreenElement||document.webkitFullscreenElement)===screen}
     async function toggleFullscreen(){
       try{
-        if(document.fullscreenElement||document.webkitFullscreenElement){await(document.exitFullscreen||document.webkitExitFullscreen).call(document)}
-        else{release();await(screen.requestFullscreen||screen.webkitRequestFullscreen).call(screen);if(navigator.keyboard&&navigator.keyboard.lock){navigator.keyboard.lock().catch(()=>{})}}
+        if(document.fullscreenElement||document.webkitFullscreenElement)await(document.exitFullscreen||document.webkitExitFullscreen).call(document);
+        else{release();await(screen.requestFullscreen||screen.webkitRequestFullscreen).call(screen);if(navigator.keyboard&&navigator.keyboard.lock)navigator.keyboard.lock().catch(()=>{})}
       }catch{}
     }
     $('full').addEventListener('click',toggleFullscreen);
@@ -818,33 +1134,33 @@ final class MacRemoteDesktopService {
     let pasteFallback=0;
     document.addEventListener('keydown',e=>{
       if(!controlling)return;
-      if(e.isComposing||e.key==='Process'||e.keyCode===229||composing)return; // let the local IME compose
+      if(e.isComposing||e.key==='Process'||e.keyCode===229||composing)return; // the local IME composes
       if(MOD_CODES.has(e.code))return;
       const altGraph=e.getModifierState&&e.getModifierState('AltGraph');
       if(altGraph&&e.key&&e.key.length===1){e.preventDefault();send({type:'text',text:e.key});return}
-      const m=mods(e);
-      if(m.meta&&!m.ctrl&&!m.alt&&e.code==='KeyV'){
-        // Let the browser fire a paste event (works on plain HTTP); it carries the local clipboard.
-        clearTimeout(pasteFallback);pasteFallback=setTimeout(()=>send({type:'key',code:'KeyV',meta:true}),350);return;
+      if(primaryPressed(e)&&e.code==='KeyV'){
+        // The browser fires a paste event with the local clipboard (works on plain HTTP too).
+        clearTimeout(pasteFallback);pasteFallback=setTimeout(()=>send(Object.assign({type:'key',code:'KeyV'},primaryMods())),350);return;
       }
-      if(m.meta&&!m.ctrl&&!m.alt&&(e.code==='KeyC'||e.code==='KeyX')){
-        // A previous automatic write was blocked by the browser: this key press is a user gesture,
-        // so the copy event below can put the Mac text on the local clipboard synchronously.
+      if(primaryPressed(e)&&(e.code==='KeyC'||e.code==='KeyX')){
+        // A previous automatic write was blocked: this key press is a user gesture, so the copy
+        // event below can put the remote text on the local clipboard synchronously.
         if(needsGesture&&remoteClip!==null&&Date.now()-remoteClipAt<15000){pendingCopy=remoteClip;needsGesture=false}
-        send({type:'key',code:e.code,meta:true,shift:m.shift});
+        send(Object.assign({type:'key',code:e.code,shift:e.shiftKey},primaryMods()));
         pullClipboard(true);return;
       }
       e.preventDefault();
+      const m=mods(e);
       if(e.key&&e.key.length===1&&!m.meta&&!m.ctrl&&e.code!=='Space'){send({type:'text',text:e.key});return}
       send(Object.assign({type:'key',code:e.code,key:e.key},m));
     },true);
     bridge.addEventListener('compositionstart',()=>{composing=true});
     bridge.addEventListener('compositionend',e=>{composing=false;if(controlling&&e.data)send({type:'text',text:e.data});bridge.value=''});
-    bridge.addEventListener('input',e=>{if(!composing)bridge.value=''});
+    bridge.addEventListener('input',()=>{if(!composing)bridge.value=''});
     document.addEventListener('paste',e=>{
       if(!controlling)return;clearTimeout(pasteFallback);e.preventDefault();
       const text=(e.clipboardData&&e.clipboardData.getData('text/plain'))||'';
-      send(text?{type:'paste',text}:{type:'key',code:'KeyV',meta:true});
+      send(text?{type:'paste',text}:Object.assign({type:'key',code:'KeyV'},primaryMods()));
     });
     document.addEventListener('copy',e=>{
       if(pendingCopy===null)return;
@@ -853,11 +1169,9 @@ final class MacRemoteDesktopService {
     });
     document.addEventListener('cut',e=>{if(controlling)e.preventDefault()});
 
-    // ---------- clipboard: Mac -> this device ----------
+    // ---------- clipboard: remote -> this device ----------
     function writeLocal(text){
-      if(window.isSecureContext&&navigator.clipboard&&navigator.clipboard.writeText){
-        return navigator.clipboard.writeText(text).then(()=>true,()=>execCopy(text));
-      }
+      if(window.isSecureContext&&navigator.clipboard&&navigator.clipboard.writeText)return navigator.clipboard.writeText(text).then(()=>true,()=>execCopy(text));
       return Promise.resolve(execCopy(text));
     }
     function execCopy(text){
@@ -866,27 +1180,24 @@ final class MacRemoteDesktopService {
       bridge.value='';if(controlling)bridge.focus({preventScroll:true});else if(active&&active.focus)active.focus();
       if(!ok)pendingCopy=null;return ok;
     }
-    async function pullClipboard(waitForChange){
-      if(pulling)return;pulling=true;try{await pullClipboardNow(waitForChange)}finally{pulling=false}
-    }
+    async function pullClipboard(waitForChange){if(pulling)return;pulling=true;try{await pullClipboardNow(waitForChange)}finally{pulling=false}}
     async function pullClipboardNow(waitForChange){
-      const start=clipSeq,deadline=Date.now()+(waitForChange?1500:1);
-      let data=null;
+      const start=clipSeq,deadline=Date.now()+(waitForChange?1500:1);let data=null;
       do{
-        try{const r=await fetch('/remote/clipboard?'+q,{cache:'no-store'});if(r.ok)data=await r.json()}catch{}
+        try{const r=await fetch(P.api+'/clipboard?'+q,{cache:'no-store'});if(r.ok)data=await r.json()}catch{}
         if(data&&(!waitForChange||data.seq!==start))break;
-        await new Promise(res=>setTimeout(res,120));
+        await new Promise(res=>setTimeout(res,100));
       }while(Date.now()<deadline);
-      if(!data)return;clipSeq=data.seq;
-      if(!data.text)return;
+      if(!data)return;clipSeq=data.seq;if(!data.text)return;
       remoteClip=data.text;remoteClipAt=Date.now();
       const ok=await writeLocal(data.text);
       if(ok){showToast(T.clipboardCopied);pendingCopy=null;needsGesture=false}
       else{pendingCopy=null;needsGesture=true;showToast(T.clipboardTap,()=>{needsGesture=false;if(execCopy(remoteClip))showToast(T.clipboardCopied)})}
     }
 
-    $('exit').addEventListener('click',async()=>{closed=true;release();try{await fetch('/remote/exit?'+q,{method:'POST'})}catch{}render()});
-    render();refreshStatus();
+    $('exit').addEventListener('click',async()=>{release();closed=true;try{await fetch(P.api+'/exit?'+q,{method:'POST'})}catch{}if(ws)ws.close();render()});
+    render();
+    if('WebSocket' in window)connect();else startHttp();
     })();
     </script></body></html>
     """#

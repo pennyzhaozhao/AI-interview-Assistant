@@ -1,6 +1,7 @@
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Security.Cryptography;
@@ -18,6 +19,7 @@ public sealed class DirectorHostService : IAsyncDisposable
     private string _mode = "director";
     private readonly RemoteDesktopService _remoteDesktop = new();
     private string? _remoteToken;
+    private readonly List<CancellationTokenSource> _remoteSessions = [];
     private int _port = 9999;
 
     public event Action<DirectorPacket>? PacketReceived;
@@ -73,40 +75,69 @@ public sealed class DirectorHostService : IAsyncDisposable
         catch (Exception exception) { StatusChanged?.Invoke($"Host error: {exception.Message}"); }
     }
 
+    private sealed record HttpRequest(string Method, string Target, Dictionary<string, string> Headers, byte[] Body);
+
+    /// <summary>Reads the request head and body as bytes (Content-Length counts bytes, so a
+    /// character-based reader would truncate UTF-8 bodies such as pasted Chinese text).</summary>
+    private static async Task<HttpRequest?> ReadRequestAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        var buffer = new byte[8192];
+        var head = new MemoryStream();
+        var headerEnd = -1;
+        while (headerEnd < 0)
+        {
+            if (head.Length > 64 * 1024) return null;
+            var count = await stream.ReadAsync(buffer, cancellationToken);
+            if (count == 0) return null;
+            head.Write(buffer, 0, count);
+            headerEnd = IndexOf(head.GetBuffer(), (int)head.Length, "\r\n\r\n"u8);
+        }
+        var data = head.GetBuffer();
+        var lines = Encoding.UTF8.GetString(data, 0, headerEnd).Split("\r\n");
+        var parts = lines[0].Split(' ');
+        if (parts.Length < 2) return null;
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in lines.Skip(1))
+        {
+            var colon = line.IndexOf(':');
+            if (colon > 0) headers[line[..colon].Trim()] = line[(colon + 1)..].Trim();
+        }
+        var contentLength = headers.TryGetValue("Content-Length", out var lengthText) && int.TryParse(lengthText, out var length) ? Math.Clamp(length, 0, 32 * 1024 * 1024) : 0;
+        var body = new byte[contentLength];
+        var already = Math.Min(contentLength, (int)head.Length - headerEnd - 4);
+        Array.Copy(data, headerEnd + 4, body, 0, already);
+        var read = already;
+        while (read < contentLength)
+        {
+            var count = await stream.ReadAsync(body.AsMemory(read, contentLength - read), cancellationToken);
+            if (count == 0) break;
+            read += count;
+        }
+        return new HttpRequest(parts[0], parts[1], headers, body);
+    }
+
+    private static int IndexOf(byte[] data, int length, ReadOnlySpan<byte> pattern) => data.AsSpan(0, length).IndexOf(pattern);
+
     private async Task HandleClientAsync(TcpClient client, CancellationToken cancellationToken)
     {
         using (client)
         {
             try
             {
+                client.NoDelay = true;
                 using var stream = client.GetStream();
-                using var reader = new StreamReader(stream, Encoding.UTF8, false, 4096, true);
-                var requestLine = await reader.ReadLineAsync(cancellationToken);
-                if (string.IsNullOrWhiteSpace(requestLine)) return;
-                var parts = requestLine.Split(' ');
-                if (parts.Length < 2) return;
-                var method = parts[0];
-                var target = parts[1];
-                var contentLength = 0;
-                string? line;
-                while (!string.IsNullOrEmpty(line = await reader.ReadLineAsync(cancellationToken)))
-                {
-                    if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase)) int.TryParse(line[15..].Trim(), out contentLength);
-                }
-                var body = "";
-                if (contentLength > 0)
-                {
-                    var buffer = new char[contentLength];
-                    var read = 0;
-                    while (read < contentLength)
-                    {
-                        var count = await reader.ReadAsync(buffer.AsMemory(read, contentLength - read), cancellationToken);
-                        if (count == 0) break;
-                        read += count;
-                    }
-                    body = new string(buffer, 0, read);
-                }
+                var request = await ReadRequestAsync(stream, cancellationToken);
+                if (request is null) return;
+                var method = request.Method;
+                var target = request.Target;
+                var path = target.Split('?')[0];
+                var body = Encoding.UTF8.GetString(request.Body);
 
+                if (path.StartsWith("/api/remote", StringComparison.OrdinalIgnoreCase))
+                {
+                    await HandleRemoteAsync(client, stream, request, path, cancellationToken);
+                    return;
+                }
                 if (method == "GET" && target.StartsWith("/api/state", StringComparison.OrdinalIgnoreCase))
                 {
                     var after = ParseAfter(target);
@@ -143,41 +174,6 @@ public sealed class DirectorHostService : IAsyncDisposable
                     await WriteBinaryResponseAsync(stream, "200 OK", packet.ImageMimeType ?? "image/png", Convert.FromBase64String(packet.ImageBase64), cancellationToken);
                     return;
                 }
-                if (method == "GET" && target.StartsWith("/api/remote/status", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!RemoteAuthorized(target)) { await WriteResponseAsync(stream, "403 Forbidden", "text/plain", "Forbidden", cancellationToken); return; }
-                    await WriteJsonAsync(stream, new { active = _remoteDesktop.IsEnabled, inputReady = true, shareAudio = _remoteDesktop.ShareAudio }, cancellationToken);
-                    return;
-                }
-                if (method == "GET" && target.StartsWith("/api/remote/frame", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!RemoteAuthorized(target) || !_remoteDesktop.IsEnabled) { await WriteResponseAsync(stream, "403 Forbidden", "text/plain", "Remote control is not active", cancellationToken); return; }
-                    await WriteBinaryResponseAsync(stream, "200 OK", "image/jpeg", _remoteDesktop.CaptureJpeg(), cancellationToken);
-                    return;
-                }
-                if (method == "GET" && target.StartsWith("/api/remote/clipboard", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!RemoteAuthorized(target) || !_remoteDesktop.IsEnabled) { await WriteResponseAsync(stream, "403 Forbidden", "text/plain", "Remote control is not active", cancellationToken); return; }
-                    await WriteJsonAsync(stream, new { text = _remoteDesktop.ReadClipboard() }, cancellationToken);
-                    return;
-                }
-                if (method == "POST" && target.StartsWith("/api/remote/input", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!RemoteAuthorized(target) || !_remoteDesktop.IsEnabled) { await WriteResponseAsync(stream, "403 Forbidden", "text/plain", "Remote control is not active", cancellationToken); return; }
-                    var command = JsonSerializer.Deserialize<RemoteInputCommand>(body, JsonOptions) ?? new RemoteInputCommand();
-                    _remoteDesktop.Apply(command);
-                    await WriteJsonAsync(stream, new { ok = true }, cancellationToken);
-                    return;
-                }
-                if (method == "POST" && target.StartsWith("/api/remote/exit", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!RemoteAuthorized(target) || !_remoteDesktop.IsEnabled) { await WriteResponseAsync(stream, "403 Forbidden", "text/plain", "Remote control is not active", cancellationToken); return; }
-                    var packet = new DirectorPacket { Kind = "command", Text = "session:exit" };
-                    Publish(packet);
-                    PacketReceived?.Invoke(packet);
-                    await WriteJsonAsync(stream, new { ok = true }, cancellationToken);
-                    return;
-                }
                 if (method == "POST" && target.StartsWith("/api/send", StringComparison.OrdinalIgnoreCase))
                 {
                     var packet = JsonSerializer.Deserialize<DirectorPacket>(body, JsonOptions) ?? new DirectorPacket();
@@ -205,6 +201,216 @@ public sealed class DirectorHostService : IAsyncDisposable
         }
     }
 
+    // ---------------- Remote control (same API and error codes as the macOS app) ----------------
+
+    private async Task HandleRemoteAsync(TcpClient client, NetworkStream stream, HttpRequest request, string path, CancellationToken cancellationToken)
+    {
+        var route = path["/api/remote".Length..].TrimEnd('/').ToLowerInvariant();
+        if (!RemoteAuthorized(request.Target))
+        {
+            await WriteJsonAsync(stream, new { ok = false, error = RemoteInputErrors.Unauthorized }, cancellationToken, "401 Unauthorized");
+            return;
+        }
+        switch (request.Method, route)
+        {
+            case ("GET", "/ws"):
+                await RunWebSocketAsync(client, stream, request, cancellationToken);
+                return;
+            case ("GET", "/status"):
+                await WriteJsonAsync(stream, RemoteStatus(), cancellationToken);
+                return;
+            case ("GET", "/frame"):
+                if (!_remoteDesktop.IsEnabled) { await WriteJsonAsync(stream, new { ok = false, error = RemoteInputErrors.RemoteControlDisabled }, cancellationToken, "409 Conflict"); return; }
+                byte[] jpeg;
+                try { jpeg = await Task.Run(_remoteDesktop.CaptureJpeg, cancellationToken); }
+                catch (Exception exception) { await WriteJsonAsync(stream, new { ok = false, error = "capture_failed", message = exception.Message }, cancellationToken, "503 Service Unavailable"); return; }
+                await WriteBinaryResponseAsync(stream, "200 OK", "image/jpeg", jpeg, cancellationToken);
+                return;
+            case ("GET", "/clipboard"):
+                if (!_remoteDesktop.IsEnabled) { await WriteJsonAsync(stream, new { ok = false, error = RemoteInputErrors.RemoteControlDisabled }, cancellationToken, "409 Conflict"); return; }
+                await WriteJsonAsync(stream, new { ok = true, text = _remoteDesktop.ReadClipboard(), seq = _remoteDesktop.ClipboardSequence }, cancellationToken);
+                return;
+            case ("POST", "/input"):
+            {
+                List<RemoteInputCommand> commands;
+                try { commands = RemoteInputCommand.ParseBatch(Encoding.UTF8.GetString(request.Body)); }
+                catch { commands = []; }
+                if (commands.Count == 0) { await WriteJsonAsync(stream, new { ok = false, error = RemoteInputErrors.InvalidCommand }, cancellationToken, "400 Bad Request"); return; }
+                var (processed, error) = ApplyRemoteInput(commands, "http");
+                if (error is null) await WriteJsonAsync(stream, new { ok = true, processed }, cancellationToken);
+                else await WriteJsonAsync(stream, new { ok = false, error, processed }, cancellationToken, StatusFor(error));
+                return;
+            }
+            case ("POST", "/exit"):
+                RequestRemoteExit();
+                await WriteJsonAsync(stream, new { ok = true }, cancellationToken);
+                return;
+            default:
+                await WriteJsonAsync(stream, new { ok = false, error = "not_found" }, cancellationToken, "404 Not Found");
+                return;
+        }
+    }
+
+    private static string StatusFor(string error) => error switch
+    {
+        RemoteInputErrors.RemoteControlDisabled => "409 Conflict",
+        RemoteInputErrors.InvalidCommand => "400 Bad Request",
+        RemoteInputErrors.Unauthorized => "401 Unauthorized",
+        _ => "500 Internal Server Error"
+    };
+
+    private object RemoteStatus() => new
+    {
+        type = "status",
+        platform = "windows",
+        active = _remoteDesktop.IsEnabled,
+        controlEnabled = _remoteDesktop.IsEnabled,
+        inputReady = true,
+        accessibility = true,
+        screenRecording = true,
+        shareAudio = _remoteDesktop.ShareAudio,
+        displays = _remoteDesktop.Displays.Select(item => new { index = item.Index, width = item.Width, height = item.Height, main = item.Main }),
+        display = _remoteDesktop.SelectedDisplayIndex,
+        clipboardSeq = _remoteDesktop.ClipboardSequence
+    };
+
+    /// <summary>`control` events are handled here because they need to know which viewer sent them
+    /// (the pointer is left out of the stream while anyone controls).</summary>
+    private (int Processed, string? Error) ApplyRemoteInput(List<RemoteInputCommand> commands, string viewerId)
+    {
+        if (!_remoteDesktop.IsEnabled) return (0, RemoteInputErrors.RemoteControlDisabled);
+        var processed = 0;
+        var batch = new List<RemoteInputCommand>();
+        string? Flush()
+        {
+            if (batch.Count == 0) return null;
+            var result = _remoteDesktop.Apply(batch);
+            processed += result.Processed;
+            batch.Clear();
+            return result.Error;
+        }
+        foreach (var command in commands)
+        {
+            if (string.Equals(command.Type, "control", StringComparison.OrdinalIgnoreCase))
+            {
+                if (Flush() is { } error) return (processed, error);
+                _remoteDesktop.SetControlling(viewerId, command.Active == true);
+                processed++;
+            }
+            else batch.Add(command);
+        }
+        return (processed, Flush());
+    }
+
+    private void RequestRemoteExit()
+    {
+        var packet = new DirectorPacket { Kind = "command", Text = "session:exit" };
+        Publish(packet);
+        PacketReceived?.Invoke(packet);
+    }
+
+    /// <summary>One controller over a WebSocket: input arrives as text messages and is applied at
+    /// once; JPEG frames are pushed as binary messages, at most one in flight, so the picture
+    /// follows the network's real speed without queuing stale frames.</summary>
+    private async Task RunWebSocketAsync(TcpClient client, NetworkStream stream, HttpRequest request, CancellationToken cancellationToken)
+    {
+        if (!request.Headers.TryGetValue("Sec-WebSocket-Key", out var key) || string.IsNullOrWhiteSpace(key))
+        {
+            await WriteJsonAsync(stream, new { ok = false, error = "websocket_required" }, cancellationToken, "400 Bad Request");
+            return;
+        }
+        var accept = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(key.Trim() + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+        var handshake = Encoding.ASCII.GetBytes($"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n");
+        await stream.WriteAsync(handshake, cancellationToken);
+
+        using var socket = WebSocket.CreateFromStream(stream, new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(20) });
+        using var session = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var viewerId = Guid.NewGuid().ToString("N");
+        var sendLock = new SemaphoreSlim(1, 1);
+        lock (_remoteSessions) _remoteSessions.Add(session);
+
+        async Task SendAsync(ArraySegment<byte> data, WebSocketMessageType type)
+        {
+            await sendLock.WaitAsync(session.Token);
+            try { await socket.SendAsync(data, type, true, session.Token); }
+            finally { sendLock.Release(); }
+        }
+        Task SendJsonAsync(object value) => SendAsync(JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions), WebSocketMessageType.Text);
+
+        var statusLoop = Task.Run(async () =>
+        {
+            while (!session.IsCancellationRequested)
+            {
+                await SendJsonAsync(RemoteStatus());
+                await Task.Delay(1000, session.Token);
+            }
+        }, session.Token);
+
+        var frameLoop = Task.Run(async () =>
+        {
+            byte[]? previous = null;
+            var unchanged = 0;
+            while (!session.IsCancellationRequested)
+            {
+                if (!_remoteDesktop.IsEnabled) { await Task.Delay(300, session.Token); continue; }
+                var started = Environment.TickCount64;
+                byte[] jpeg;
+                try { jpeg = _remoteDesktop.CaptureJpeg(); }
+                catch { await Task.Delay(500, session.Token); continue; }
+                // Identical frames are skipped, but one is re-sent every second so a viewer that
+                // dropped a frame still catches up.
+                if (previous is not null && ++unchanged < 30 && jpeg.AsSpan().SequenceEqual(previous))
+                {
+                    await Task.Delay(30, session.Token);
+                    continue;
+                }
+                unchanged = 0;
+                previous = jpeg;
+                await SendAsync(jpeg, WebSocketMessageType.Binary);
+                var wait = 33 - (int)(Environment.TickCount64 - started);
+                if (wait > 0) await Task.Delay(wait, session.Token);
+            }
+        }, session.Token);
+
+        var hadError = false;
+        try
+        {
+            var buffer = new byte[64 * 1024];
+            var message = new MemoryStream();
+            while (socket.State == WebSocketState.Open && !session.IsCancellationRequested)
+            {
+                var result = await socket.ReceiveAsync(buffer, session.Token);
+                if (result.MessageType == WebSocketMessageType.Close) break;
+                message.Write(buffer, 0, result.Count);
+                if (!result.EndOfMessage) continue;
+                if (message.Length > 32 * 1024 * 1024) break;
+                var text = Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length);
+                message.SetLength(0);
+                if (result.MessageType != WebSocketMessageType.Text) continue;
+                List<RemoteInputCommand> commands;
+                try { commands = RemoteInputCommand.ParseBatch(text); }
+                catch { commands = []; }
+                var (_, error) = commands.Count == 0 ? (0, RemoteInputErrors.InvalidCommand) : ApplyRemoteInput(commands, viewerId);
+                if (error is not null) { hadError = true; await SendJsonAsync(new { type = "error", error }); }
+                else if (hadError) { hadError = false; await SendJsonAsync(new { type = "ok" }); }
+            }
+        }
+        catch { }
+        finally
+        {
+            _remoteDesktop.SetControlling(viewerId, false);
+            session.Cancel();
+            lock (_remoteSessions) _remoteSessions.Remove(session);
+            try { await Task.WhenAll(statusLoop, frameLoop); } catch { }
+            try
+            {
+                if (socket.State == WebSocketState.Open)
+                    await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(1));
+            }
+            catch { }
+        }
+    }
+
     private static long ParseAfter(string target)
     {
         var marker = "after=";
@@ -226,7 +432,7 @@ public sealed class DirectorHostService : IAsyncDisposable
             && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(_remoteToken), Encoding.UTF8.GetBytes(supplied));
     }
 
-    private static Task WriteJsonAsync(Stream stream, object value, CancellationToken token) => WriteResponseAsync(stream, "200 OK", "application/json; charset=utf-8", JsonSerializer.Serialize(value, JsonOptions), token);
+    private static Task WriteJsonAsync(Stream stream, object value, CancellationToken token, string status = "200 OK") => WriteResponseAsync(stream, status, "application/json; charset=utf-8", JsonSerializer.Serialize(value, JsonOptions), token);
     private static Task WriteHtmlAsync(Stream stream, string value, CancellationToken token) => WriteResponseAsync(stream, "200 OK", "text/html; charset=utf-8", value, token);
 
     private static async Task WriteResponseAsync(Stream stream, string status, string type, string body, CancellationToken token)
@@ -243,6 +449,11 @@ public sealed class DirectorHostService : IAsyncDisposable
 
     public ValueTask DisposeAsync()
     {
+        lock (_remoteSessions)
+        {
+            foreach (var session in _remoteSessions) session.Cancel();
+            _remoteSessions.Clear();
+        }
         _remoteDesktop.Disable();
         _remoteToken = null;
         _cancellation?.Cancel();
