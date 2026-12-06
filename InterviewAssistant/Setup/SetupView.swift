@@ -1,5 +1,7 @@
 import SwiftUI
 import SwiftData
+import CoreImage
+import CoreImage.CIFilterBuiltins
 #if os(macOS)
 import AppKit
 #endif
@@ -30,12 +32,25 @@ struct SetupView: View {
     @State private var selectedProvider: AIProvider = AIProvider.productionDefault
     @State private var selectedModel = AIProvider.productionDefault.defaultModel
     @State private var showMockOptions = false
-    @State private var mockQuestionCount = 6
-    @State private var mockQuestionCountText = "6"
+    @State private var showFormalOptions = false
+    @State private var formalUsesDualDevice = true
+    @State private var dualMethod = 0
+    @State private var dualAnswerOnly = false
+    @State private var dualTextOpacity = 0.34
+    @State private var dualPreviewOffset: CGSize = .zero
+    @State private var dualPreviewDragStart: CGSize = .zero
+    #if os(macOS)
+    @State private var dualPreviewScreenPosition: CGPoint?
+    @State private var formalDirectorServer: TCPLineServer?
+    @State private var remoteURLCopied = false
+    #endif
+    @State private var receiverAudioPolicy: PrompterAudioPolicy = .standard
     @AppStorage(AppPreferenceKey.interviewerLanguage) private var interviewerLanguageRaw = MockInterviewLanguage.followApp.rawValue
     #if os(macOS)
     @AppStorage(AppPreferenceKey.hideDockIcon) private var hideDockIcon = false
+    @AppStorage(AppPreferenceKey.showShortcutHintDuringInterview) private var showShortcutHint = true
     @State private var floatingReceiver: NSWindowController?
+    @State private var shortcutHintController: NSWindowController?
     #endif
 
     var body: some View {
@@ -80,9 +95,10 @@ struct SetupView: View {
         .onChange(of: knowledgeBases.count) { _, _ in applyDefaultKBSelection() }
         .receiverPresentation(isPresented: $showReceiver) {
             if let session {
-                ReceiverContainerView(session: session, host: "")
+                ReceiverContainerView(session: session, host: "", audioPolicy: receiverAudioPolicy)
             }
         }
+        .sheet(isPresented: $showFormalOptions) { formalOptionsSheet }
     }
 
     private var hero: some View {
@@ -133,31 +149,237 @@ struct SetupView: View {
 
     private var startButton: some View {
         Button {
-            Task { await startInterview() }
+            prepareFormalOptions()
         } label: {
-            Label(isStartingInterview ? L.t("Starting...") : L.t("Start Interview"), systemImage: "sparkles")
+            HStack(spacing: 8) {
+                Image("StartInterviewIcon")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 17, height: 17)
+                Text(isStartingInterview ? L.t("Starting...") : L.t("Formal Interview"))
+            }
                 .frame(maxWidth: isCompact ? .infinity : nil)
         }
         .buttonStyle(AppButtonStyle(prominent: true))
         .disabled(isStartingInterview)
     }
 
+    private func prepareFormalOptions() {
+        #if os(macOS)
+        remoteURLCopied = false
+        formalDirectorServer?.stop()
+        let server = TCPLineServer()
+        server.start()
+        _ = server.prepareRemoteControl()
+        formalDirectorServer = server
+        #endif
+        showFormalOptions = true
+    }
+
+    private func cancelFormalOptions() {
+        #if os(macOS)
+        formalDirectorServer?.stop()
+        formalDirectorServer = nil
+        #endif
+        showFormalOptions = false
+    }
+
+    #if os(macOS)
+    private var formalRemoteURL: String {
+        formalDirectorServer?.remoteControlURL ?? "http://\(LocalNetworkInfo.preferredIPAddress()):9999"
+    }
+    #endif
+
+    private var formalOptionsSheet: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L.t("Choose Interview Mode")).font(.appSection)
+                    Text(L.t("Choose the devices and interaction method for this interview.")).font(.appBody).foregroundStyle(Color.appMuted)
+                }
+                Spacer()
+                Button { cancelFormalOptions() } label: { Image(systemName: "xmark").frame(width: 32, height: 32).background(Color.appButton).clipShape(Circle()) }.buttonStyle(.plain)
+            }
+            HStack(spacing: 14) {
+                formalModeCard(title: L.t("Dual-device Mode"), subtitle: L.t("Connect a second device for discreet assistance."), icon: "macbook.and.iphone", selected: formalUsesDualDevice) { formalUsesDualDevice = true }
+                formalModeCard(title: L.t("Computer Mode"), subtitle: L.t("Use the existing prompt board on this computer."), icon: "laptopcomputer", selected: !formalUsesDualDevice) { formalUsesDualDevice = false }
+            }
+            if formalUsesDualDevice {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(L.t("Interaction Method")).font(.appBodyMedium)
+                    Picker("", selection: $dualMethod) {
+                        Text(L.t("Scan to Connect")).tag(0)
+                        Text(L.t("Floating Text")).tag(1)
+                        Text(L.t("Remote Control")).tag(2)
+                    }.pickerStyle(.segmented)
+                    if dualMethod == 0 { scanConnectionPanel }
+                    else if dualMethod == 1 { floatingTextPanel }
+                    else { remoteControlPanel }
+                }
+                .padding(18)
+                .background(Color.appSurface)
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.appBorder))
+                .overlay(alignment: .topTrailing) {
+                    if dualMethod == 1 {
+                        Text("A")
+                            .font(.system(size: 28, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(dualTextOpacity))
+                            .blendMode(.difference)
+                            #if os(macOS)
+                            .background(FloatingPreviewPositionReader(screenPosition: $dualPreviewScreenPosition))
+                            #endif
+                            .padding(14)
+                            .offset(dualPreviewOffset)
+                            .contentShape(Rectangle())
+                            .gesture(
+                                DragGesture()
+                                    .onChanged { value in
+                                        dualPreviewOffset = CGSize(
+                                            width: dualPreviewDragStart.width + value.translation.width,
+                                            height: dualPreviewDragStart.height + value.translation.height
+                                        )
+                                    }
+                                    .onEnded { _ in dualPreviewDragStart = dualPreviewOffset }
+                            )
+                    }
+                }
+            }
+            HStack {
+                Text(L.t("Dual-device modes start muted. Use shortcuts or the companion device to switch audio modes.")).font(.appCaption).foregroundStyle(Color.appMuted)
+                Spacer()
+                Button(L.t("Cancel")) { cancelFormalOptions() }.buttonStyle(AppButtonStyle())
+                Button(L.t("Continue")) {
+                    #if os(macOS)
+                    let usesDirectorServer = formalUsesDualDevice && (dualMethod == 0 || dualMethod == 2)
+                    let directorServer = usesDirectorServer ? formalDirectorServer : nil
+                    if formalUsesDualDevice && dualMethod == 2 {
+                        directorServer?.enableRemoteControl(shareAudio: false)
+                    } else if !usesDirectorServer {
+                        formalDirectorServer?.stop()
+                    }
+                    formalDirectorServer = nil
+                    #endif
+                    showFormalOptions = false
+                    let style: PrompterDisplayStyle = !formalUsesDualDevice ? .standard : dualMethod == 1 ? .floatingAnswer : .hiddenCompanion
+                    let concise = formalUsesDualDevice && dualMethod == 1 && dualAnswerOnly
+                    #if os(macOS)
+                    let previewPosition = style == .floatingAnswer ? dualPreviewScreenPosition : nil
+                    Task { await startInterview(displayStyle: style, concise: concise, textOpacity: dualTextOpacity, floatingPreviewPosition: previewPosition, directorServer: directorServer) }
+                    #else
+                    Task { await startInterview(displayStyle: style, concise: concise, textOpacity: dualTextOpacity) }
+                    #endif
+                }.buttonStyle(AppButtonStyle(prominent: true))
+            }
+        }.padding(28).frame(width: 780).background(Color.appBG)
+        #if os(macOS)
+        .onDisappear {
+            formalDirectorServer?.stop()
+            formalDirectorServer = nil
+        }
+        #endif
+    }
+
+    private func formalModeCard(title: String, subtitle: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) { VStack(alignment: .leading, spacing: 12) { Image(systemName: icon).font(.system(size: 25)).foregroundStyle(selected ? Color.appPrimary : Color.appMuted); Text(title).font(.appBodyMedium); Text(subtitle).font(.appCaption).foregroundStyle(Color.appMuted) }.frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading).padding(18).background(selected ? Color.appPrimary.opacity(0.08) : Color.appField).clipShape(RoundedRectangle(cornerRadius: 16)).overlay(RoundedRectangle(cornerRadius: 16).stroke(selected ? Color.appPrimary : Color.appBorder, lineWidth: selected ? 2 : 1)) }.buttonStyle(.plain)
+    }
+
+    private var scanConnectionPanel: some View {
+        HStack(spacing: 22) {
+            SetupQRCodeView(text: "http://\(LocalNetworkInfo.preferredIPAddress()):9999/?companion=1").frame(width: 150, height: 150).padding(8).background(Color.white).clipShape(RoundedRectangle(cornerRadius: 14))
+            VStack(alignment: .leading, spacing: 10) { Text(L.t("Scan with a phone or another device")).font(.appBodyMedium); Text("http://\(LocalNetworkInfo.preferredIPAddress()):9999").font(.system(.caption, design: .monospaced)).foregroundStyle(Color.appPrimary); Text(L.t("After continuing, the computer prompt board stays hidden. Answers and audio controls appear on the companion device.")).font(.appCaption).foregroundStyle(Color.appMuted) }
+        }
+    }
+
+    @ViewBuilder
+    private var remoteControlPanel: some View {
+        #if os(macOS)
+        HStack(alignment: .center, spacing: 22) {
+            SetupQRCodeView(text: formalRemoteURL)
+                .frame(width: 150, height: 150)
+                .padding(8)
+                .background(Color.white)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+            VStack(alignment: .leading, spacing: 9) {
+                Text(L.t("Control this Mac from another device"))
+                    .font(.appBodyMedium)
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(formalRemoteURL, forType: .string)
+                    remoteURLCopied = true
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(formalRemoteURL)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Image(systemName: remoteURLCopied ? "checkmark" : "doc.on.doc")
+                    }
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(Color.appPrimary)
+                }
+                .buttonStyle(.plain)
+                .help(L.t("Click to copy"))
+                Label(L.t("Share without audio"), systemImage: "speaker.slash")
+                    .font(.appCaption)
+                    .foregroundStyle(Color.appMuted)
+                Text(L.t("Audio sharing is coming next. The current version shares the main display and accepts mouse, keyboard, scroll, and text input."))
+                    .font(.appCaption)
+                    .foregroundStyle(Color.appMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(L.t("Keep both devices on the same trusted local network. The link contains a private session token."))
+                    .font(.appCaption)
+                    .foregroundStyle(Color.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        #else
+        EmptyView()
+        #endif
+    }
+
+    private var floatingTextPanel: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Toggle(L.t("Answer only (no explanation)"), isOn: $dualAnswerOnly)
+            HStack { Text(L.t("Text visibility")); Slider(value: $dualTextOpacity, in: 0.12...0.82); Text("\(Int(dualTextOpacity * 100))%").monospacedDigit().frame(width: 46) }
+            Text(L.t("The draggable text uses adaptive difference blending so it remains faintly readable across changing backgrounds.")).font(.appCaption).foregroundStyle(Color.appMuted)
+        }
+        .onAppear {
+            dualPreviewOffset = .zero
+            dualPreviewDragStart = .zero
+            #if os(macOS)
+            dualPreviewScreenPosition = nil
+            #endif
+        }
+    }
+
     private var mockInterviewButton: some View {
         Button {
-            mockQuestionCountText = "\(mockQuestionCount)"
             showMockOptions = true
         } label: {
-            Label(L.t("Mock Interview"), systemImage: "mic.fill")
+            HStack(spacing: 8) {
+                Image("MockInterviewIcon")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 18, height: 18)
+                Text(L.t("Mock Interview"))
+            }
                 .frame(maxWidth: isCompact ? .infinity : nil)
         }
         .buttonStyle(AppButtonStyle())
     }
 
     private var mockOptionsSheet: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 24) {
             HStack {
-                Text(L.t("Mock Interview Options"))
-                    .font(.appSection)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L.t("Choose Interview Mode"))
+                        .font(.appSection)
+                    Text(L.t("Choose the role you want to play in this mock interview."))
+                        .font(.appBody)
+                        .foregroundStyle(Color.appMuted)
+                }
                 Spacer()
                 Button {
                     showMockOptions = false
@@ -172,60 +394,59 @@ struct SetupView: View {
                 .buttonStyle(.plain)
             }
 
-            Text(L.t("Choose how many questions this mock interview should include."))
-                .font(.appBody)
-                .foregroundStyle(Color.appMuted)
-
-            HStack(spacing: 12) {
-                Stepper("", value: $mockQuestionCount, in: 3...10)
-                    .labelsHidden()
-                    .onChange(of: mockQuestionCount) { _, newValue in
-                        mockQuestionCountText = "\(newValue)"
-                    }
-
-                TextField("6", text: $mockQuestionCountText)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 22, weight: .semibold, design: .rounded))
-                    .multilineTextAlignment(.center)
-                    .frame(width: 78, height: 46)
-                    .background(Color.appField)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .onSubmit {
-                        applyMockQuestionCountText()
-                    }
-
-                Text(L.t("questions"))
-                    .font(.appBodyMedium)
-                    .foregroundStyle(Color.appMuted)
-            }
-
-            HStack {
-                Button(L.t("Cancel")) {
+            HStack(spacing: 16) {
+                mockPerspectiveCard(
+                    title: L.t("Interviewer Perspective"),
+                    subtitle: L.t("Ask interview questions and evaluate the candidate's answers."),
+                    icon: "person.crop.rectangle"
+                ) {
                     showMockOptions = false
+                    Task { await startInterviewerPerspective() }
                 }
-                .buttonStyle(AppButtonStyle())
-
-                Spacer()
-
-                Button {
-                    applyMockQuestionCountText()
+                mockPerspectiveCard(
+                    title: L.t("Candidate Perspective"),
+                    subtitle: L.t("Answer realistic interview questions and practice your communication."),
+                    icon: "person.bubble"
+                ) {
                     showMockOptions = false
-                    openMockInterview(questionCount: mockQuestionCount)
-                } label: {
-                    Label(L.t("Start Mock Interview"), systemImage: "play.fill")
+                    openMockInterview(questionCount: 6)
                 }
-                .buttonStyle(AppButtonStyle(prominent: true))
             }
         }
-        .padding(24)
-        .frame(width: 420)
+        .padding(32)
+        .frame(width: 760)
         .background(Color.appBG)
     }
 
-    private func applyMockQuestionCountText() {
-        let value = Int(mockQuestionCountText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? mockQuestionCount
-        mockQuestionCount = min(10, max(3, value))
-        mockQuestionCountText = "\(mockQuestionCount)"
+    private func mockPerspectiveCard(title: String, subtitle: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 16) {
+                Image(systemName: icon)
+                    .font(.system(size: 25, weight: .semibold))
+                    .foregroundStyle(Color.appPrimary)
+                    .frame(width: 54, height: 54)
+                    .background(Color.appPrimary.opacity(0.1))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                HStack {
+                    Text(title).font(.appSection)
+                    Spacer()
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Color.appPrimary)
+                }
+                Text(subtitle)
+                    .font(.appBody)
+                    .foregroundStyle(Color.appMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(Color.appText)
+            .padding(24)
+            .frame(maxWidth: .infinity, minHeight: 220, alignment: .topLeading)
+            .background(Color.appSurface)
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.appBorder, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private var interviewerLanguage: MockInterviewLanguage {
@@ -635,7 +856,13 @@ struct SetupView: View {
     }
 
     @MainActor
-    private func startInterview() async {
+    private func startInterview(
+        displayStyle: PrompterDisplayStyle = .standard,
+        concise: Bool = false,
+        textOpacity: Double = 0.34,
+        floatingPreviewPosition: CGPoint? = nil,
+        directorServer: TCPLineServer? = nil
+    ) async {
         guard !isStartingInterview else { return }
         isStartingInterview = true
         defer { isStartingInterview = false }
@@ -643,7 +870,8 @@ struct SetupView: View {
         await Task.yield()
         let cleanRole = role.trimmingCharacters(in: .whitespacesAndNewlines)
         let titleRole = cleanRole.isEmpty ? "Local Interview" : cleanRole
-        let context = interviewContext(role: cleanRole, jobDescription: jobDescription)
+        var context = interviewContext(role: cleanRole, jobDescription: jobDescription)
+        if concise { context += "\n\nOUTPUT FORMAT: Return only the final answer, option, code, or result. Do not include explanation." }
         let newSession = InterviewSession(
             title: titleRole,
             role: cleanRole,
@@ -662,11 +890,18 @@ struct SetupView: View {
         modelContext.setSetting("api_model_\(selectedProvider.rawValue)", value: model)
         try? modelContext.save()
         session = newSession
+        receiverAudioPolicy = displayStyle == .standard ? .standard : .allModesMutedDefault
         #if os(macOS)
         NSApp.windows.compactMap { $0 as? PrompterPanel }.forEach { $0.close() }
+        shortcutHintController?.close()
+        shortcutHintController = nil
         floatingReceiver = nil
         var controller: NSWindowController!
-        let root = ReceiverContainerView(session: newSession, host: "", closeWindow: {
+        var hintController: ShortcutHintWindowController?
+        let root = ReceiverContainerView(session: newSession, host: "", audioPolicy: receiverAudioPolicy, displayStyle: displayStyle, floatingTextOpacity: textOpacity, directorServer: directorServer, closeWindow: {
+            directorServer?.stop()
+            hintController?.close()
+            shortcutHintController = nil
             controller?.close()
             if floatingReceiver === controller {
                 floatingReceiver = nil
@@ -677,11 +912,108 @@ struct SetupView: View {
         controller = FloatingWindowController(rootView: root)
         floatingReceiver = controller
         controller.window?.orderFrontRegardless()
+        if displayStyle == .floatingAnswer,
+           let previewPosition = floatingPreviewPosition,
+           let panel = controller.window as? PrompterPanel {
+            panel.moveFloating(to: NSPoint(
+                x: previewPosition.x - 18,
+                y: previewPosition.y - panel.frame.height + 18
+            ))
+        }
+        if showShortcutHint {
+            let hint = ShortcutHintWindowController()
+            hintController = hint
+            shortcutHintController = hint
+            hint.show()
+        }
+        if displayStyle == .hiddenCompanion {
+            controller.window?.alphaValue = 0.001
+            controller.window?.setFrameOrigin(NSPoint(x: -4000, y: -4000))
+        }
+        #else
+        showReceiver = true
+        #endif
+    }
+
+    @MainActor
+    private func startInterviewerPerspective() async {
+        guard !isStartingInterview else { return }
+        isStartingInterview = true
+        defer { isStartingInterview = false }
+
+        let cleanRole = role.trimmingCharacters(in: .whitespacesAndNewlines)
+        let newSession = InterviewSession(
+            title: cleanRole.isEmpty ? L.t("Mock Interview · Interviewer") : "\(L.t("Mock Interview · Interviewer")) - \(cleanRole)",
+            role: cleanRole,
+            context: interviewContext(role: cleanRole, jobDescription: jobDescription),
+            activeKBIds: Array(activeIDs),
+            kind: .formal
+        )
+        modelContext.insert(newSession)
+        try? modelContext.save()
+        session = newSession
+        receiverAudioPolicy = .microphoneAndMuted
+
+        #if os(macOS)
+        NSApp.windows.compactMap { $0 as? PrompterPanel }.forEach { $0.close() }
+        shortcutHintController?.close()
+        shortcutHintController = nil
+        floatingReceiver = nil
+        var controller: NSWindowController!
+        var hintController: ShortcutHintWindowController?
+        let root = ReceiverContainerView(
+            session: newSession,
+            host: "",
+            audioPolicy: .microphoneAndMuted,
+            closeWindow: {
+                hintController?.close()
+                shortcutHintController = nil
+                controller?.close()
+                if floatingReceiver === controller { floatingReceiver = nil }
+            }
+        )
+        .modelContext(modelContext)
+        controller = FloatingWindowController(rootView: root)
+        floatingReceiver = controller
+        controller.window?.orderFrontRegardless()
+        if showShortcutHint {
+            let hint = ShortcutHintWindowController()
+            hintController = hint
+            shortcutHintController = hint
+            hint.show()
+        }
         #else
         showReceiver = true
         #endif
     }
 }
+
+#if os(macOS)
+/// Reports the preview glyph's exact AppKit screen point so the real floating answer
+/// can open where the user placed the marker instead of jumping to a default location.
+private struct FloatingPreviewPositionReader: NSViewRepresentable {
+    @Binding var screenPosition: CGPoint?
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor.clear.cgColor
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async {
+            guard let window = nsView.window else { return }
+            let windowRect = nsView.convert(nsView.bounds, to: nil)
+            let screenRect = window.convertToScreen(windowRect)
+            let next = CGPoint(x: screenRect.minX, y: screenRect.maxY)
+            if screenPosition == nil || hypot(screenPosition!.x - next.x, screenPosition!.y - next.y) > 0.5 {
+                screenPosition = next
+            }
+        }
+    }
+}
+#endif
 
 private struct HomeModelOption: Identifiable {
     let provider: AIProvider

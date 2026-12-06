@@ -72,6 +72,7 @@ public partial class PrompterWindow : Window
     private readonly List<string> _recentInterviewerFragments = [];
     private readonly Dictionary<string, Guid> _directorTurnIds = new(StringComparer.OrdinalIgnoreCase);
     private bool _candidateContextPreference;
+    private readonly PrompterAudioPolicy _audioPolicy;
 
     static PrompterWindow()
     {
@@ -100,6 +101,7 @@ public partial class PrompterWindow : Window
         directorMode) { }
 
     public PrompterWindow(InterviewSessionModel session) : this(session, false) { }
+    public PrompterWindow(InterviewSessionModel session, PrompterAudioPolicy audioPolicy) : this(session, false, false, audioPolicy) { }
 
     public static PrompterWindow CreateThemePreview() => new(
         new InterviewSessionModel
@@ -119,18 +121,19 @@ public partial class PrompterWindow : Window
         false,
         true);
 
-    private PrompterWindow(InterviewSessionModel session, bool directorMode, bool themePreview = false)
+    private PrompterWindow(InterviewSessionModel session, bool directorMode, bool themePreview = false, PrompterAudioPolicy audioPolicy = PrompterAudioPolicy.Standard)
     {
         _session = session;
+        _audioPolicy = audioPolicy;
         _isThemePreview = themePreview;
         _isDirectorMode = directorMode || string.Equals(session.Kind, "director", StringComparison.OrdinalIgnoreCase);
         InitializeComponent();
         // A WPF tooltip owns a separate native popup window, which can leak into screen sharing even
         // when this prompter window is capture-excluded. Never open tooltips anywhere in the panel.
         AddHandler(ToolTipService.ToolTipOpeningEvent, new ToolTipEventHandler((_, args) => args.Handled = true));
-        _audioMode = PrompterAudioMode.SystemAudio;
+        _audioMode = audioPolicy == PrompterAudioPolicy.MicrophoneAndMuted ? PrompterAudioMode.Microphone : audioPolicy == PrompterAudioPolicy.AllModesMutedDefault ? PrompterAudioMode.Muted : PrompterAudioMode.SystemAudio;
         _candidateContextPreference = _store.Data.Preferences.CaptureCandidateAnswerContext;
-        _store.Data.Preferences.PrompterAudioMode = PrompterAudioMode.SystemAudio.ToString();
+        _store.Data.Preferences.PrompterAudioMode = _audioMode.ToString();
         _expandedWidth = Math.Clamp(_store.Data.Preferences.PrompterWidth, 360, 1000);
         _expandedHeight = Math.Clamp(_store.Data.Preferences.PrompterHeight, 180, 620);
         _answerFontSize = Math.Clamp(_store.Data.Preferences.PrompterFontSize, 12, 30);
@@ -199,6 +202,8 @@ public partial class PrompterWindow : Window
     public bool CaptureExclusionApplied { get; private set; }
     public event Action? ScreenshotRequested;
     public event Action<PrompterAudioMode>? AudioInputChanged;
+    public event Action<string>? AnswerUpdated;
+    public string CurrentQuestionText => _turnIndex >= 0 && _turnIndex < _session.Turns.Count ? _session.Turns[_turnIndex].Question : "";
     public event Action<bool>? DirectorModeChanged;
     public event Action<string>? DirectorQuestionCaptured;
     public event Action<string>? DirectorScreenshotCaptured;
@@ -299,6 +304,7 @@ public partial class PrompterWindow : Window
                     PreparingPanel.Visibility = Visibility.Collapsed;
                     AnswerScroller.Visibility = Visibility.Visible;
                     MarkdownAnswerRenderer.Render(AnswerContent, turn.Answer, (Brush)FindResource("IslandPrimary"), _answerFontSize, (Style)FindResource("CodeScrollBarStyle"));
+                    AnswerUpdated?.Invoke(turn.Answer);
                     if (_autoScroll) AnswerScroller.ScrollToEnd();
                 }));
             }, maxTokens, answerToken);
@@ -489,7 +495,10 @@ public partial class PrompterWindow : Window
         if (string.IsNullOrWhiteSpace(turn.Answer))
             ShowPlaceholder(_isDirectorMode ? Localized("Waiting for answer", "等待回答") : Localized("Waiting for AI answer...", "等待 AI 回答…"));
         else
+        {
             MarkdownAnswerRenderer.Render(AnswerContent, turn.Answer, (Brush)FindResource("IslandPrimary"), _answerFontSize, (Style)FindResource("CodeScrollBarStyle"));
+            AnswerUpdated?.Invoke(turn.Answer);
+        }
         _showingError = false;
         PreparingPanel.Visibility = Visibility.Collapsed;
         AnswerScroller.Visibility = Visibility.Visible;
@@ -813,6 +822,9 @@ public partial class PrompterWindow : Window
             case PrompterShortcut.SubmitScreenshots:
                 if (_screenshotSegments.Count > 0 && !_screenshotBusy) _ = FinishScreenshotSessionAsync();
                 break;
+            case PrompterShortcut.CycleAudioMode:
+                AudioButton_Click(this, new RoutedEventArgs());
+                break;
         }
     }
 
@@ -919,11 +931,14 @@ public partial class PrompterWindow : Window
 
     private void AudioButton_Click(object sender, RoutedEventArgs e)
     {
-        SetAudioMode(_audioMode switch
-        {
-            PrompterAudioMode.SystemAudio => PrompterAudioMode.Muted,
-            _ => PrompterAudioMode.SystemAudio
-        });
+        SetAudioMode(_audioPolicy == PrompterAudioPolicy.MicrophoneAndMuted
+            ? (_audioMode == PrompterAudioMode.Microphone ? PrompterAudioMode.Muted : PrompterAudioMode.Microphone)
+            : _audioMode switch
+            {
+                PrompterAudioMode.SystemAudio => PrompterAudioMode.Microphone,
+                PrompterAudioMode.Microphone => PrompterAudioMode.Muted,
+                _ => PrompterAudioMode.SystemAudio
+            });
     }
 
     private void ApplyAudioModeVisuals()
@@ -939,7 +954,6 @@ public partial class PrompterWindow : Window
 
     private void SetAudioMode(PrompterAudioMode mode)
     {
-        if (mode == PrompterAudioMode.Microphone) mode = PrompterAudioMode.SystemAudio;
         _audioMode = mode;
         _speechRecognition.FilterCandidateVoice = mode == PrompterAudioMode.Microphone;
         ApplyAudioModeVisuals();
@@ -959,6 +973,8 @@ public partial class PrompterWindow : Window
         _store.Data.Preferences.PrompterAudioMode = _audioMode.ToString();
         _store.ScheduleSave();
     }
+
+    public void SetCompanionAudioMode(PrompterAudioMode mode) => SetAudioMode(mode);
 
     private void ApplyPrompterAppearance()
     {
@@ -1089,7 +1105,7 @@ public partial class PrompterWindow : Window
     {
         _candidateContextRecognition.Stop();
         if (_audioMode == PrompterAudioMode.Muted) return;
-        var started = await _speechRecognition.StartAsync(SpeechLanguageCode(), systemAudio: true);
+        var started = await _speechRecognition.StartAsync(SpeechLanguageCode(), systemAudio: _audioMode == PrompterAudioMode.SystemAudio);
         if (started) await SyncCandidateContextRecognitionAsync();
     }
 
@@ -1431,4 +1447,11 @@ public enum PrompterAudioMode
     Microphone,
     SystemAudio,
     Muted
+}
+
+public enum PrompterAudioPolicy
+{
+    Standard,
+    MicrophoneAndMuted,
+    AllModesMutedDefault
 }

@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using System.Security.Cryptography;
 
 namespace InterviewAssistant.Services;
 
@@ -15,6 +16,9 @@ public sealed class DirectorHostService : IAsyncDisposable
     private long _sequence;
     private bool _hostBoardOpen;
     private string _mode = "director";
+    private readonly RemoteDesktopService _remoteDesktop = new();
+    private string? _remoteToken;
+    private int _port = 9999;
 
     public event Action<DirectorPacket>? PacketReceived;
     public event Action<string>? StatusChanged;
@@ -23,6 +27,7 @@ public sealed class DirectorHostService : IAsyncDisposable
     public Task StartAsync(int port = 9999)
     {
         if (IsRunning) return Task.CompletedTask;
+        _port = port;
         _cancellation = new CancellationTokenSource();
         _listener = new TcpListener(IPAddress.Any, port);
         _listener.Start();
@@ -30,6 +35,14 @@ public sealed class DirectorHostService : IAsyncDisposable
         StatusChanged?.Invoke($"Host listening on port {port}");
         return Task.CompletedTask;
     }
+
+    public string PrepareRemoteControl()
+    {
+        _remoteToken ??= Convert.ToHexString(RandomNumberGenerator.GetBytes(20)).ToLowerInvariant();
+        return $"http://{DirectorConnectionService.GetLocalIPv4Address()}:{_port}/?remote=1&token={_remoteToken}";
+    }
+
+    public void EnableRemoteControl(bool shareAudio) => _remoteDesktop.Enable(shareAudio);
 
     public void Publish(DirectorPacket packet)
     {
@@ -130,6 +143,41 @@ public sealed class DirectorHostService : IAsyncDisposable
                     await WriteBinaryResponseAsync(stream, "200 OK", packet.ImageMimeType ?? "image/png", Convert.FromBase64String(packet.ImageBase64), cancellationToken);
                     return;
                 }
+                if (method == "GET" && target.StartsWith("/api/remote/status", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!RemoteAuthorized(target)) { await WriteResponseAsync(stream, "403 Forbidden", "text/plain", "Forbidden", cancellationToken); return; }
+                    await WriteJsonAsync(stream, new { active = _remoteDesktop.IsEnabled, inputReady = true, shareAudio = _remoteDesktop.ShareAudio }, cancellationToken);
+                    return;
+                }
+                if (method == "GET" && target.StartsWith("/api/remote/frame", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!RemoteAuthorized(target) || !_remoteDesktop.IsEnabled) { await WriteResponseAsync(stream, "403 Forbidden", "text/plain", "Remote control is not active", cancellationToken); return; }
+                    await WriteBinaryResponseAsync(stream, "200 OK", "image/jpeg", _remoteDesktop.CaptureJpeg(), cancellationToken);
+                    return;
+                }
+                if (method == "GET" && target.StartsWith("/api/remote/clipboard", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!RemoteAuthorized(target) || !_remoteDesktop.IsEnabled) { await WriteResponseAsync(stream, "403 Forbidden", "text/plain", "Remote control is not active", cancellationToken); return; }
+                    await WriteJsonAsync(stream, new { text = _remoteDesktop.ReadClipboard() }, cancellationToken);
+                    return;
+                }
+                if (method == "POST" && target.StartsWith("/api/remote/input", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!RemoteAuthorized(target) || !_remoteDesktop.IsEnabled) { await WriteResponseAsync(stream, "403 Forbidden", "text/plain", "Remote control is not active", cancellationToken); return; }
+                    var command = JsonSerializer.Deserialize<RemoteInputCommand>(body, JsonOptions) ?? new RemoteInputCommand();
+                    _remoteDesktop.Apply(command);
+                    await WriteJsonAsync(stream, new { ok = true }, cancellationToken);
+                    return;
+                }
+                if (method == "POST" && target.StartsWith("/api/remote/exit", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!RemoteAuthorized(target) || !_remoteDesktop.IsEnabled) { await WriteResponseAsync(stream, "403 Forbidden", "text/plain", "Remote control is not active", cancellationToken); return; }
+                    var packet = new DirectorPacket { Kind = "command", Text = "session:exit" };
+                    Publish(packet);
+                    PacketReceived?.Invoke(packet);
+                    await WriteJsonAsync(stream, new { ok = true }, cancellationToken);
+                    return;
+                }
                 if (method == "POST" && target.StartsWith("/api/send", StringComparison.OrdinalIgnoreCase))
                 {
                     var packet = JsonSerializer.Deserialize<DirectorPacket>(body, JsonOptions) ?? new DirectorPacket();
@@ -141,7 +189,14 @@ public sealed class DirectorHostService : IAsyncDisposable
                 }
                 if (method == "GET")
                 {
-                    await WriteHtmlAsync(stream, ControllerPageForCurrentLanguage(), cancellationToken);
+                    if (target.Contains("remote=1", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!RemoteAuthorized(target)) { await WriteResponseAsync(stream, "403 Forbidden", "text/plain", "This remote-control link is invalid or expired.", cancellationToken); return; }
+                        var chinese = AppServices.Current.DataStore.Data.Preferences.Language.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+                        await WriteHtmlAsync(stream, RemoteDesktopService.BuildPage(_remoteToken!, chinese), cancellationToken);
+                        return;
+                    }
+                    await WriteHtmlAsync(stream, target.Contains("companion=1", StringComparison.OrdinalIgnoreCase) ? CompanionPageForCurrentLanguage() : ControllerPageForCurrentLanguage(), cancellationToken);
                     return;
                 }
                 await WriteResponseAsync(stream, "404 Not Found", "text/plain", "Not found", cancellationToken);
@@ -164,6 +219,13 @@ public sealed class DirectorHostService : IAsyncDisposable
         return index < 0 ? null : Uri.UnescapeDataString(target[(index + marker.Length)..].Split('&')[0]);
     }
 
+    private bool RemoteAuthorized(string target)
+    {
+        var supplied = ParseQueryValue(target, "token");
+        return _remoteToken is not null && supplied is not null
+            && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(_remoteToken), Encoding.UTF8.GetBytes(supplied));
+    }
+
     private static Task WriteJsonAsync(Stream stream, object value, CancellationToken token) => WriteResponseAsync(stream, "200 OK", "application/json; charset=utf-8", JsonSerializer.Serialize(value, JsonOptions), token);
     private static Task WriteHtmlAsync(Stream stream, string value, CancellationToken token) => WriteResponseAsync(stream, "200 OK", "text/html; charset=utf-8", value, token);
 
@@ -181,6 +243,8 @@ public sealed class DirectorHostService : IAsyncDisposable
 
     public ValueTask DisposeAsync()
     {
+        _remoteDesktop.Disable();
+        _remoteToken = null;
         _cancellation?.Cancel();
         _listener?.Stop();
         _listener = null;
@@ -190,6 +254,20 @@ public sealed class DirectorHostService : IAsyncDisposable
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true };
+
+    private static string CompanionPageForCurrentLanguage()
+    {
+        var zh = AppServices.Current.DataStore.Data.Preferences.Language.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+        var title = zh ? "双机位助手" : "Companion Display";
+        var waiting = zh ? "等待 AI 回答…" : "Waiting for the AI answer…";
+        return CompanionPage
+            .Replace("__TITLE__", title, StringComparison.Ordinal)
+            .Replace("__WAITING__", waiting, StringComparison.Ordinal)
+            .Replace("__MUTED__", zh ? "静音" : "Muted", StringComparison.Ordinal)
+            .Replace("__SYSTEM__", zh ? "系统声音" : "System", StringComparison.Ordinal)
+            .Replace("__MICROPHONE__", zh ? "麦克风" : "Mic", StringComparison.Ordinal)
+            .Replace("__EXIT__", zh ? "退出双机位模式" : "Exit dual-device mode", StringComparison.Ordinal);
+    }
 
     private static string ControllerPageForCurrentLanguage()
     {
@@ -215,6 +293,10 @@ public sealed class DirectorHostService : IAsyncDisposable
             .Replace("已发送到 Host 提示板", "Sent to the Host prompter")
             .Replace("发送失败：", "Send failed: ");
     }
+    private const string CompanionPage = """
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>__TITLE__</title><style>*{box-sizing:border-box}body{margin:0;background:#f5f7fc;color:#152038;font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:820px;margin:auto;padding:16px}.top{display:flex;justify-content:space-between;align-items:center}.card{background:#fff;border:1px solid #e1e7f1;border-radius:22px;padding:22px;margin-top:16px;box-shadow:0 12px 36px #20345b12}#answer{white-space:pre-wrap;font-size:20px;line-height:1.62;min-height:220px}.modes{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}button{border:0;border-radius:13px;padding:13px;background:#edf2fb;color:#43516a;font-weight:700}button.on{background:#326cff;color:#fff}.exit{width:100%;margin-top:12px;color:#c43c4d;background:#feecef}</style></head><body><main><div class="top"><h2>__TITLE__</h2><span id="status">__WAITING__</span></div><section class="card"><div id="answer">__WAITING__</div></section><section class="card modes"><button id="muted" onclick="audio('muted')">__MUTED__</button><button id="systemAudio" onclick="audio('systemAudio')">__SYSTEM__</button><button id="microphone" onclick="audio('microphone')">__MICROPHONE__</button></section><button class="exit" onclick="exitSession()">__EXIT__</button></main><script>let seq=0,mode='muted';async function poll(){try{let s=await(await fetch('/api/state?after='+seq,{cache:'no-store'})).json();for(let p of s.packets||[]){seq=Math.max(seq,p.sequence||0);if(p.kind==='answer')document.getElementById('answer').textContent=p.text||'__WAITING__';if(p.audioMode)mode=p.audioMode}document.querySelectorAll('.modes button').forEach(b=>b.classList.toggle('on',b.id===mode));document.getElementById('status').textContent=mode}catch(e){document.getElementById('status').textContent='Offline'}finally{setTimeout(poll,500)}}async function sendCommand(text){await fetch('/api/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'command',text})})}async function audio(m){await sendCommand('audio:'+m)}async function exitSession(){await sendCommand('session:exit');document.getElementById('status').textContent='Closed'}poll()</script></body></html>
+""";
+
     private const string ControllerPage = """
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Interview AI Director</title>

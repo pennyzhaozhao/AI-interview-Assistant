@@ -1,0 +1,303 @@
+<Window x:Class="InterviewAssistant.Windows.FormalInterviewOptionsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="780" Height="610" WindowStartupLocation="CenterOwner"
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True"
+        Background="Transparent" ShowInTaskbar="False"
+        Foreground="{DynamicResource TextPrimaryBrush}">
+  <Window.Resources>
+    <!-- macOS-equivalent selectable mode card. -->
+    <Style x:Key="FormalModeCardStyle" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+      <Setter Property="Background" Value="{DynamicResource InputBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="Card" MinHeight="118" Padding="18"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="16">
+              <ContentPresenter VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
+                <Setter Property="Background" Value="{DynamicResource PrimarySoftBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
+                <Setter Property="BorderThickness" Value="2"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Card" Property="Opacity" Value="0.92"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Segmented picker, matching SwiftUI .segmented. -->
+    <Style x:Key="SegmentTabStyle" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Height" Value="34"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="Segment" Padding="12,0" CornerRadius="7"
+                    Background="{TemplateBinding Background}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter Property="Background" Value="{DynamicResource PrimaryBrush}"/>
+                <Setter Property="Foreground" Value="White"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+              </Trigger>
+              <MultiTrigger>
+                <MultiTrigger.Conditions>
+                  <Condition Property="IsMouseOver" Value="True"/>
+                  <Condition Property="IsChecked" Value="False"/>
+                </MultiTrigger.Conditions>
+                <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+              </MultiTrigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- The page buttons are invisible hit areas; a custom template prevents WPF's
+         default blue hover rectangles from appearing beside the thumb. -->
+    <Style x:Key="TransparentTrackButtonStyle" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RepeatButton">
+            <Border Background="Transparent"/>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="VisibilitySliderStyle" TargetType="Slider">
+      <Setter Property="Height" Value="30"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Slider">
+            <Grid Height="30" Background="Transparent">
+              <Track x:Name="PART_Track" Height="30" Orientation="Horizontal">
+                <Track.DecreaseRepeatButton>
+                  <RepeatButton Style="{StaticResource TransparentTrackButtonStyle}" Command="{x:Static Slider.DecreaseLarge}"/>
+                </Track.DecreaseRepeatButton>
+                <Track.Thumb>
+                  <Thumb Width="22" Height="22">
+                    <Thumb.Template>
+                      <ControlTemplate TargetType="Thumb">
+                        <Ellipse Fill="{DynamicResource SurfaceBrush}" Stroke="{DynamicResource PrimaryBrush}" StrokeThickness="2"/>
+                      </ControlTemplate>
+                    </Thumb.Template>
+                  </Thumb>
+                </Track.Thumb>
+                <Track.IncreaseRepeatButton>
+                  <RepeatButton Style="{StaticResource TransparentTrackButtonStyle}" Command="{x:Static Slider.IncreaseLarge}"/>
+                </Track.IncreaseRepeatButton>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="DialogCloseButtonStyle" TargetType="Button">
+      <Setter Property="Width" Value="40"/><Setter Property="Height" Value="40"/>
+      <Setter Property="Background" Value="{DynamicResource ButtonBrush}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Circle" Background="{TemplateBinding Background}" CornerRadius="20">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Circle" Property="Opacity" Value="0.78"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+
+  <Border Background="{DynamicResource BackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}"
+          BorderThickness="1" CornerRadius="24" Padding="28">
+    <Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="*"/>
+        <RowDefinition Height="Auto"/>
+      </Grid.RowDefinitions>
+
+      <Grid MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+        <StackPanel>
+          <TextBlock Text="{DynamicResource ChooseFormalModeText}" FontSize="24" FontWeight="SemiBold"/>
+          <TextBlock Text="{DynamicResource ChooseFormalModeHintText}" FontSize="16"
+                     Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,50,0"/>
+        </StackPanel>
+        <Button HorizontalAlignment="Right" VerticalAlignment="Top"
+                Style="{StaticResource DialogCloseButtonStyle}" Click="Cancel_Click">
+          <Path Data="M2,2 L12,12 M12,2 L2,12" Width="14" Height="14" Stretch="Fill"
+                Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.8"
+                StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+        </Button>
+      </Grid>
+
+      <Grid Grid.Row="1" Margin="0,22,0,18">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <RadioButton x:Name="DualMode" IsChecked="True" GroupName="Mode"
+                     Checked="Mode_Changed" Style="{StaticResource FormalModeCardStyle}">
+          <Grid>
+            <Grid.RowDefinitions><RowDefinition Height="30"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <Viewbox Width="28" Height="28" HorizontalAlignment="Left">
+              <Canvas Width="32" Height="32">
+                <Path Data="M2,5 L23,5 L23,20 L2,20 Z M0,23 L25,23"
+                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                      StrokeThickness="2.2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                <Path Data="M22,11 L30,11 L30,27 L22,27 Z M25.5,24.5 L26.5,24.5"
+                      Fill="{DynamicResource BackgroundBrush}"
+                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                      StrokeThickness="2.2" StrokeLineJoin="Round" StrokeStartLineCap="Round"/>
+              </Canvas>
+            </Viewbox>
+            <TextBlock Grid.Row="1" Text="{DynamicResource DualDeviceModeText}" FontSize="16" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,10,0,0"/>
+            <TextBlock Grid.Row="2" Text="{DynamicResource DualDeviceHintText}" FontSize="14"
+                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0"/>
+          </Grid>
+        </RadioButton>
+        <RadioButton x:Name="ComputerMode" Grid.Column="2" GroupName="Mode"
+                     Checked="Mode_Changed" Style="{StaticResource FormalModeCardStyle}">
+          <Grid>
+            <Grid.RowDefinitions><RowDefinition Height="30"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <Viewbox Width="28" Height="28" HorizontalAlignment="Left">
+              <Canvas Width="32" Height="32">
+                <Path Data="M5,5 L27,5 L27,21 L5,21 Z M2,25 L30,25"
+                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                      StrokeThickness="2.2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+              </Canvas>
+            </Viewbox>
+            <TextBlock Grid.Row="1" Text="{DynamicResource ComputerModeText}" FontSize="16" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,10,0,0"/>
+            <TextBlock Grid.Row="2" Text="{DynamicResource ComputerModeHintText}" FontSize="14"
+                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0"/>
+          </Grid>
+        </RadioButton>
+      </Grid>
+
+      <Border x:Name="DualPanel" Grid.Row="2" Background="{DynamicResource SurfaceBrush}"
+              BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+              CornerRadius="18" Padding="18">
+        <Grid>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <TextBlock Text="{DynamicResource InteractionMethodText}" FontSize="16" FontWeight="SemiBold"/>
+
+          <TextBlock x:Name="PreviewTextSample" Grid.RowSpan="2" Text="A" FontSize="28" FontWeight="SemiBold"
+                     Foreground="{DynamicResource TextPrimaryBrush}" Opacity="0.34"
+                     HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,20,10,0"
+                     Visibility="Collapsed" Panel.ZIndex="10" Cursor="SizeAll"
+                     MouseLeftButtonDown="PreviewText_MouseLeftButtonDown"
+                     MouseMove="PreviewText_MouseMove"
+                     MouseLeftButtonUp="PreviewText_MouseLeftButtonUp">
+            <TextBlock.RenderTransform><TranslateTransform x:Name="PreviewTextTransform"/></TextBlock.RenderTransform>
+          </TextBlock>
+
+          <Grid Grid.Row="1" Margin="0,14,0,0">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <Border Width="460" Height="38" HorizontalAlignment="Left"
+                    Background="{DynamicResource InputBrush}" CornerRadius="9" Padding="2">
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <RadioButton x:Name="ScanTab" Content="{DynamicResource ScanConnectText}" IsChecked="True"
+                             GroupName="Method" Checked="Method_Changed" Style="{StaticResource SegmentTabStyle}"/>
+                <RadioButton x:Name="TextTab" Grid.Column="1" Content="{DynamicResource FloatingTextText}"
+                             GroupName="Method" Checked="Method_Changed" Style="{StaticResource SegmentTabStyle}"/>
+                <RadioButton x:Name="RemoteTab" Grid.Column="2" Content="{DynamicResource RemoteLaterText}"
+                             GroupName="Method" Checked="Method_Changed" Style="{StaticResource SegmentTabStyle}" IsEnabled="False"/>
+              </Grid>
+            </Border>
+
+            <Grid Grid.Row="1" Margin="0,14,0,0">
+              <StackPanel x:Name="ScanPanel" Orientation="Horizontal">
+                <Border Width="128" Height="128" Background="White" Padding="7" CornerRadius="12"><Image x:Name="QrImage"/></Border>
+                <StackPanel Margin="20,6,0,0">
+                  <TextBlock Text="{DynamicResource ScanWithDeviceText}" FontSize="16" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="CompanionUrl" FontFamily="Consolas" FontSize="13"
+                             Foreground="{DynamicResource PrimaryBrush}" Margin="0,9,0,0"/>
+                  <TextBlock Text="{DynamicResource HiddenBoardHintText}" FontSize="14"
+                             Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"
+                             Width="490" Margin="0,9,0,0"/>
+                  <TextBlock Text="{DynamicResource CompanionNetworkHintText}" Foreground="#D98B2B"
+                             FontSize="12" TextWrapping="Wrap" Width="490" Margin="0,6,0,0"/>
+                </StackPanel>
+              </StackPanel>
+
+              <StackPanel x:Name="TextPanel" Visibility="Collapsed">
+                <CheckBox x:Name="AnswerOnly" Content="{DynamicResource AnswerOnlyText}" FontSize="14"/>
+                <Grid Margin="0,20,0,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="112"/><ColumnDefinition/><ColumnDefinition Width="50"/></Grid.ColumnDefinitions>
+                  <TextBlock Text="{DynamicResource TextVisibilityText}" FontSize="14" VerticalAlignment="Center"/>
+                  <Grid x:Name="VisibilitySliderHost" Grid.Column="1" SizeChanged="OpacitySlider_SizeChanged">
+                    <Border Height="7" Background="{DynamicResource BorderBrush}" CornerRadius="4" VerticalAlignment="Center" Margin="11,0"/>
+                    <Border x:Name="OpacityProgress" Width="11" Height="7" Background="{DynamicResource PrimaryBrush}"
+                            CornerRadius="4" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="11,0,0,0"/>
+                    <Slider x:Name="OpacitySlider" Style="{StaticResource VisibilitySliderStyle}"
+                            Minimum="12" Maximum="82" Value="34" ValueChanged="OpacitySlider_ValueChanged"/>
+                  </Grid>
+                  <TextBlock Grid.Column="2" Text="{Binding ElementName=OpacitySlider,Path=Value,StringFormat={}{0:0}%}"
+                             FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}"
+                             HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+                <TextBlock Text="{DynamicResource AdaptiveTextHintText}" FontSize="14"
+                           Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,12,0,0"/>
+              </StackPanel>
+
+              <Grid x:Name="RemotePanel" Visibility="Collapsed">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="128"/><ColumnDefinition Width="20"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <Border Width="128" Height="128" Background="White" Padding="7" CornerRadius="12"><Image x:Name="RemoteQrImage"/></Border>
+                <StackPanel Grid.Column="2" Margin="0,2,0,0">
+                  <TextBlock Text="{DynamicResource RemoteControlTitleText}" FontSize="16" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="RemoteUrl" FontFamily="Consolas" FontSize="12"
+                             Foreground="{DynamicResource PrimaryBrush}" TextTrimming="CharacterEllipsis"
+                             Cursor="Hand" ToolTip="Click to copy"
+                             MouseLeftButtonDown="RemoteUrl_MouseLeftButtonDown" Margin="0,7,0,0"/>
+                  <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <RadioButton x:Name="RemoteNoAudio" Content="{DynamicResource ShareNoAudioText}" IsChecked="True" GroupName="RemoteAudio" Margin="0,0,20,0"/>
+                    <RadioButton x:Name="RemoteWithAudio" Content="{DynamicResource ShareWithAudioText}" GroupName="RemoteAudio" IsEnabled="False"/>
+                  </StackPanel>
+                  <TextBlock Text="{DynamicResource RemoteSecurityHintText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,9,0,0"/>
+                </StackPanel>
+              </Grid>
+            </Grid>
+          </Grid>
+        </Grid>
+      </Border>
+
+      <Grid Grid.Row="3" Margin="0,20,0,0">
+        <TextBlock Text="{DynamicResource DualMutedHintText}" FontSize="14"
+                   Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button Content="{DynamicResource CancelText}" Style="{StaticResource SecondaryButtonStyle}" Click="Cancel_Click"/>
+          <Button x:Name="ContinueButton" Content="{DynamicResource ContinueText}"
+                  Style="{StaticResource PrimaryButtonStyle}" Margin="10,0,0,0" Click="Continue_Click"/>
+        </StackPanel>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>

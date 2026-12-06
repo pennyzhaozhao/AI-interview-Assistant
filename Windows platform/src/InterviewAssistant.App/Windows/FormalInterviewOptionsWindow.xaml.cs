@@ -1,0 +1,153 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using InterviewAssistant.Services;
+using QRCoder;
+
+namespace InterviewAssistant.Windows;
+
+public enum FormalInterviewLaunchMode { Computer, ScanCompanion, FloatingText, RemoteControl }
+
+public partial class FormalInterviewOptionsWindow : Window
+{
+    public FormalInterviewLaunchMode LaunchMode { get; private set; } = FormalInterviewLaunchMode.ScanCompanion;
+    public bool AnswerOnlySelected => LaunchMode == FormalInterviewLaunchMode.FloatingText && AnswerOnly.IsChecked == true;
+    public double TextOpacity => OpacitySlider.Value / 100;
+    public bool ShareRemoteAudio => RemoteWithAudio.IsChecked == true;
+    public Point? FloatingPreviewPosition { get; private set; }
+    private bool _isDraggingPreview;
+    private Point _previewDragStart;
+    private double _previewStartX;
+    private double _previewStartY;
+
+    public FormalInterviewOptionsWindow()
+    {
+        InitializeComponent();
+        var labels = new Dictionary<string, string>
+        {
+            ["ChooseFormalModeText"] = LocalizationManager.Text("Choose Interview Mode"), ["ChooseFormalModeHintText"] = LocalizationManager.Text("Choose the devices and interaction method for this interview."),
+            ["DualDeviceModeText"] = LocalizationManager.Text("Dual-device Mode"), ["DualDeviceHintText"] = LocalizationManager.Text("Connect a second device for discreet assistance."),
+            ["ComputerModeText"] = LocalizationManager.Text("Computer Mode"), ["ComputerModeHintText"] = LocalizationManager.Text("Use the existing prompt board on this computer."),
+            ["InteractionMethodText"] = LocalizationManager.Text("Interaction Method"),
+            ["ScanConnectText"] = LocalizationManager.Text("Scan to Connect"), ["FloatingTextText"] = LocalizationManager.Text("Floating Text"), ["RemoteLaterText"] = LocalizationManager.Text("Remote Control"),
+            ["ScanWithDeviceText"] = LocalizationManager.Text("Scan with a phone or another device"), ["HiddenBoardHintText"] = LocalizationManager.Text("After continuing, the computer prompt board stays hidden. Answers and audio controls appear on the companion device."),
+            ["AnswerOnlyText"] = LocalizationManager.Text("Answer only (no explanation)"), ["TextVisibilityText"] = LocalizationManager.Text("Text visibility"), ["AdaptiveTextHintText"] = LocalizationManager.Text("The draggable text uses an adaptive low-contrast color."),
+            ["PreviewText"] = LocalizationManager.Text("Preview"), ["FloatingPreviewText"] = LocalizationManager.Text("A  Floating answer preview"),
+            ["CompanionNetworkHintText"] = LocalizationManager.Text("Keep both devices on the same LAN. In a Windows virtual machine, use Bridged Network and allow port 10001 through Windows Firewall."),
+            ["RemoteControlTitleText"] = LocalizationManager.Text("Control this computer from another device"), ["ShareNoAudioText"] = LocalizationManager.Text("Share without audio"), ["ShareWithAudioText"] = LocalizationManager.Text("Share with audio · Coming next"), ["RemoteSecurityHintText"] = LocalizationManager.Text("LAN only. The one-time link expires when the interview ends; use the exit shortcut to revoke control immediately."), ["DualMutedHintText"] = LocalizationManager.Text("Dual-device modes start muted."),
+            ["CancelText"] = LocalizationManager.Text("Cancel"), ["ContinueText"] = LocalizationManager.Text("Continue")
+        };
+        foreach (var label in labels) Resources[label.Key] = label.Value;
+        var url = $"http://{DirectorConnectionService.GetLocalIPv4Address()}:10001/?companion=1";
+        CompanionUrl.Text = url;
+        QrImage.Source = CreateQrImage(url);
+    }
+
+    public void SetRemoteControlUrl(string url)
+    {
+        RemoteUrl.Text = url;
+        RemoteQrImage.Source = CreateQrImage(url);
+        RemoteTab.IsEnabled = true;
+    }
+
+    private static BitmapImage CreateQrImage(string value)
+    {
+        using var data = QRCodeGenerator.GenerateQrCode(value, QRCodeGenerator.ECCLevel.M);
+        var bytes = new PngByteQRCode(data).GetGraphic(8);
+        var image = new BitmapImage();
+        using var stream = new MemoryStream(bytes);
+        image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad; image.StreamSource = stream; image.EndInit(); image.Freeze();
+        return image;
+    }
+
+    private void Mode_Changed(object sender, RoutedEventArgs e)
+    {
+        if (DualPanel is null) return;
+        var dualMode = DualMode.IsChecked == true;
+        DualPanel.Visibility = dualMode ? Visibility.Visible : Visibility.Collapsed;
+        Height = dualMode ? 610 : 380;
+        RecenterOnOwner();
+    }
+    private void Method_Changed(object sender, RoutedEventArgs e)
+    {
+        if (ScanPanel is null) return;
+        ScanPanel.Visibility = ScanTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        TextPanel.Visibility = TextTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PreviewTextSample.Visibility = TextTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        RemotePanel.Visibility = RemoteTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        ContinueButton.IsEnabled = true;
+    }
+    private void Continue_Click(object sender, RoutedEventArgs e)
+    {
+        LaunchMode = ComputerMode.IsChecked == true
+            ? FormalInterviewLaunchMode.Computer
+            : TextTab.IsChecked == true
+                ? FormalInterviewLaunchMode.FloatingText
+                : RemoteTab.IsChecked == true
+                    ? FormalInterviewLaunchMode.RemoteControl
+                    : FormalInterviewLaunchMode.ScanCompanion;
+        if (LaunchMode == FormalInterviewLaunchMode.FloatingText)
+        {
+            var devicePoint = PreviewTextSample.PointToScreen(new Point(0, 0));
+            var source = PresentationSource.FromVisual(PreviewTextSample);
+            FloatingPreviewPosition = source?.CompositionTarget?.TransformFromDevice.Transform(devicePoint) ?? devicePoint;
+        }
+        DialogResult = true;
+    }
+    private void OpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (PreviewTextSample is not null) PreviewTextSample.Opacity = e.NewValue / 100;
+        UpdateOpacityProgress();
+    }
+    private void OpacitySlider_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateOpacityProgress();
+    private void UpdateOpacityProgress()
+    {
+        if (OpacityProgress is null || VisibilitySliderHost is null || OpacitySlider is null) return;
+        var usableWidth = Math.Max(0, VisibilitySliderHost.ActualWidth - 22);
+        var fraction = (OpacitySlider.Value - OpacitySlider.Minimum) / (OpacitySlider.Maximum - OpacitySlider.Minimum);
+        OpacityProgress.Width = 11 + usableWidth * fraction;
+    }
+    private void PreviewText_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _isDraggingPreview = true;
+        _previewDragStart = e.GetPosition(this);
+        _previewStartX = PreviewTextTransform.X;
+        _previewStartY = PreviewTextTransform.Y;
+        PreviewTextSample.CaptureMouse();
+        e.Handled = true;
+    }
+    private void PreviewText_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_isDraggingPreview || e.LeftButton != MouseButtonState.Pressed) return;
+        var current = e.GetPosition(this);
+        PreviewTextTransform.X = _previewStartX + current.X - _previewDragStart.X;
+        PreviewTextTransform.Y = _previewStartY + current.Y - _previewDragStart.Y;
+    }
+    private void PreviewText_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        _isDraggingPreview = false;
+        PreviewTextSample.ReleaseMouseCapture();
+        e.Handled = true;
+    }
+    private void RecenterOnOwner()
+    {
+        if (!IsLoaded || Owner is null) return;
+        Left = Owner.Left + Math.Max(0, (Owner.ActualWidth - Width) / 2);
+        Top = Owner.Top + Math.Max(0, (Owner.ActualHeight - Height) / 2);
+    }
+    private void Cancel_Click(object sender, RoutedEventArgs e) { DialogResult = false; }
+    private void RemoteUrl_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(RemoteUrl.Text)) return;
+        try
+        {
+            Clipboard.SetText(RemoteUrl.Text);
+            RemoteUrl.ToolTip = LocalizationManager.Text("Copied");
+        }
+        catch { }
+        e.Handled = true;
+    }
+    private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) { if (e.ChangedButton == MouseButton.Left) DragMove(); }
+}

@@ -20,11 +20,12 @@ enum DirectorConnectionState: Sendable, Equatable {
 
 struct DirectorPacket: Codable, Sendable {
     enum Kind: String, Codable, Sendable {
-        case hello, question, answer, mode, snapshot
+        case hello, question, answer, mode, snapshot, command
     }
 
     var kind: Kind
     var questionID: String? = nil
+    var question: String? = nil
     var text: String? = nil
     /// Original screenshot payload. Kept separate from OCR text so controllers can
     /// display the exact pixels captured by the Host.
@@ -33,6 +34,7 @@ struct DirectorPacket: Codable, Sendable {
     var imageURL: String? = nil
     var mode: DirectorMode? = nil
     var hostBoardOpen: Bool? = nil
+    var audioMode: String? = nil
     var createdAt: Date = .now
 
     static func answer(_ text: String, questionID: String?) -> DirectorPacket {
@@ -210,6 +212,10 @@ final class TCPLineServer {
     private var restartTask: Task<Void, Never>?
     private var imagePayloads: [String: (data: Data, mimeType: String)] = [:]
     private var imagePayloadOrder: [String] = []
+    #if os(macOS)
+    private let remoteDesktop = MacRemoteDesktopService()
+    private var remoteToken: String?
+    #endif
 
     init(port: UInt16 = 9999, advertisesBonjour: Bool = true) {
         self.port = port
@@ -279,6 +285,25 @@ final class TCPLineServer {
         sendLine(line)
     }
 
+    #if os(macOS)
+    @discardableResult
+    func prepareRemoteControl() -> String {
+        if let remoteToken { return remoteToken }
+        let token = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+            + UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        remoteToken = token
+        return token
+    }
+
+    var remoteControlURL: String {
+        "http://\(LocalNetworkInfo.preferredIPAddress()):\(port)/?remote=1&token=\(prepareRemoteControl())"
+    }
+
+    func enableRemoteControl(shareAudio: Bool = false) {
+        remoteDesktop.enable(shareAudio: shareAudio)
+    }
+    #endif
+
     private func cacheImage(from packet: DirectorPacket) {
         guard let id = packet.questionID,
               let encoded = packet.imageBase64,
@@ -300,6 +325,10 @@ final class TCPLineServer {
         connections = []
         clientCount = 0
         isRunning = false
+        #if os(macOS)
+        remoteDesktop.disable()
+        remoteToken = nil
+        #endif
     }
 
     private func scheduleRestart() {
@@ -386,8 +415,73 @@ final class TCPLineServer {
         let body = String(text[bodyStart...])
         guard body.utf8.count >= contentLength else { return false }
 
+        #if os(macOS)
+        if method == "GET" && path.hasPrefix("/?") && path.contains("remote=1") {
+                guard remoteAuthorized(path) else {
+                    sendHTTP(403, contentType: "text/plain", body: "Invalid or expired remote-control link", on: connection)
+                    return true
+                }
+                sendHTTP(200, contentType: "text/html; charset=utf-8", body: MacRemoteDesktopService.webPage(token: remoteToken ?? "", chinese: AppLanguage.current == .chinese), on: connection)
+            return true
+        }
+        if method == "GET" && path.hasPrefix("/remote/status") {
+            guard remoteAuthorized(path) else {
+                sendHTTP(403, contentType: "application/json", body: "{\"active\":false}", on: connection)
+                return true
+            }
+            sendHTTP(200, contentType: "application/json", body: "{\"active\":\(remoteDesktop.isEnabled),\"inputReady\":\(remoteDesktop.canControlInput),\"shareAudio\":\(remoteDesktop.shareAudio)}", on: connection)
+            return true
+        }
+        if method == "GET" && path.hasPrefix("/remote/frame") {
+            guard remoteAuthorized(path) else {
+                sendHTTP(403, contentType: "text/plain", body: "Forbidden", on: connection)
+                return true
+            }
+            Task { @MainActor [weak self, weak connection] in
+                guard let self, let connection else { return }
+                do {
+                    let jpeg = try await self.remoteDesktop.captureJPEG()
+                    self.sendHTTPData(200, contentType: "image/jpeg", body: jpeg, on: connection)
+                } catch {
+                    self.sendHTTP(503, contentType: "text/plain", body: error.localizedDescription, on: connection)
+                }
+            }
+            return true
+        }
+        if method == "GET" && path.hasPrefix("/remote/clipboard") {
+            guard remoteAuthorized(path), remoteDesktop.isEnabled else {
+                sendHTTP(403, contentType: "application/json", body: "{\"text\":\"\"}", on: connection)
+                return true
+            }
+            let payload = (try? JSONSerialization.data(withJSONObject: ["text": remoteDesktop.clipboardText()]))
+                .flatMap { String(data: $0, encoding: .utf8) } ?? "{\"text\":\"\"}"
+            sendHTTP(200, contentType: "application/json", body: payload, on: connection)
+            return true
+        }
+        if method == "POST" && path.hasPrefix("/remote/input") {
+            guard remoteAuthorized(path),
+                  let json = body.prefix(contentLength).data(using: .utf8),
+                  let command = try? JSONDecoder().decode(RemoteInputCommand.self, from: json) else {
+                sendHTTP(403, contentType: "application/json", body: "{\"ok\":false}", on: connection)
+                return true
+            }
+            remoteDesktop.apply(command)
+            sendHTTP(200, contentType: "application/json", body: "{\"ok\":true}", on: connection)
+            return true
+        }
+        if method == "POST" && path.hasPrefix("/remote/exit") {
+            guard remoteAuthorized(path) else {
+                sendHTTP(403, contentType: "application/json", body: "{\"ok\":false}", on: connection)
+                return true
+            }
+            onPacket?(DirectorPacket(kind: .command, text: "session:exit"))
+            sendHTTP(200, contentType: "application/json", body: "{\"ok\":true}", on: connection)
+            return true
+        }
+        #endif
+
         if method == "GET" && (path == "/" || path.hasPrefix("/?")) {
-            sendHTTP(200, contentType: "text/html; charset=utf-8", body: Self.controllerWebPage, on: connection)
+            sendHTTP(200, contentType: "text/html; charset=utf-8", body: path.contains("companion=1") ? Self.companionWebPage : Self.controllerWebPage, on: connection)
         } else if method == "GET" && path.hasPrefix("/image") {
             let requestedID = path.components(separatedBy: "id=").dropFirst().first?
                 .components(separatedBy: "&").first
@@ -420,12 +514,36 @@ final class TCPLineServer {
         return true
     }
 
+    #if os(macOS)
+    private func remoteAuthorized(_ path: String) -> Bool {
+        guard let remoteToken, let supplied = queryValue("token", in: path) else { return false }
+        return supplied == remoteToken
+    }
+
+    private func queryValue(_ name: String, in path: String) -> String? {
+        guard let query = path.split(separator: "?", maxSplits: 1).dropFirst().first else { return nil }
+        for pair in query.split(separator: "&") {
+            let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            if parts.first == Substring(name), parts.count == 2 {
+                return String(parts[1]).removingPercentEncoding ?? String(parts[1])
+            }
+        }
+        return nil
+    }
+    #endif
+
     private func sendHTTP(_ status: Int, contentType: String, body: String, on connection: NWConnection) {
         sendHTTPData(status, contentType: contentType, body: Data(body.utf8), on: connection)
     }
 
     private func sendHTTPData(_ status: Int, contentType: String, body bodyData: Data, on connection: NWConnection) {
-        let reason = status == 200 ? "OK" : "Not Found"
+        let reason: String
+        switch status {
+        case 200: reason = "OK"
+        case 403: reason = "Forbidden"
+        case 503: reason = "Service Unavailable"
+        default: reason = "Not Found"
+        }
         let header = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: \(contentType)\r\nContent-Length: \(bodyData.count)\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store, no-cache, must-revalidate\r\nPragma: no-cache\r\nConnection: close\r\n\r\n"
         var response = Data(header.utf8)
         response.append(bodyData)
@@ -438,6 +556,19 @@ final class TCPLineServer {
     <body><main class="wrap"><h1>Director Mode</h1><div id="status" class="status">Connecting…</div><section class="card"><div class="nav"><button onclick="move(-1)">‹</button><b>Question</b><button onclick="move(1)">›</button></div><div id="question" class="q"></div><div id="count" class="muted"></div></section><section class="card"><textarea id="answer" placeholder="Send Markdown content…"></textarea><div class="nav"><span class="muted">Markdown supported</span><button onclick="sendAnswer()">Send</button></div></section></main><div id="lightbox" class="lightbox" onclick="closeImage()"><img id="fullImage" alt="Screenshot"></div>
     <script>let history=[],index=-1,last='',mode='director',boardOpen=false;async function refresh(){try{let s=await(await fetch('/state',{cache:'no-store'})).json();mode=s.mode||'director';boardOpen=s.hostBoardOpen===true;document.getElementById('status').textContent=boardOpen?(mode==='ai'?'Host opened the prompt board · AI mode':'Host opened the prompt board · Director mode'):'Host closed the prompt board';if(s.questionID&&s.questionID!==last){last=s.questionID;history.push({id:s.questionID,text:s.text||'',imageBase64:s.imageBase64||'',imageMimeType:s.imageMimeType||'image/jpeg',imageURL:s.imageURL||''});index=history.length-1;render()}}catch(e){document.getElementById('status').textContent='Disconnected'}}function imageSource(q){if(q?.imageURL)return q.imageURL+'&v='+encodeURIComponent(q.id);return q?.imageBase64?`data:${q.imageMimeType};base64,${q.imageBase64}`:''}function render(){let q=history[index],box=document.getElementById('question'),src=imageSource(q);box.replaceChildren();if(src){let img=document.createElement('img');img.className='shot';img.alt='Screenshot';img.src=src;img.onclick=()=>openImage(img.src);img.onerror=()=>{box.textContent=q?.text||'Screenshot failed to load'};box.appendChild(img)}else{box.textContent=q?.text||''}document.getElementById('count').textContent=history.length?`${index+1} / ${history.length}`:''}function openImage(src){document.getElementById('fullImage').src=src;document.getElementById('lightbox').classList.add('open')}function closeImage(){document.getElementById('lightbox').classList.remove('open')}function move(n){index=Math.max(0,Math.min(history.length-1,index+n));render()}async function sendAnswer(){if(!boardOpen){alert('Host closed the prompt board');return}if(mode==='ai'){alert('Host is in AI mode');return}let q=history[index],v=document.getElementById('answer').value.trim();if(!v)return;let d=new Date().toISOString().split('.')[0]+'Z';await fetch('/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'answer',questionID:q?.id,text:v,createdAt:d})});document.getElementById('answer').value=''}setInterval(refresh,800);refresh()</script></body></html>
     """
+
+    private static var companionWebPage: String {
+        let chinese = AppLanguage.current == .chinese
+        let title = chinese ? "双机位助手" : "Companion Display"
+        let waiting = chinese ? "等待 AI 回答…" : "Waiting for the AI answer…"
+        let waitingQuestion = chinese ? "等待识别题目…" : "Waiting for the question…"
+        return """
+        <!doctype html><html lang="\(chinese ? "zh-CN" : "en")"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>\(title)</title>
+        <style>*{box-sizing:border-box}body{margin:0;background:#f5f7fc;color:#152038;font:16px -apple-system,BlinkMacSystemFont,sans-serif}.wrap{max-width:820px;margin:auto;padding:18px}.top{display:flex;justify-content:space-between;align-items:center}.badge{color:#687894}.card{background:#fff;border:1px solid #e1e7f1;border-radius:22px;padding:22px;margin-top:16px;box-shadow:0 12px 36px #20345b12}.label{color:#71809a;font-size:12px;font-weight:800;letter-spacing:.08em;margin-bottom:10px}.question{white-space:pre-wrap;font-size:17px;line-height:1.55}.answer{font-size:19px;line-height:1.62;min-height:180px}.answer pre{overflow:auto;background:#111827;color:#f4f7ff;padding:14px;border-radius:12px}.answer code{font-family:ui-monospace,SFMono-Regular,monospace;background:#eef2f8;padding:2px 5px;border-radius:5px}.answer pre code{background:transparent;padding:0}.modes{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}.modes button,button.exit{border:0;border-radius:13px;padding:13px;background:#edf2fb;color:#43516a;font-weight:700}.modes button.on{background:#326cff;color:#fff}.exit{width:100%;margin-top:14px!important;background:#feecef!important;color:#c83c4c!important}@media(max-width:560px){.answer{font-size:17px}.wrap{padding:12px}}</style></head>
+        <body><main class="wrap"><div class="top"><h2>\(title)</h2><span id="status" class="badge">\(waiting)</span></div><section class="card"><div class="label">\(chinese ? "题目" : "QUESTION")</div><div id="question" class="question">\(waitingQuestion)</div></section><section class="card"><div class="label">\(chinese ? "回答" : "ANSWER")</div><div id="answer" class="answer">\(waiting)</div></section><section class="card modes"><button id="muted" onclick="audio('muted')">\(chinese ? "静音" : "Muted")</button><button id="system" onclick="audio('system')">\(chinese ? "系统声音" : "System")</button><button id="microphone" onclick="audio('microphone')">\(chinese ? "麦克风" : "Mic")</button></section><button class="exit" onclick="endInterview()">\(chinese ? "结束面试" : "End Interview")</button></main>
+        <script>function esc(v){let d=document.createElement('div');d.textContent=v||'';return d.innerHTML}function md(v){v=esc(v);v=v.replace(/```([\\s\\S]*?)```/g,'<pre><code>$1</code></pre>').replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\\*\\*([^*]+)\\*\\*/g,'<strong>$1</strong>').replace(/^### (.+)$/gm,'<h3>$1</h3>').replace(/^## (.+)$/gm,'<h2>$1</h2>').replace(/^# (.+)$/gm,'<h1>$1</h1>').replace(/^[-*] (.+)$/gm,'• $1').replace(/\\n/g,'<br>');return v}async function command(text){await fetch('/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'command',text})})}async function refresh(){try{let s=await(await fetch('/state',{cache:'no-store'})).json();document.getElementById('question').textContent=s.question||'\(waitingQuestion)';document.getElementById('answer').innerHTML=md(s.text||'\(waiting)');let m=s.audioMode||'muted';document.querySelectorAll('.modes button').forEach(b=>b.classList.toggle('on',b.id===m));document.getElementById('status').textContent=m}catch(e){document.getElementById('status').textContent='Offline'}finally{setTimeout(refresh,500)}}async function audio(m){await command('audio:'+m)}async function endInterview(){await command('session:exit');document.getElementById('status').textContent='Closed'}refresh()</script></body></html>
+        """
+    }
 
     private static var controllerWebPage: String {
         guard AppLanguage.current == .chinese else { return controllerWebPageEnglish }

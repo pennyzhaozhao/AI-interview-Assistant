@@ -3,6 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
+    <UseSystemDrawing>true</UseSystemDrawing>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\InterviewAssistant.ico</ApplicationIcon>
     <AssemblyName>InterviewAssistant</AssemblyName>

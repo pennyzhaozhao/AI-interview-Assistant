@@ -66,6 +66,10 @@ public sealed class AppPreferences
     public string HotkeyAnswerNewQuestion { get; set; } = "Ctrl+N";
     public string HotkeyDeleteScreenshot { get; set; } = "Ctrl+Back";
     public string HotkeySubmitScreenshots { get; set; } = "Ctrl+Enter";
+    public string HotkeyCycleAudioMode { get; set; } = "Ctrl+Shift+A";
+    public string HotkeyFloatingTextLighter { get; set; } = "Ctrl+Shift+]";
+    public string HotkeyFloatingTextDarker { get; set; } = "Ctrl+Shift+[";
+    public string HotkeyExitDualDeviceMode { get; set; } = "Ctrl+Alt+Q";
 }
 
 public static class ResumeAIModes

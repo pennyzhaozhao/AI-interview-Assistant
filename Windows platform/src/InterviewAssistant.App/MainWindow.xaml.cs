@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Runtime.InteropServices;
 using InterviewAssistant.Windows;
 
@@ -15,6 +16,8 @@ public partial class MainWindow : Window
     private int _activeInterviewWindows;
     private WindowState _stateBeforeInterview = WindowState.Normal;
     private Windows.MockInterviewWindow? _mockInterviewView;
+    private Services.DirectorHostService? _dualDeviceHost;
+    private FloatingAnswerWindow? _floatingAnswerWindow;
 
     public MainWindow()
     {
@@ -33,7 +36,7 @@ public partial class MainWindow : Window
 
         if (DataContext is ViewModels.MainViewModel viewModel)
         {
-            viewModel.InterviewStarted += OpenInterviewPrompter;
+            viewModel.InterviewStarted += OpenFormalInterviewOptions;
             viewModel.MockInterviewRequested += OpenMockInterview;
             viewModel.MockInterviewOptionsRequested += OpenMockInterviewOptions;
         }
@@ -42,13 +45,161 @@ public partial class MainWindow : Window
         PrompterHotkeys.Pressed += PrompterHotkeys_Pressed;
     }
 
+    private async void OpenFormalInterviewOptions(Models.InterviewSessionModel session)
+    {
+        // Start the companion page before showing the QR code. Previously the listener
+        // only started after Continue, so scanning from the mode dialog could not open it.
+        Services.DirectorHostService? previewHost = new();
+        try
+        {
+            await previewHost.StartAsync(10001);
+        }
+        catch (Exception exception)
+        {
+            await previewHost.DisposeAsync();
+            previewHost = null;
+            MessageBox.Show(
+                $"{Services.LocalizationManager.Text("The companion page could not start. Allow Interview AI through Windows Firewall and try again.")}\n\n{exception.Message}",
+                "Interview AI",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+        var dialog = new FormalInterviewOptionsWindow { Owner = this };
+        if (previewHost is not null)
+            dialog.SetRemoteControlUrl(previewHost.PrepareRemoteControl());
+        ShowModalScrim();
+        var accepted = false;
+        try { accepted = dialog.ShowDialog() == true; }
+        finally { HideModalScrim(); }
+        if (!accepted)
+        {
+            if (previewHost is not null) await previewHost.DisposeAsync();
+            Services.AppServices.Current.DataStore.Data.Sessions.Remove(session);
+            Services.AppServices.Current.DataStore.ScheduleSave();
+            return;
+        }
+        if (dialog.LaunchMode == FormalInterviewLaunchMode.Computer)
+        {
+            if (previewHost is not null) await previewHost.DisposeAsync();
+            OpenInterviewPrompter(session, PrompterAudioPolicy.Standard);
+            return;
+        }
+        if (dialog.AnswerOnlySelected)
+            session.Context += "\n\nOUTPUT FORMAT: Return only the final answer, option, code, or result. Do not include explanation.";
+
+        var prompter = new PrompterWindow(session, PrompterAudioPolicy.AllModesMutedDefault);
+        _prompterWindow = prompter;
+        FloatingAnswerWindow? floating = null;
+        if (dialog.LaunchMode == FormalInterviewLaunchMode.FloatingText)
+        {
+            if (previewHost is not null) await previewHost.DisposeAsync();
+            floating = new FloatingAnswerWindow(dialog.TextOpacity, dialog.FloatingPreviewPosition);
+            _floatingAnswerWindow = floating;
+            prompter.AnswerUpdated += floating.SetAnswer;
+        }
+        else
+        {
+            _dualDeviceHost = previewHost ?? new Services.DirectorHostService();
+            if (dialog.LaunchMode == FormalInterviewLaunchMode.RemoteControl)
+                _dualDeviceHost.EnableRemoteControl(dialog.ShareRemoteAudio);
+            _dualDeviceHost.PacketReceived += packet => Dispatcher.Invoke(() =>
+            {
+                if (!string.Equals(packet.Kind, "command", StringComparison.OrdinalIgnoreCase)) return;
+                if (string.Equals(packet.Text, "session:exit", StringComparison.OrdinalIgnoreCase))
+                {
+                    prompter.Close();
+                    return;
+                }
+                prompter.SetCompanionAudioMode(packet.Text switch
+                {
+                    "audio:microphone" => PrompterAudioMode.Microphone,
+                    "audio:systemAudio" => PrompterAudioMode.SystemAudio,
+                    _ => PrompterAudioMode.Muted
+                });
+            });
+            await _dualDeviceHost.StartAsync(10001);
+            prompter.AnswerUpdated += answer => _dualDeviceHost?.Publish(new Services.DirectorPacket { Kind = "answer", Question = prompter.CurrentQuestionText, Text = answer });
+            prompter.AudioInputChanged += mode => _dualDeviceHost?.Publish(new Services.DirectorPacket { Kind = "state", AudioMode = mode == PrompterAudioMode.SystemAudio ? "systemAudio" : mode.ToString().ToLowerInvariant() });
+            _dualDeviceHost.Publish(new Services.DirectorPacket { Kind = "state", AudioMode = "muted" });
+        }
+        BeginInterviewWindow();
+        prompter.Closed += async (_, _) =>
+        {
+            if (ReferenceEquals(_prompterWindow, prompter)) _prompterWindow = null;
+            floating?.Close();
+            _floatingAnswerWindow = null;
+            if (_dualDeviceHost is not null) { await _dualDeviceHost.DisposeAsync(); _dualDeviceHost = null; }
+            EndInterviewWindow();
+        };
+        prompter.Show();
+        prompter.Opacity = 0.001;
+        prompter.Left = -5000;
+        prompter.Top = -5000;
+        floating?.Show();
+    }
+
     private void OpenMockInterviewOptions()
     {
         var dialog = new Windows.MockInterviewOptionsWindow { Owner = this };
-        if (dialog.ShowDialog() == true && DataContext is ViewModels.MainViewModel viewModel)
+        var accepted = false;
+        ShowModalScrim();
+        try
         {
-            viewModel.StartMockInterview(dialog.QuestionCount);
+            accepted = dialog.ShowDialog() == true;
         }
+        finally
+        {
+            HideModalScrim();
+        }
+
+        if (accepted && DataContext is ViewModels.MainViewModel viewModel)
+        {
+            if (dialog.Perspective == MockInterviewPerspective.Interviewer)
+            {
+                OpenInterviewerPerspectivePrompter();
+            }
+            else
+            {
+                viewModel.StartMockInterview(6);
+            }
+        }
+    }
+
+    private void ShowModalScrim()
+    {
+        ModalScrim.Visibility = Visibility.Visible;
+        ModalScrim.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        });
+    }
+
+    private void HideModalScrim()
+    {
+        var animation = new DoubleAnimation(ModalScrim.Opacity, 0, TimeSpan.FromMilliseconds(130))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+        };
+        animation.Completed += (_, _) => ModalScrim.Visibility = Visibility.Collapsed;
+        ModalScrim.BeginAnimation(OpacityProperty, animation);
+    }
+
+    private void OpenInterviewerPerspectivePrompter()
+    {
+        var store = Services.AppServices.Current.DataStore;
+        var draft = store.Data.Workspace;
+        var role = string.IsNullOrWhiteSpace(draft.Role) ? (Services.LocalizationManager.Instance.IsChinese ? "通用面试" : "General Interview") : draft.Role.Trim();
+        var session = new Models.InterviewSessionModel
+        {
+            Title = $"{Services.LocalizationManager.Text("Mock Interview")} · {Services.LocalizationManager.Text("Interviewer Perspective")} - {role}",
+            Role = role,
+            Context = draft.JobDescription,
+            ActiveKnowledgeBaseIds = draft.ActiveKnowledgeBaseIds.ToList(),
+            Kind = "formal"
+        };
+        store.Data.Sessions.Add(session);
+        store.ScheduleSave();
+        OpenInterviewPrompter(session, PrompterAudioPolicy.MicrophoneAndMuted);
     }
 
     private void OpenMockInterview(Models.MockInterviewLaunchConfig config)
@@ -88,6 +239,9 @@ public partial class MainWindow : Window
     }
 
     private void OpenInterviewPrompter(Models.InterviewSessionModel session)
+        => OpenInterviewPrompter(session, PrompterAudioPolicy.Standard);
+
+    private void OpenInterviewPrompter(Models.InterviewSessionModel session, PrompterAudioPolicy audioPolicy)
     {
         Dispatcher.BeginInvoke(
             System.Windows.Threading.DispatcherPriority.Loaded,
@@ -95,7 +249,7 @@ public partial class MainWindow : Window
             {
                 // Count the new board before closing the old one, so the main window does not flash back.
                 var previous = _prompterWindow;
-                var prompter = new PrompterWindow(session);
+                var prompter = new PrompterWindow(session, audioPolicy);
                 _prompterWindow = prompter;
                 BeginInterviewWindow();
                 prompter.Closed += (_, _) =>
@@ -145,7 +299,13 @@ public partial class MainWindow : Window
         if (ActivePrompter is { } prompter) _ = prompter.CaptureAndAnalyzeScreenshotAsync();
     }
 
-    private void PrompterHotkeys_Pressed(PrompterShortcut shortcut) => ActivePrompter?.HandleShortcut(shortcut);
+    private void PrompterHotkeys_Pressed(PrompterShortcut shortcut)
+    {
+        if (shortcut == PrompterShortcut.FloatingTextLighter) { _floatingAnswerWindow?.AdjustVisibility(0.08); return; }
+        if (shortcut == PrompterShortcut.FloatingTextDarker) { _floatingAnswerWindow?.AdjustVisibility(-0.08); return; }
+        if (shortcut == PrompterShortcut.ExitDualDeviceMode) { _prompterWindow?.Close(); return; }
+        ActivePrompter?.HandleShortcut(shortcut);
+    }
 
     /// <summary>Held only while a prompt board is open; reports a conflict on the board instead of a blocking dialog.</summary>
     private void UpdateScreenshotHotkey()

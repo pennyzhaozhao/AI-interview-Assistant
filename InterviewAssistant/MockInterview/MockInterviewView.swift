@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import AVFoundation
 
 struct MockInterviewLaunchConfig: Identifiable {
     let id = UUID()
@@ -8,6 +9,19 @@ struct MockInterviewLaunchConfig: Identifiable {
     var activeKBIds: Set<UUID>
     var language: MockInterviewLanguage = .followApp
     var questionCount: Int = 6
+}
+
+private enum MockQuestionSource: String, CaseIterable, Identifiable {
+    case ai
+    case questionBank
+    case mixed
+
+    var id: String { rawValue }
+}
+
+private enum MockAnswerMode {
+    case voice
+    case text
 }
 
 struct MockInterviewView: View {
@@ -21,15 +35,23 @@ struct MockInterviewView: View {
     @State private var selectedKBIds = Set<UUID>()
     @State private var interviewLanguage: MockInterviewLanguage = .followApp
     @State private var questionCount = 6
+    @State private var questionSource: MockQuestionSource = .mixed
+    @State private var selectedQuestionBankIDs = Set<UUID>()
+    @State private var knowledgeBankRatio = 0.5
+    @State private var randomOrder = true
+    @State private var dynamicFollowUps = true
+    @State private var answerMode: MockAnswerMode = .voice
     @State private var session: InterviewSession?
     @State private var questions: [MockQuestionDraft] = []
     @State private var currentIndex = 0
     @State private var answerDraft = ""
     @State private var isGeneratingQuestions = false
     @State private var isEvaluating = false
+    @State private var isPreparingNextQuestion = false
     @State private var evaluationRingProgress: CGFloat = 0
     @State private var errorMessage = ""
     @State private var speech = SpeechEngine()
+    @State private var questionSpeaker = AVSpeechSynthesizer()
     @FocusState private var answerFocused: Bool
     private let config: MockInterviewLaunchConfig?
     private let onEnd: () -> Void
@@ -43,6 +65,15 @@ struct MockInterviewView: View {
     private var currentLanguage: AppLanguage { AppLanguage(rawValue: language) ?? .english }
     private var isInterviewing: Bool { session != nil && !questions.isEmpty && currentIndex < questions.count }
     private var progress: Double { questions.isEmpty ? 0 : Double(currentIndex) / Double(questions.count) }
+    private var availableQuestionBanks: [(base: KnowledgeBase, entry: KnowledgeEntry, document: QuestionBankDocument)] {
+        knowledgeBases
+            .filter { selectedKBIds.contains($0.id) }
+            .flatMap { base in
+                base.entries
+                    .filter { $0.isEnabled && $0.kind == KnowledgeEntryKind.questionBank }
+                    .map { (base, $0, QuestionBankDocument.decode($0.content)) }
+            }
+    }
 
     var body: some View {
         ScrollView {
@@ -59,7 +90,7 @@ struct MockInterviewView: View {
                 } else if isGeneratingQuestions {
                     loadingPanel
                 } else {
-                    emptyLaunchPanel
+                    preparationPanel
                 }
             }
             .padding(isCompact ? 16 : 32)
@@ -81,6 +112,7 @@ struct MockInterviewView: View {
                 selectedKBIds = Set(knowledgeBases.prefix(2).map(\.id))
                 interviewLanguage = .followApp
             }
+            selectedQuestionBankIDs = Set(availableQuestionBanks.map { $0.entry.id })
             speech.onRecognizedText = { text in
                 Task { @MainActor in
                     let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -88,12 +120,10 @@ struct MockInterviewView: View {
                     answerDraft = answerDraft.isEmpty ? clean : "\(answerDraft)\n\(clean)"
                 }
             }
-            if config != nil, session == nil, questions.isEmpty, !isGeneratingQuestions {
-                Task { await startMockInterview() }
-            }
         }
         .onDisappear {
             speech.stop()
+            questionSpeaker.stopSpeaking(at: .immediate)
         }
     }
 
@@ -118,8 +148,20 @@ struct MockInterviewView: View {
                 }
             }
             Spacer()
+            if isInterviewing, let session {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Label(elapsedText(from: session.startedAt, to: context.date), systemImage: "clock")
+                        .font(.system(size: 16, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Color.appMuted)
+                }
+            }
             endInterviewButton
         }
+    }
+
+    private func elapsedText(from start: Date, to end: Date) -> String {
+        let seconds = max(0, Int(end.timeIntervalSince(start)))
+        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
     }
 
     private var endInterviewButton: some View {
@@ -147,16 +189,220 @@ struct MockInterviewView: View {
         .premiumCard()
     }
 
-    private var emptyLaunchPanel: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(L.t("Start Mock Interview from Home"))
-                .font(.appSection)
-            Text(L.t("Fill in the role, job description, model, and knowledge bases on the Home page, then click Mock Interview."))
-                .font(.appBody)
-                .foregroundStyle(Color.appMuted)
+    private var preparationPanel: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            HStack {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(L.t("Mock Interview Preparation"))
+                        .font(isCompact ? .appTitleCompact : .appTitle)
+                    Text(L.t("Configure your questions and start a personalized mock interview."))
+                        .font(.appBody)
+                        .foregroundStyle(Color.appMuted)
+                }
+                Spacer()
+                StatusPill(text: L.t("Candidate Perspective"), tint: .appPrimary)
+            }
+
+            preparationSection(title: L.t("Target Role"), subtitle: L.t("Questions will be tailored to this opportunity."), icon: "briefcase.fill") {
+                TextField(L.t("Target role"), text: $role)
+                    .textFieldStyle(.plain)
+                    .darkField()
+            }
+
+            preparationSection(title: L.t("Link Knowledge Bases"), subtitle: L.t("Use multiple enabled knowledge bases to customize this interview."), icon: "externaldrive.fill") {
+                VStack(spacing: 9) {
+                    ForEach(knowledgeBases) { base in
+                        selectionRow(
+                            title: base.name,
+                            subtitle: "\(base.entries.filter(\.isEnabled).count) \(L.t("sources"))",
+                            selected: selectedKBIds.contains(base.id)
+                        ) {
+                            if selectedKBIds.contains(base.id) {
+                                selectedKBIds.remove(base.id)
+                            } else {
+                                selectedKBIds.insert(base.id)
+                            }
+                            selectedQuestionBankIDs.formIntersection(Set(availableQuestionBanks.map { $0.entry.id }))
+                        }
+                    }
+                }
+            }
+
+            preparationSection(title: L.t("Question Source"), subtitle: L.t("Choose how this interview should build its questions."), icon: "square.stack.3d.up.fill") {
+                HStack(spacing: 12) {
+                    sourceCard(.ai, title: L.t("AI Generated"), detail: L.t("Create new questions from the role and knowledge."), icon: "sparkles")
+                    sourceCard(.questionBank, title: L.t("Q&A Banks"), detail: L.t("Practice the structured questions you prepared."), icon: "books.vertical.fill")
+                    sourceCard(.mixed, title: L.t("Mixed"), detail: L.t("Combine prepared questions with fresh AI questions."), icon: "square.stack.3d.up.fill")
+                }
+
+                if questionSource != .ai {
+                    Divider().overlay(Color.appBorder)
+                    HStack {
+                        Text(L.t("Select Interview Q&A Banks")).font(.appBodyMedium)
+                        Spacer()
+                        Text(String(format: L.t("%d selected"), selectedQuestionBankIDs.count))
+                            .font(.appCaption)
+                            .foregroundStyle(Color.appPrimary)
+                    }
+                    if availableQuestionBanks.isEmpty {
+                        Text(L.t("No enabled structured Q&A banks were found in the linked knowledge bases."))
+                            .font(.appBody)
+                            .foregroundStyle(Color.appMuted)
+                            .padding(.vertical, 12)
+                    } else {
+                        VStack(spacing: 9) {
+                            ForEach(availableQuestionBanks, id: \.entry.id) { item in
+                                selectionRow(
+                                    title: item.entry.title,
+                                    subtitle: "\(item.base.name) · \(item.document.questions.count) \(L.t("main questions"))",
+                                    selected: selectedQuestionBankIDs.contains(item.entry.id)
+                                ) {
+                                    if selectedQuestionBankIDs.contains(item.entry.id) {
+                                        selectedQuestionBankIDs.remove(item.entry.id)
+                                    } else {
+                                        selectedQuestionBankIDs.insert(item.entry.id)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HStack {
+                        Text(L.t("Question Order")).font(.appBodyMedium)
+                        Spacer()
+                        Picker("", selection: $randomOrder) {
+                            Text(L.t("Random")).tag(true)
+                            Text(L.t("Bank Order")).tag(false)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 260)
+                    }
+
+                    if questionSource == .mixed {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text("\(L.t("Q&A Bank")) \(Int(knowledgeBankRatio * 100))%")
+                                    .foregroundStyle(Color.appPrimary)
+                                Spacer()
+                                Text("\(L.t("AI Generated")) \(100 - Int(knowledgeBankRatio * 100))%")
+                                    .foregroundStyle(Color.appMuted)
+                            }
+                            Slider(value: $knowledgeBankRatio, in: 0.2...0.8, step: 0.1)
+                                .tint(Color.appPrimary)
+                        }
+                    }
+                }
+            }
+
+            preparationSection(title: L.t("Interview Length"), subtitle: L.t("Choose the number of main questions for this session."), icon: "checklist") {
+                HStack(spacing: 12) {
+                    ForEach([3, 6, 10, 15], id: \.self) { count in
+                        Button {
+                            questionCount = count
+                        } label: {
+                            VStack(spacing: 6) {
+                                Text("\(count)").font(.system(size: 30, weight: .bold, design: .rounded))
+                                Text(L.t("questions")).font(.appCaption)
+                            }
+                            .foregroundStyle(questionCount == count ? Color.appPrimary : Color.appText)
+                            .frame(maxWidth: .infinity, minHeight: 100)
+                            .background(questionCount == count ? Color.appPrimary.opacity(0.1) : Color.appField)
+                            .overlay(RoundedRectangle(cornerRadius: 18).stroke(questionCount == count ? Color.appPrimary : Color.appBorder))
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                Toggle(isOn: $dynamicFollowUps) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(L.t("AI Dynamic Follow-ups")).font(.appBodyMedium)
+                        Text(L.t("Ask deeper questions from your answer without using the main-question quota."))
+                            .font(.appCaption).foregroundStyle(Color.appMuted)
+                    }
+                }
+                .tint(Color.appPrimary)
+                .padding(.top, 8)
+            }
+
+            HStack {
+                Spacer()
+                Button {
+                    Task { await startMockInterview() }
+                } label: {
+                    Label(L.t("Start Mock Interview"), systemImage: "play.fill")
+                        .frame(minWidth: 180)
+                }
+                .buttonStyle(AppButtonStyle(prominent: true))
+                .disabled(questionSource != .ai && selectedQuestionBankIDs.isEmpty)
+            }
+        }
+    }
+
+    private func preparationSection<Content: View>(title: String, subtitle: String, icon: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color.appPrimary)
+                    .frame(width: 44, height: 44)
+                    .background(Color.appPrimary.opacity(0.1))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.appSection)
+                    Text(subtitle).font(.appBody).foregroundStyle(Color.appMuted)
+                }
+            }
+            content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .premiumCard()
+    }
+
+    private func sourceCard(_ source: MockQuestionSource, title: String, detail: String, icon: String) -> some View {
+        Button { questionSource = source } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Image(systemName: icon).foregroundStyle(Color.appPrimary)
+                    Spacer()
+                    Image(systemName: questionSource == source ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(questionSource == source ? Color.appPrimary : Color.appMuted)
+                }
+                Text(title).font(.appBodyMedium)
+                Text(detail).font(.appCaption).foregroundStyle(Color.appMuted).fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(Color.appText)
+            .padding(18)
+            .frame(maxWidth: .infinity, minHeight: 142, alignment: .topLeading)
+            .background(questionSource == source ? Color.appPrimary.opacity(0.09) : Color.appField)
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(questionSource == source ? Color.appPrimary : Color.appBorder))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func selectionRow(title: String, subtitle: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: "questionmark.bubble.fill")
+                    .foregroundStyle(Color.appPrimary)
+                    .frame(width: 38, height: 38)
+                    .background(Color.appPrimary.opacity(0.09))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.appBodyMedium)
+                    Text(subtitle).font(.appCaption).foregroundStyle(Color.appMuted)
+                }
+                Spacer()
+                Image(systemName: selected ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(selected ? Color.appPrimary : Color.appMuted)
+            }
+            .foregroundStyle(Color.appText)
+            .padding(14)
+            .background(selected ? Color.appPrimary.opacity(0.07) : Color.appField)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private var errorPanel: some View {
@@ -224,14 +470,102 @@ struct MockInterviewView: View {
         }
     }
 
+    @ViewBuilder
     private var interviewPanel: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            progressCard
-            questionCard
-            answerComposer
+        if isCompact {
+            VStack(alignment: .leading, spacing: 16) {
+                progressCard
+                questionCard
+                answerComposer
+                liveTranscriptPanel
+                    .frame(minHeight: 320)
+            }
+        } else {
+            HStack(alignment: .top, spacing: 18) {
+                interviewProgressRail
+                    .frame(width: 220)
+                VStack(alignment: .leading, spacing: 18) {
+                    questionCard
+                    answerComposer
+                }
+                .frame(maxWidth: .infinity)
+                liveTranscriptPanel
+                    .frame(width: 270)
+            }
+            .frame(maxWidth: .infinity, alignment: .top)
         }
-        .frame(maxWidth: 980, alignment: .center)
-        .frame(maxWidth: .infinity)
+    }
+
+    private var interviewProgressRail: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(L.t("Interview Progress")).font(.appBodyMedium)
+            Text("\(currentIndex + 1) / \(questions.count)")
+                .font(.system(size: 28, weight: .bold, design: .rounded))
+            ProgressView(value: Double(currentIndex + 1), total: Double(max(questions.count, 1)))
+                .tint(Color.appPrimary)
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(questions.enumerated()), id: \.element.id) { index, item in
+                    HStack(spacing: 9) {
+                        Image(systemName: index < currentIndex ? "checkmark.circle.fill" : index == currentIndex ? "circle.inset.filled" : "circle.fill")
+                            .foregroundStyle(index < currentIndex ? Color.appGreen : index == currentIndex ? Color.appPrimary : Color.appMuted.opacity(0.4))
+                        Text(item.category.isEmpty ? "\(L.t("Question")) \(index + 1)" : item.category)
+                            .font(.appCaptionMedium)
+                            .foregroundStyle(index == currentIndex ? Color.appPrimary : Color.appMuted)
+                            .lineLimit(2)
+                    }
+                    .padding(.vertical, 7)
+                    .padding(.horizontal, 9)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(index == currentIndex ? Color.appPrimary.opacity(0.09) : Color.clear)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+            }
+            Spacer(minLength: 16)
+            Label(L.t("Microphone connected"), systemImage: "mic.fill")
+                .font(.appCaption)
+                .foregroundStyle(Color.appGreen)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .premiumCard(padding: 18)
+    }
+
+    private var liveTranscriptPanel: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label(L.t("Live Transcript"), systemImage: "text.page")
+                .font(.appSection)
+            Divider().overlay(Color.appBorder)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let session {
+                        ForEach(session.turns.sorted { $0.createdAt < $1.createdAt }) { turn in
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(L.t("AI Interviewer")).font(.appCaptionMedium).foregroundStyle(Color.appPrimary)
+                                Text(turn.question).font(.appCaption)
+                                Text(L.t("My Answer")).font(.appCaptionMedium).padding(.top, 4)
+                                Text(turn.answer).font(.appCaption).foregroundStyle(Color.appMuted)
+                            }
+                        }
+                    }
+                    if !answerDraft.isEmpty {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(L.t("My Answer")).font(.appCaptionMedium)
+                            Text(answerDraft).font(.appCaption).foregroundStyle(Color.appMuted)
+                            if speech.isListening {
+                                Label(L.t("Transcribing..."), systemImage: "waveform")
+                                    .font(.appCaption).foregroundStyle(Color.appPrimary)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Spacer(minLength: 0)
+            Text(L.t("This interview record is saved automatically."))
+                .font(.appSmall)
+                .foregroundStyle(Color.appMuted)
+        }
+        .frame(minHeight: 620, maxHeight: .infinity, alignment: .top)
+        .premiumCard(padding: 18)
     }
 
     private var progressCard: some View {
@@ -283,46 +617,64 @@ struct MockInterviewView: View {
 
     private var answerComposer: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(spacing: 8) {
                 Button {
-                    Task { await toggleRecording() }
+                    answerMode = .voice
                 } label: {
-                    Label(speech.isListening ? L.t("Stop Recording") : L.t("Start Recording"), systemImage: speech.isListening ? "stop.circle.fill" : "mic.fill")
+                    Label(L.t("Voice Answer"), systemImage: "mic.fill")
+                        .padding(.horizontal, 14).frame(height: 38)
+                        .background(answerMode == .voice ? Color.appPrimary.opacity(0.12) : Color.clear)
+                        .clipShape(Capsule())
                 }
-                .buttonStyle(AppButtonStyle(prominent: speech.isListening))
-
-                Button(L.t("Clear")) {
-                    answerFocused = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                        answerDraft = ""
-                    }
+                .buttonStyle(.plain)
+                Button {
+                    speech.stop()
+                    answerMode = .text
+                } label: {
+                    Label(L.t("Text Answer"), systemImage: "keyboard")
+                        .padding(.horizontal, 14).frame(height: 38)
+                        .background(answerMode == .text ? Color.appPrimary.opacity(0.12) : Color.clear)
+                        .clipShape(Capsule())
                 }
-                .buttonStyle(AppButtonStyle())
-
+                .buttonStyle(.plain)
                 Spacer()
-                Text(speech.statusText)
-                    .font(.appCaption)
-                    .foregroundStyle(Color.appMuted)
+                Text(L.t("You can switch answer modes at any time."))
+                    .font(.appSmall).foregroundStyle(Color.appMuted)
             }
 
-            TextEditor(text: $answerDraft)
-                .scrollContentBackground(.hidden)
-                .focused($answerFocused)
-                .frame(minHeight: 180)
-                .darkField()
+            if answerMode == .voice {
+                VStack(spacing: 16) {
+                    Button {
+                        Task { await toggleRecording() }
+                    } label: {
+                        Label(speech.isListening ? L.t("Stop Recording") : L.t("Start Recording"), systemImage: speech.isListening ? "stop.fill" : "mic.fill")
+                    }
+                    .buttonStyle(AppButtonStyle(prominent: true))
+                    Text(speech.isListening ? L.t("Recording and transcribing your answer...") : L.t("Press the microphone when you are ready."))
+                        .font(.appCaption).foregroundStyle(Color.appMuted)
+                }
+                .frame(maxWidth: .infinity, minHeight: 180)
+                .background(Color.appPrimary.opacity(0.05))
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+            } else {
+                TextEditor(text: $answerDraft)
+                    .scrollContentBackground(.hidden)
+                    .focused($answerFocused)
+                    .frame(minHeight: 180)
+                    .darkField()
+            }
 
             HStack {
-                Text(L.t("Edit the transcript before submitting. No AI help is shown during mock interviews."))
-                    .font(.appCaption)
-                    .foregroundStyle(Color.appMuted)
+                Button(L.t("Repeat Question")) { repeatCurrentQuestion() }
+                    .buttonStyle(AppButtonStyle())
                 Spacer()
                 Button {
-                    submitCurrentAnswer()
+                    Task { await submitCurrentAnswer() }
                 } label: {
-                    Label(currentIndex == questions.count - 1 ? L.t("Submit Interview") : L.t("Submit Answer"), systemImage: "paperplane.fill")
+                    Label(isPreparingNextQuestion ? L.t("Preparing Next Question...") : (currentIndex == questions.count - 1 ? L.t("Submit Interview") : L.t("Complete Answer")), systemImage: "checkmark")
                 }
                 .buttonStyle(AppButtonStyle(prominent: true))
-                .disabled(answerDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isEvaluating)
+                .disabled(answerDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isEvaluating || isPreparingNextQuestion)
             }
         }
         .premiumCard()
@@ -507,7 +859,17 @@ struct MockInterviewView: View {
         }
     }
 
-    private func submitCurrentAnswer() {
+    private func repeatCurrentQuestion() {
+        guard questions.indices.contains(currentIndex) else { return }
+        let utterance = AVSpeechUtterance(string: questions[currentIndex].question)
+        utterance.voice = AVSpeechSynthesisVoice(language: interviewLanguage.speechCode(appLanguage: currentLanguage))
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        questionSpeaker.stopSpeaking(at: .immediate)
+        questionSpeaker.speak(utterance)
+    }
+
+    @MainActor
+    private func submitCurrentAnswer() async {
         guard let session else { return }
         answerFocused = false
         speech.forceTrigger()
@@ -519,6 +881,31 @@ struct MockInterviewView: View {
         session.turns.append(turn)
         session.updatedAt = .now
         try? modelContext.save()
+        isPreparingNextQuestion = true
+        defer { isPreparingNextQuestion = false }
+        if let assessment = try? await assessAnswer(after: current, answer: clean, session: session) {
+            turn.score = min(10, max(0, assessment.score))
+            try? modelContext.save()
+            if shouldTerminateEarly(session) {
+                isEvaluating = true
+                await finishInterview()
+                return
+            }
+            if dynamicFollowUps,
+               assessment.shouldFollowUp,
+               questions.count < 16,
+               current.followUpDepth < 2,
+               !assessment.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                questions.insert(
+                    MockQuestionDraft(
+                        category: assessment.category.isEmpty ? L.t("Follow-up") : assessment.category,
+                        question: assessment.question,
+                        followUpDepth: current.followUpDepth + 1
+                    ),
+                    at: currentIndex + 1
+                )
+            }
+        }
         if currentIndex < questions.count - 1 {
             currentIndex += 1
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
@@ -528,6 +915,53 @@ struct MockInterviewView: View {
             isEvaluating = true
             Task { await finishInterview() }
         }
+    }
+
+    private func assessAnswer(after question: MockQuestionDraft, answer: String, session: InterviewSession) async throws -> MockFollowUpDecision {
+        let outputLanguage = interviewLanguage.instruction(appLanguage: currentLanguage)
+        let recent = session.turns.sorted { $0.createdAt < $1.createdAt }.suffix(4).map {
+            "Q: \($0.question)\nA: \($0.answer)"
+        }.joined(separator: "\n\n")
+        let prompt = """
+        Silently score the latest answer from 0 to 10, then decide whether a realistic interviewer should ask a follow-up.
+        A score of 6 is passing. Judge authenticity, technical correctness, logic, personal contribution, detail, and evidence. Ignore likely speech-recognition errors. Do not reveal the score in the question.
+        Ask a follow-up only when it can verify authenticity, clarify the candidate's personal contribution, explore implementation/trade-offs/failure handling, or test a technical claim from the answer.
+        - For a simple or already complete answer, allow at most one follow-up.
+        - For a complex answer with meaningful implementation details, a second-level follow-up is allowed.
+        - Do not repeat the original question, reveal a score, coach the candidate, or ask obscure trivia.
+        - Ignore likely speech-recognition homophones and judge the intended technical meaning.
+        - Write the follow-up in \(outputLanguage).
+
+        Latest question: \(question.question)
+        Latest answer: \(answer)
+        Current follow-up depth: \(question.followUpDepth)
+        Dynamic follow-ups enabled: \(dynamicFollowUps)
+
+        Recent interview:
+        \(recent)
+
+        Return strict JSON only:
+        {"score":8,"shouldFollowUp":true,"category":"Follow-up","question":"..."}
+        or {"score":6,"shouldFollowUp":false,"category":"","question":""}
+        """
+        let raw = try await AIService.callAIModel(
+            config: AIService.config(from: modelContext),
+            systemPrompt: "You are a rigorous but fair interviewer. Return valid JSON only.",
+            question: prompt,
+            maxTokens: 500
+        )
+        let data = Data(extractJSON(raw).utf8)
+        guard let decision = try? JSONDecoder().decode(MockFollowUpDecision.self, from: data) else {
+            throw NSError(domain: "MockInterview", code: 2, userInfo: [NSLocalizedDescriptionKey: L.t("Unable to assess this answer.")])
+        }
+        return decision
+    }
+
+    private func shouldTerminateEarly(_ session: InterviewSession) -> Bool {
+        let scores = session.turns.sorted { $0.createdAt < $1.createdAt }.map(\.score).filter { $0 > 0 }
+        let threeConsecutiveFailures = scores.suffix(3).count == 3 && scores.suffix(3).allSatisfy { $0 < 6 }
+        let fiveTotalFailures = scores.filter { $0 < 6 }.count >= 5
+        return threeConsecutiveFailures || fiveTotalFailures
     }
 
     @MainActor
@@ -601,14 +1035,44 @@ struct MockInterviewView: View {
     }
 
     private func generateQuestions(role: String, jobDescription: String, context: String) async throws -> [MockQuestionDraft] {
+        let prepared = preparedQuestionDrafts()
+        switch questionSource {
+        case .questionBank:
+            return Array(prepared.prefix(questionCount))
+        case .ai:
+            return try await generateAIQuestions(count: questionCount, role: role, jobDescription: jobDescription, context: context)
+        case .mixed:
+            let preparedCount = min(prepared.count, max(1, Int((Double(questionCount) * knowledgeBankRatio).rounded())))
+            let aiCount = max(0, questionCount - preparedCount)
+            let generated = aiCount > 0
+                ? try await generateAIQuestions(count: aiCount, role: role, jobDescription: jobDescription, context: context)
+                : []
+            return Array(prepared.prefix(preparedCount)) + generated
+        }
+    }
+
+    private func preparedQuestionDrafts() -> [MockQuestionDraft] {
+        var result = availableQuestionBanks
+            .filter { selectedQuestionBankIDs.contains($0.entry.id) }
+            .flatMap { item in
+                item.document.questions.map {
+                    MockQuestionDraft(category: item.entry.title, question: $0.question)
+                }
+            }
+            .filter { !$0.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if randomOrder { result.shuffle() }
+        return result
+    }
+
+    private func generateAIQuestions(count: Int, role: String, jobDescription: String, context: String) async throws -> [MockQuestionDraft] {
         let outputLanguage = interviewLanguage.instruction(appLanguage: currentLanguage)
         let prompt = """
-        Generate \(questionCount) realistic interview questions for a mock interview.
+        Generate \(count) realistic MAIN interview questions for a mock interview. Skip self-introduction.
         Role: \(role)
         Job description: \(jobDescription)
         Interviewer language: \(outputLanguage)
 
-        Use the candidate knowledge base to ask personal, project-specific questions. Include behavioral, project deep-dive, and role-specific questions.
+        Use the candidate knowledge base to ask personal, project-specific questions. Prioritize the candidate's own responsibilities, decisions, implementation details, trade-offs, failure handling, fallbacks, and measurable outcomes. Include behavioral, project deep-dive, role-specific fundamentals, and realistic scenarios. Keep the difficulty appropriate for the stated role and experience; avoid obscure trivia.
         All category and question values must be written in \(outputLanguage).
         Return strict JSON only:
         {"questions":[{"category":"Project Deep Dive","question":"..."}]}
@@ -636,7 +1100,14 @@ struct MockInterviewView: View {
         let prompt = """
         Evaluate this mock interview for role "\(session.role)".
         Evaluation language: \(outputLanguage)
-        Give polished, professional, specific coaching like a senior interviewer. Do not be vague. Every strength and improvement must cite evidence from the candidate's answers or explain what was missing.
+        Give polished, professional, specific coaching like a senior interviewer. Ignore likely speech-recognition homophones, typos, and transcription mistakes; judge the intended technical content and logic. Do not be vague. Every strength and improvement must cite evidence from the candidate's answers or explain what was missing.
+        Scoring and decision rules:
+        - Score every answered question from 0 to 10. A score of 6 is passing.
+        - Treat generic "how I used X" or "where X applies" questions as lower-weight authenticity checks.
+        - A reasonable answer normally scores 6-8. If a claimed feature or technical usage is clearly fabricated or seriously implausible, score 5 or below. If details are doubtful or logically incomplete, deduct 0.5-1 point in your reasoning.
+        - Strong answers (7.5+) may establish new valid technical context; evaluate later follow-ups consistently against it.
+        - Mark the result FAILED if 3 consecutive answers score below 6, or if 5 answers in total score below 6. Otherwise mark it PASSED when the planned interview is complete.
+        - Give exactly 2-3 core improvement suggestions.
         For each question:
         - feedback must evaluate the user's actual answer: what was strong, what was missing, why it matters, and one concrete next action.
         - suggestedAnswer must be a rewritten model answer in first person, customized to the user's answer, role, JD, and context.
@@ -645,11 +1116,11 @@ struct MockInterviewView: View {
         Return strict JSON only:
         {
           "overallScore": 76,
-          "summary": "A concise 120-180 word overall evaluation with role fit, answer structure, evidence quality, and readiness.",
+          "summary": "Start with PASSED or FAILED and its reason, then give a concise overall evaluation with role fit, authenticity, answer structure, evidence quality, and readiness.",
           "strengths": ["Specific observed strength with evidence", "Specific observed strength with evidence", "Specific observed strength with evidence"],
           "improvements": ["Concrete improvement with next action", "Concrete improvement with next action", "Concrete improvement with next action"],
           "questions": [
-            {"index":1,"score":88,"feedback":"Specific critique of this answer only. Mention evidence and missing details.","suggestedAnswer":"First-person polished answer that the candidate could say."}
+            {"index":1,"score":8,"feedback":"Specific critique of this answer only. Mention evidence and missing details.","suggestedAnswer":"First-person polished answer that the candidate could say."}
           ]
         }
         Include one questions item for every interview question.
@@ -775,10 +1246,10 @@ struct MockInterviewView: View {
 
     private func fallbackScore(for turn: ConversationTurn) -> Int {
         let answer = turn.answer.trimmingCharacters(in: .whitespacesAndNewlines)
-        if answer.count < 24 { return 45 }
-        if answer.count < 80 { return 60 }
+        if answer.count < 24 { return 4 }
+        if answer.count < 80 { return 6 }
         let hasMetric = answer.range(of: #"\d|%|提升|降低|增长|减少|倍|分|秒|ms|users|students"#, options: .regularExpression) != nil
-        return hasMetric ? 78 : 68
+        return hasMetric ? 8 : 7
     }
 
     private func fallbackFeedback(index: Int, turn: ConversationTurn, role: String) -> String {
@@ -933,11 +1404,33 @@ private struct MockQuestionDraft: Codable, Identifiable {
     var id = UUID()
     var category: String
     var question: String
+    var followUpDepth: Int = 0
 
     private enum CodingKeys: String, CodingKey {
         case category
         case question
+        case followUpDepth
     }
+
+    init(category: String, question: String, followUpDepth: Int = 0) {
+        self.category = category
+        self.question = question
+        self.followUpDepth = followUpDepth
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        category = try values.decodeIfPresent(String.self, forKey: .category) ?? ""
+        question = try values.decode(String.self, forKey: .question)
+        followUpDepth = try values.decodeIfPresent(Int.self, forKey: .followUpDepth) ?? 0
+    }
+}
+
+private struct MockFollowUpDecision: Codable {
+    var score: Int
+    var shouldFollowUp: Bool
+    var category: String
+    var question: String
 }
 
 private struct MockQuestionList: Codable {

@@ -40,6 +40,7 @@ struct PrompterOverlayView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage(AppPreferenceKey.language) private var language = AppLanguage.english.rawValue
     @Bindable var coordinator: ReceiverCoordinator
+    var audioPolicy: PrompterAudioPolicy = .standard
     var onClose: () -> Void
     var onKB: () -> Void
     var onHistory: () -> Void
@@ -162,6 +163,8 @@ struct PrompterOverlayView: View {
                 Task { @MainActor in await finishScreenshotAnalysis() }
             }
         )
+        .onReceive(NotificationCenter.default.publisher(for: PrompterHotkey.cycleAudioMode.notification)) { _ in Task { await cycleAudioMode() } }
+        .onReceive(NotificationCenter.default.publisher(for: PrompterHotkey.exitDualDeviceMode.notification)) { _ in if audioPolicy == .allModesMutedDefault { onClose() } }
         .onChange(of: coordinator.pendingInterruptQuestion) { _, question in
             PrompterHotkeyRegistry.setPendingQuestion(question != nil)
         }
@@ -173,8 +176,8 @@ struct PrompterOverlayView: View {
             applyDensity(.balanced)
             coordinator.fontSize = prompterFontSize
             syncPinnedState()
-            let restoredAudioMode: OverlayAudioMode = .system
-            storedAudioMode = OverlayAudioMode.system.rawValue
+            let restoredAudioMode: OverlayAudioMode = audioPolicy == .microphoneAndMuted ? .microphone : audioPolicy == .allModesMutedDefault ? .muted : .system
+            storedAudioMode = restoredAudioMode.rawValue
             audioMode = restoredAudioMode
             if restoredAudioMode == .system {
                 coordinator.setAudioSource(.system)
@@ -721,17 +724,29 @@ struct PrompterOverlayView: View {
 
     @MainActor
     private func cycleAudioMode() async {
+        if audioPolicy == .microphoneAndMuted {
+            if audioMode == .microphone {
+                audioMode = .muted
+                storedAudioMode = audioMode.rawValue
+                coordinator.disableAI()
+            } else {
+                audioMode = .microphone
+                storedAudioMode = audioMode.rawValue
+                coordinator.setAudioSource(.microphone)
+                if !coordinator.aiEnabled { await coordinator.toggleAI() }
+            }
+            return
+        }
         switch audioMode {
         case .microphone:
             coordinator.disableAI()
-            audioMode = .system
-            storedAudioMode = audioMode.rawValue
-            coordinator.setAudioSource(.system)
-            await coordinator.toggleAI()
-        case .system:
             audioMode = .muted
             storedAudioMode = audioMode.rawValue
-            coordinator.disableAI()
+        case .system:
+            audioMode = .microphone
+            storedAudioMode = audioMode.rawValue
+            coordinator.setAudioSource(.microphone)
+            if !coordinator.aiEnabled { await coordinator.toggleAI() }
         case .muted:
             audioMode = .system
             storedAudioMode = audioMode.rawValue
@@ -846,6 +861,8 @@ struct PrompterOverlayView: View {
                 Task { @MainActor in await finishScreenshotAnalysis() }
             }
         )
+        .onReceive(NotificationCenter.default.publisher(for: PrompterHotkey.cycleAudioMode.notification)) { _ in Task { await cycleAudioMode() } }
+        .onReceive(NotificationCenter.default.publisher(for: PrompterHotkey.exitDualDeviceMode.notification)) { _ in if audioPolicy == .allModesMutedDefault { onClose() } }
         .onChange(of: coordinator.pendingInterruptQuestion) { _, question in
             PrompterHotkeyRegistry.setPendingQuestion(question != nil)
         }
@@ -1506,7 +1523,14 @@ struct PrompterOverlayView: View {
     private func inputSourceMenu(showText: Bool) -> some View {
         Menu {
             Button(L.t("Microphone")) { setAudio(.microphone) }
-            Button(L.t("System Audio")) { setAudio(.system) }
+            if audioPolicy != .microphoneAndMuted {
+                Button(L.t("System Audio")) { setAudio(.system) }
+            }
+            Button(L.t("Mute")) {
+                audioMode = .muted
+                storedAudioMode = audioMode.rawValue
+                coordinator.disableAI()
+            }
         } label: {
             toolbarCapsule(inputSourceLabel(showText: showText), systemImage: inputSourceIcon, tint: coordinator.isSpeechListening ? .appGreen : .appMuted, showText: showText)
         }
@@ -1915,9 +1939,9 @@ struct PrompterOverlayView: View {
     private func setAudio(_ source: AudioSource) {
         Task { @MainActor in
             coordinator.disableAI()
-            audioMode = .system
+            audioMode = source == .microphone ? .microphone : .system
             storedAudioMode = audioMode.rawValue
-            coordinator.setAudioSource(.system)
+            coordinator.setAudioSource(source)
             await coordinator.toggleAI()
         }
     }

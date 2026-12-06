@@ -342,7 +342,7 @@ final class HotkeyManager {
             "L": 37, "J": 38, "'": 39, "K": 40, ";": 41, "\\": 42, ",": 43, "/": 44, "N": 45,
             "M": 46, ".": 47, "`": 50, "SPACE": 49, "F1": 122, "F2": 120, "F3": 99, "F4": 118,
             "F5": 96, "F6": 97, "F7": 98, "F8": 100, "F9": 101, "F10": 109, "F11": 103, "F12": 111,
-            "LEFT": 123, "RIGHT": 124, "DOWN": 125, "UP": 126
+            "LEFT": 123, "RIGHT": 124, "DOWN": 125, "UP": 126, "ESCAPE": 53, "ESC": 53
         ]
         return map[normalizedKeyName(key).uppercased()] ?? 49
     }
@@ -371,6 +371,10 @@ enum PrompterHotkey: String, CaseIterable, Identifiable {
     case screenshot
     case deleteLastScreenshot
     case submitScreenshots
+    case cycleAudioMode
+    case floatingTextLighter
+    case floatingTextDarker
+    case exitDualDeviceMode
 
     enum Scope { case prompterOpen, pendingQuestion, screenshotSession }
 
@@ -384,6 +388,10 @@ enum PrompterHotkey: String, CaseIterable, Identifiable {
         case .answerNewQuestion: 5
         case .deleteLastScreenshot: 6
         case .submitScreenshots: 7
+        case .cycleAudioMode: 8
+        case .floatingTextLighter: 9
+        case .floatingTextDarker: 10
+        case .exitDualDeviceMode: 11
         }
     }
 
@@ -399,6 +407,10 @@ enum PrompterHotkey: String, CaseIterable, Identifiable {
         case .screenshot: HotkeyManager.screenshotDefaultHotkey
         case .deleteLastScreenshot: "Cmd+Delete"
         case .submitScreenshots: "Cmd+Return"
+        case .cycleAudioMode: "Cmd+Shift+A"
+        case .floatingTextLighter: "Cmd+Shift+]"
+        case .floatingTextDarker: "Cmd+Shift+["
+        case .exitDualDeviceMode: "Cmd+Option+Q"
         }
     }
 
@@ -410,6 +422,10 @@ enum PrompterHotkey: String, CaseIterable, Identifiable {
         case .screenshot: L.t("Screenshot Shortcut")
         case .deleteLastScreenshot: L.t("Delete Previous Screenshot")
         case .submitScreenshots: L.t("Submit Screenshots")
+        case .cycleAudioMode: L.t("Switch Audio Mode")
+        case .floatingTextLighter: L.t("Make Floating Text Lighter")
+        case .floatingTextDarker: L.t("Make Floating Text Darker")
+        case .exitDualDeviceMode: L.t("Exit Dual-device Mode")
         }
     }
 
@@ -421,16 +437,14 @@ enum PrompterHotkey: String, CaseIterable, Identifiable {
         case .screenshot: "camera.viewfinder"
         case .deleteLastScreenshot: "trash"
         case .submitScreenshots: "paperplane"
+        case .cycleAudioMode: "speaker.wave.2"
+        case .floatingTextLighter: "sun.max"
+        case .floatingTextDarker: "moon"
+        case .exitDualDeviceMode: "xmark.circle"
         }
     }
 
-    var scope: Scope {
-        switch self {
-        case .scrollUp, .scrollDown, .screenshot: .prompterOpen
-        case .answerNewQuestion: .pendingQuestion
-        case .deleteLastScreenshot, .submitScreenshots: .screenshotSession
-        }
-    }
+    var scope: Scope { .prompterOpen }
 
     var notification: Notification.Name {
         self == .screenshot ? .screenshotHotkey : Notification.Name("prompterHotkey.\(rawValue)")
@@ -438,6 +452,7 @@ enum PrompterHotkey: String, CaseIterable, Identifiable {
 
     var currentKey: String {
         let stored = UserDefaults.standard.string(forKey: preferenceKey)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if self == .exitDualDeviceMode, stored == "Cmd+Shift+Escape" { return defaultKey }
         return stored.flatMap { $0.isEmpty ? nil : $0 } ?? defaultKey
     }
 }
@@ -494,6 +509,7 @@ enum PrompterHotkeyRegistry {
 
 /// Settings › Keyboard Shortcuts.
 struct HotkeySettingsView: View {
+    @AppStorage(AppPreferenceKey.showShortcutHintDuringInterview) private var showShortcutHint = true
     @State private var keys: [PrompterHotkey: String] = [:]
     @State private var recording: PrompterHotkey?
     @State private var keyMonitor: Any?
@@ -542,7 +558,25 @@ struct HotkeySettingsView: View {
                 .padding(.vertical, 4)
                 .background(cardBackground(radius: 20))
 
-                Text(L.t("Shortcuts work while the prompter is open. Answer New Question only works while the new-question bar is shown, and Delete / Submit only while you are taking screenshots; otherwise the key combinations stay with other apps. Press Esc to cancel recording."))
+                HStack(spacing: 14) {
+                    iconTile("rectangle.on.rectangle", tint: Color.appPrimary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L.t("Show shortcut hint during interviews"))
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Color.appText)
+                        Text(L.t("Show a draggable, translucent shortcut reference window while an interview is active."))
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.appMuted)
+                    }
+                    Spacer()
+                    Toggle("", isOn: $showShortcutHint)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                }
+                .padding(16)
+                .background(cardBackground(radius: 18))
+
+                Text(L.t("All shortcuts stay globally active while an interview is open. Actions that are not currently applicable do nothing. Press Esc to cancel recording."))
                     .font(.system(size: 12))
                     .foregroundStyle(Color.appMuted)
                     .fixedSize(horizontal: false, vertical: true)
