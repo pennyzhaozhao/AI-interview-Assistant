@@ -177,10 +177,12 @@ public sealed class KnowledgeViewModel : PageViewModel
     private void DeleteKnowledgeBase(KnowledgeBaseItemViewModel knowledgeBase)
     {
         var index = KnowledgeBases.IndexOf(knowledgeBase);
+        var entries = knowledgeBase.Model.Entries.ToList();
         _store.Data.KnowledgeBases.Remove(knowledgeBase.Model);
         _store.Data.Workspace.ActiveKnowledgeBaseIds.Remove(knowledgeBase.Id);
         KnowledgeBases.Remove(knowledgeBase);
         SelectedKnowledgeBase = KnowledgeBases.Count == 0 ? null : KnowledgeBases[Math.Clamp(index, 0, KnowledgeBases.Count - 1)];
+        _store.ReleaseImportedFiles(entries);
         _store.ScheduleSave();
         NotifyCollectionState();
     }
@@ -628,7 +630,11 @@ public sealed class KnowledgeBaseItemViewModel : ObservableObject
     {
         entry.Kind = KnowledgeEntryKinds.Resume;
         var previous = Model.Entries.FirstOrDefault(item => KnowledgeEntryKinds.Of(item) == KnowledgeEntryKinds.Resume);
-        if (previous is not null) Model.Entries.Remove(previous);
+        if (previous is not null)
+        {
+            Model.Entries.Remove(previous);
+            _store.ReleaseImportedFiles([previous]);
+        }
         Model.Entries.Add(entry);
         Resume = CreateEntryViewModel(entry);
         Touch();
@@ -782,6 +788,7 @@ public sealed class KnowledgeBaseItemViewModel : ObservableObject
         if (project is not null) Projects.Remove(project);
         var material = Materials.FirstOrDefault(item => item.Model == entry);
         if (material is not null) Materials.Remove(material);
+        _store.ReleaseImportedFiles([entry]);
         Touch();
         RefreshCounts();
     }

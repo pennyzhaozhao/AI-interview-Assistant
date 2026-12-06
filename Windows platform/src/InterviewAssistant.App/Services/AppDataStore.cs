@@ -40,6 +40,37 @@ public sealed class AppDataStore
         DataReset?.Invoke();
     }
 
+    public void ReleaseImportedFiles(IEnumerable<KnowledgeEntryModel> removed)
+    {
+        var candidates = removed.Select(ImportedFilePath).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (candidates.Count == 0) return;
+        var stillUsed = Data.KnowledgeBases.SelectMany(kb => kb.Entries).Select(ImportedFilePath).OfType<string>()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var folder = Path.GetFullPath(Path.Combine(DataDirectory, "ImportedPDFs"));
+        foreach (var path in candidates.Where(path => !stillUsed.Contains(path)))
+        {
+            if (!IsImportedPdfCopy(path, folder)) continue;
+            try { if (File.Exists(path)) File.Delete(path); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private static string? ImportedFilePath(KnowledgeEntryModel entry) =>
+        entry.Source.StartsWith("pdf:", StringComparison.OrdinalIgnoreCase) && entry.Source.Length > 4 ? entry.Source[4..] : null;
+
+    private static bool IsImportedPdfCopy(string path, string folder)
+    {
+        try
+        {
+            return string.Equals(Path.GetDirectoryName(Path.GetFullPath(path)), folder, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
         Directory.CreateDirectory(DataDirectory);
