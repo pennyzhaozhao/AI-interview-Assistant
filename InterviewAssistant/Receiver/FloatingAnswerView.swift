@@ -6,17 +6,20 @@ import AppKit
 struct FloatingAnswerView: View {
     @Bindable var coordinator: ReceiverCoordinator
     let initialOpacity: Double
+    /// Seconds the answer stays visible after it changes or is revealed; 0 keeps it visible.
+    let hideAfterSeconds: Double
     let onClose: () -> Void
     @State private var opacity: Double
     @State private var isVisible = true
     @State private var isDragging = false
     @State private var hideTask: Task<Void, Never>?
 
-    init(coordinator: ReceiverCoordinator, initialOpacity: Double, onClose: @escaping () -> Void) {
+    init(coordinator: ReceiverCoordinator, initialOpacity: Double, hideAfterSeconds: Double = 5, onClose: @escaping () -> Void) {
         self.coordinator = coordinator
         self.initialOpacity = initialOpacity
+        self.hideAfterSeconds = hideAfterSeconds
         self.onClose = onClose
-        _opacity = State(initialValue: initialOpacity)
+        _opacity = State(initialValue: min(1, max(0, initialOpacity)))
     }
 
     var body: some View {
@@ -28,6 +31,7 @@ struct FloatingAnswerView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(18)
         }
+        .scrollIndicators(.hidden)
         .background(Color.clear)
         .contentShape(Rectangle())
         #if os(macOS)
@@ -58,16 +62,17 @@ struct FloatingAnswerView: View {
             reveal(autoHide: true)
             return
         }
-        opacity = min(0.82, max(0.12, opacity + delta))
+        opacity = min(1, max(0, opacity + delta))
         reveal(autoHide: !isDragging)
     }
 
     private func reveal(autoHide: Bool) {
         hideTask?.cancel()
         withAnimation(.easeOut(duration: 0.12)) { isVisible = true }
-        guard autoHide, !isDragging else { return }
+        guard autoHide, !isDragging, hideAfterSeconds > 0 else { return }
+        let delay = hideAfterSeconds
         hideTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled else { return }
             withAnimation(.easeIn(duration: 0.3)) { isVisible = false }
         }

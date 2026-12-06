@@ -22,6 +22,7 @@ struct ReceiverContainerView: View {
     var audioPolicy: PrompterAudioPolicy = .standard
     var displayStyle: PrompterDisplayStyle = .standard
     var floatingTextOpacity: Double = 0.34
+    var floatingHideSeconds: Double = 5
     var closeWindow: (() -> Void)?
 
     init(
@@ -31,6 +32,7 @@ struct ReceiverContainerView: View {
         audioPolicy: PrompterAudioPolicy = .standard,
         displayStyle: PrompterDisplayStyle = .standard,
         floatingTextOpacity: Double = 0.34,
+        floatingHideSeconds: Double = 5,
         directorServer: TCPLineServer? = nil,
         closeWindow: (() -> Void)? = nil
     ) {
@@ -40,6 +42,7 @@ struct ReceiverContainerView: View {
         self.audioPolicy = audioPolicy
         self.displayStyle = displayStyle
         self.floatingTextOpacity = floatingTextOpacity
+        self.floatingHideSeconds = floatingHideSeconds
         self.closeWindow = closeWindow
         _coordinator = State(initialValue: ReceiverCoordinator(directorServer: directorServer))
     }
@@ -56,7 +59,7 @@ struct ReceiverContainerView: View {
             .opacity(displayStyle == .standard ? 1 : 0.001)
             .allowsHitTesting(displayStyle == .standard)
             if displayStyle == .floatingAnswer {
-                FloatingAnswerView(coordinator: coordinator, initialOpacity: floatingTextOpacity, onClose: close)
+                FloatingAnswerView(coordinator: coordinator, initialOpacity: floatingTextOpacity, hideAfterSeconds: floatingHideSeconds, onClose: close)
             }
         }
             .onAppear { coordinator.start(session: session, knowledgeBases: knowledgeBases, modelContext: modelContext, host: host, initialMode: initialMode) }

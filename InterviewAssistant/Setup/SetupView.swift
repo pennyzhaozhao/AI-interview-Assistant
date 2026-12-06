@@ -38,6 +38,7 @@ struct SetupView: View {
     @State private var dualMethod = 0
     @State private var dualAnswerOnly = false
     @State private var dualTextOpacity = 0.34
+    @AppStorage(AppPreferenceKey.floatingTextHideSeconds) private var floatingHideSeconds = 5.0
     @State private var dualPreviewOffset: CGSize = .zero
     @State private var dualPreviewDragStart: CGSize = .zero
     #if os(macOS)
@@ -267,9 +268,9 @@ struct SetupView: View {
                     let concise = formalUsesDualDevice && dualMethod == 1 && dualAnswerOnly
                     #if os(macOS)
                     let previewPosition = style == .floatingAnswer ? dualPreviewScreenPosition : nil
-                    Task { await startInterview(displayStyle: style, concise: concise, textOpacity: dualTextOpacity, floatingPreviewPosition: previewPosition, directorServer: directorServer) }
+                    Task { await startInterview(displayStyle: style, concise: concise, textOpacity: dualTextOpacity, floatingHideSeconds: floatingHideSeconds, floatingPreviewPosition: previewPosition, directorServer: directorServer) }
                     #else
-                    Task { await startInterview(displayStyle: style, concise: concise, textOpacity: dualTextOpacity) }
+                    Task { await startInterview(displayStyle: style, concise: concise, textOpacity: dualTextOpacity, floatingHideSeconds: floatingHideSeconds) }
                     #endif
                 }.buttonStyle(AppButtonStyle(prominent: true))
             }
@@ -345,7 +346,20 @@ struct SetupView: View {
     private var floatingTextPanel: some View {
         VStack(alignment: .leading, spacing: 14) {
             Toggle(L.t("Answer only (no explanation)"), isOn: $dualAnswerOnly)
-            HStack { Text(L.t("Text visibility")); Slider(value: $dualTextOpacity, in: 0.12...0.82); Text("\(Int(dualTextOpacity * 100))%").monospacedDigit().frame(width: 46) }
+            HStack { Text(L.t("Text visibility")); Slider(value: $dualTextOpacity, in: 0...1); Text("\(Int((dualTextOpacity * 100).rounded()))%").monospacedDigit().frame(width: 46) }
+            HStack(spacing: 8) {
+                Text(L.t("Auto-hide after"))
+                TextField("", value: $floatingHideSeconds, format: .number.precision(.fractionLength(0...1)))
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 72)
+                    .onChange(of: floatingHideSeconds) { _, value in
+                        let clamped = min(3600, max(0, value.isFinite ? value : 5))
+                        if clamped != value { floatingHideSeconds = clamped }
+                    }
+                Text("s").foregroundStyle(Color.appMuted)
+                Text(L.t("0 s keeps the text visible.")).font(.appCaption).foregroundStyle(Color.appMuted)
+            }
             Text(L.t("The draggable text uses adaptive difference blending so it remains faintly readable across changing backgrounds.")).font(.appCaption).foregroundStyle(Color.appMuted)
         }
         .onAppear {
@@ -864,6 +878,7 @@ struct SetupView: View {
         displayStyle: PrompterDisplayStyle = .standard,
         concise: Bool = false,
         textOpacity: Double = 0.34,
+        floatingHideSeconds: Double = 5,
         floatingPreviewPosition: CGPoint? = nil,
         directorServer: TCPLineServer? = nil
     ) async {
@@ -904,7 +919,7 @@ struct SetupView: View {
         var hintController: ShortcutHintWindowController?
         var didClose = false
         let isDualDevice = displayStyle != .standard
-        let root = ReceiverContainerView(session: newSession, host: "", audioPolicy: receiverAudioPolicy, displayStyle: displayStyle, floatingTextOpacity: textOpacity, directorServer: directorServer, closeWindow: {
+        let root = ReceiverContainerView(session: newSession, host: "", audioPolicy: receiverAudioPolicy, displayStyle: displayStyle, floatingTextOpacity: textOpacity, floatingHideSeconds: floatingHideSeconds, directorServer: directorServer, closeWindow: {
             // Can be reached twice (hotkey, companion page, close button); clean up only once.
             guard !didClose else { return }
             didClose = true
