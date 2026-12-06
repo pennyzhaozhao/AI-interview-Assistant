@@ -321,9 +321,18 @@ public partial class PrompterWindow : Window
         }
         catch (Exception exception)
         {
-            turn.Answer = InterviewPromptBuilder.IsChinese(AnswerLanguageCode())
-                ? $"暂时无法生成回答建议，请稍后重试或截取更清晰的题目区域。\n\n{exception.Message}"
-                : $"I could not generate a suggestion yet. Please try again or capture a clearer question area.\n\n{exception.Message}";
+            // A provider can fail on a trailing metadata event after the useful streamed answer
+            // has already arrived. Keep that answer instead of replacing it with an error card.
+            if (string.IsNullOrWhiteSpace(turn.Answer))
+            {
+                turn.Answer = InterviewPromptBuilder.IsChinese(AnswerLanguageCode())
+                    ? $"暂时无法生成回答建议，请稍后重试或截取更清晰的题目区域。\n\n{exception.Message}"
+                    : $"I could not generate a suggestion yet. Please try again or capture a clearer question area.\n\n{exception.Message}";
+            }
+            else
+            {
+                turn.SpeakerLabel = "assistant";
+            }
             _store.ScheduleSave();
             Dispatcher.Invoke(() => { if (_turnIndex == turnIndex) RenderTurn(turnIndex); });
         }
