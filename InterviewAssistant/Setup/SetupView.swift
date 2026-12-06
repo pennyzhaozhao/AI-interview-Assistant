@@ -890,7 +890,7 @@ struct SetupView: View {
         let cleanRole = role.trimmingCharacters(in: .whitespacesAndNewlines)
         let titleRole = cleanRole.isEmpty ? "Local Interview" : cleanRole
         var context = interviewContext(role: cleanRole, jobDescription: jobDescription)
-        if concise { context += "\n\nOUTPUT FORMAT: Return only the final answer, option, code, or result. Do not include explanation." }
+        if concise { context += "\n\n" + KnowledgeContextBuilder.answerOnlyMarker }
         let newSession = InterviewSession(
             title: titleRole,
             role: cleanRole,

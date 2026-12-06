@@ -31,6 +31,43 @@ public static class InterviewPromptBuilder
         ? "\n\nOUTPUT LANGUAGE (MANDATORY): Use Simplified Chinese for the entire answer. The captured question may be in English, but the answer must still be Chinese."
         : "\n\nOUTPUT LANGUAGE (MANDATORY): Use English for the entire answer.";
 
+    // ───────────────────────── answer-only mode ─────────────────────────
+
+    /// <summary>Appended to the session context when "Answer only (no explanation)" is chosen
+    /// (the macOS app uses the same text).</summary>
+    public const string AnswerOnlyMarker = "OUTPUT FORMAT: Return only the final answer, option, code, or result. Do not include explanation.";
+
+    public static bool IsAnswerOnly(string? sessionContext) => sessionContext?.Contains(AnswerOnlyMarker, StringComparison.Ordinal) == true;
+
+    /// <summary>Answer-only rules. The screenshot prompts otherwise require an explanation, which used to
+    /// override the user's choice (KnowledgeContextBuilder.answerOnlyRules on macOS).</summary>
+    public static string AnswerOnlyRules(string answerLanguageCode, string codeLanguage)
+    {
+        var chinese = IsChinese(answerLanguageCode);
+        var answerLabel = chinese ? "答案：" : "Answer: ";
+        var explanation = chinese ? "解析" : "Explanation";
+        return $"""
+            ANSWER-ONLY MODE (the user turned off explanations; this overrides every other format instruction):
+            - Output only the final answer. No explanation, analysis, reasoning, steps, approach, complexity, notes or summary, and no "{explanation}" section.
+            - Multiple choice: you may work it out inside <analysis>…</analysis> first (hidden from the user). Then output exactly one line: {answerLabel}followed by the option exactly as marked in the screenshot (its label and text; never invent letters for unlabelled options; for picture options give the position). For several correct options, list them all on that line. Nothing after that line.
+            - Coding or algorithm problem: output only one fenced ```{codeLanguage} code block with complete runnable code, with no text before or after it.
+            - Fill-in, calculation, true/false or short-answer question: output only the result in one short line, starting with {answerLabel}
+            - Spoken interview question: answer in at most two natural sentences.
+            """;
+    }
+
+    public const string SpokenAnswerOnlyRule = "\n\nANSWER-ONLY MODE: give only the direct answer in at most two sentences, with no explanation, background or reasoning.";
+
+    /// <summary>Answer-only safety net: drops an explanation section the model added anyway (a line starting
+    /// with 解析/分析/理由/Explanation/Reason and everything after it). Text with code is left alone.</summary>
+    public static string StripExplanation(string text)
+    {
+        if (string.IsNullOrEmpty(text) || text.Contains("```", StringComparison.Ordinal)) return text;
+        var match = System.Text.RegularExpressions.Regex.Match(text,
+            @"(?im)^[ \t>*#_\-]*(解析|分析|理由|原因|说明|解释|explanation|reasoning|reason|rationale|why)[ \t*_]*[:：]");
+        return match.Success && match.Index > 0 ? text[..match.Index].Trim() : text;
+    }
+
     // ───────────────────────── context ─────────────────────────
 
     /// <summary>Candidate background / target role / company research, like the macOS session context.</summary>
@@ -40,7 +77,7 @@ public static class InterviewPromptBuilder
         var role = FirstNonEmpty(session.Role, workspace.Role);
         if (!string.IsNullOrWhiteSpace(role) && !role.Contains("preview", StringComparison.OrdinalIgnoreCase) && role != "Director Mode")
             builder.AppendLine($"Target role: {role.Trim()}");
-        var jd = FirstNonEmpty(workspace.JobDescription, session.Context);
+        var jd = FirstNonEmpty(workspace.JobDescription, (session.Context ?? "").Replace(AnswerOnlyMarker, "", StringComparison.Ordinal));
         if (!string.IsNullOrWhiteSpace(jd)) builder.AppendLine().AppendLine("Job description:").AppendLine(jd.Trim());
         if (!string.IsNullOrWhiteSpace(workspace.CompanyName)) builder.AppendLine().AppendLine($"Company: {workspace.CompanyName.Trim()}");
         if (!string.IsNullOrWhiteSpace(workspace.CompanyWebsite)) builder.AppendLine($"Company website: {workspace.CompanyWebsite.Trim()}");
@@ -120,8 +157,28 @@ public static class InterviewPromptBuilder
     }
 
     /// <summary>System prompt for screenshot / OCR questions (buildStructuredTechnicalSystemPrompt).</summary>
-    public static string BuildStructuredTechnicalSystemPrompt(string context, KnowledgePromptContext knowledge, PromptBudget? budget = null)
+    public static string BuildStructuredTechnicalSystemPrompt(string context, KnowledgePromptContext knowledge, PromptBudget? budget = null, bool answerOnly = false)
     {
+        if (answerOnly)
+        {
+            budget ??= PromptBudget.Default;
+            var answerOnlyParts = new List<string>
+            {
+                """
+                You are a technical interview assistant answering screenshot questions in ANSWER-ONLY MODE.
+
+                STRICT RULES:
+                - Follow the output language required by the user prompt
+                - Output only the final answer, option, code, or result. Never add an explanation, analysis, steps, approach or complexity section
+                - Reasoning is allowed only inside <analysis>…</analysis> when the user prompt asks for it (it is hidden)
+                - Code must be in a fenced code block, with no text around it
+                """
+            };
+            AddKnowledge(answerOnlyParts, knowledge);
+            if (!string.IsNullOrWhiteSpace(context)) answerOnlyParts.Add($"\n--- Candidate Background ---\n{PromptTokenBudget.Fit(context, budget.JobContext)}");
+            if (knowledge.RetrievedKnowledge.Length > 0) answerOnlyParts.Add($"\n{knowledge.RetrievedKnowledge}");
+            return string.Join("\n", answerOnlyParts);
+        }
         var parts = new List<string>
         {
             """
@@ -231,11 +288,24 @@ public static class InterviewPromptBuilder
     }
 
     /// <summary>User prompt for a screenshot / OCR question (buildQuestionPrompt).</summary>
-    public static string BuildQuestionPrompt(string rawText, string answerLanguageCode, string codeLanguage)
+    public static string BuildQuestionPrompt(string rawText, string answerLanguageCode, string codeLanguage, bool answerOnly = false)
     {
         var lower = rawText.ToLowerInvariant();
         var languageInstruction = IsChinese(answerLanguageCode) ? "必须用中文回答。" : "Answer in English.";
         if (string.IsNullOrWhiteSpace(codeLanguage)) codeLanguage = "python";
+        if (answerOnly)
+        {
+            return $"""
+                The following text was captured from a screen during an interview or exam.
+                {languageInstruction}
+                Read the complete question and every option before answering. Do not describe the screenshot and do not ask for clarification.
+
+                {AnswerOnlyRules(answerLanguageCode, codeLanguage)}
+
+                Captured text:
+                {rawText}
+                """;
+        }
         string[] baguwen =
         [
             "原理", "区别", "什么是", "解释", "volatile", "synchronized", "jvm", "gc",
@@ -394,9 +464,10 @@ public static class InterviewPromptBuilder
         return text;
     }
 
-    public static string DisplayableAnswer(string rawText, string codeLanguage)
+    public static string DisplayableAnswer(string rawText, string codeLanguage, bool answerOnly = false)
     {
         var text = StripHiddenReasoning(rawText ?? "").Replace("💡", "").Trim();
+        if (answerOnly) text = StripExplanation(text);
         if (text.Contains("<<<CODE_START>>>"))
         {
             var language = string.IsNullOrWhiteSpace(codeLanguage) ? "python" : codeLanguage;

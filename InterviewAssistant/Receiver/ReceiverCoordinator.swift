@@ -827,7 +827,8 @@ final class ReceiverCoordinator {
         let prompt = KnowledgeContextBuilder.buildQuestionPrompt(
             rawText: trimmed,
             answerLanguage: answerLanguageCode,
-            codeLanguage: selectedCodeLanguage
+            codeLanguage: selectedCodeLanguage,
+            answerOnly: isAnswerOnly
         )
         // Local retrieval first (core profile + passages for this question), then the cloud request.
         let knowledge = await LocalRAGService.shared.knowledgeContext(
@@ -1268,8 +1269,25 @@ final class ReceiverCoordinator {
         return value
     }
 
+    /// The user chose "Answer only (no explanation)" for this interview.
+    private var isAnswerOnly: Bool { KnowledgeContextBuilder.isAnswerOnly(context: session?.context ?? "") }
+
+    /// Answer-only safety net: drops an explanation section the model added anyway
+    /// (a line starting with 解析/分析/理由/Explanation/Reason and everything after it).
+    static func strippingExplanation(_ text: String) -> String {
+        let pattern = #"(?im)^[ \t>*#_\-]*(解析|分析|理由|原因|说明|解释|explanation|reasoning|reason|rationale|why)[ \t*_]*[:：]"#
+        // Never cut inside code: a comment such as "# Reason:" is part of the answer.
+        guard !text.contains("```"),
+              let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let range = Range(match.range, in: text),
+              range.lowerBound > text.startIndex else { return text }
+        return String(text[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private func displayableAnswer(from rawText: String) -> String {
         var text = Self.strippingHiddenReasoning(rawText)
+        if isAnswerOnly { text = Self.strippingExplanation(text) }
             .replacingOccurrences(of: "💡", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
 

@@ -42,4 +42,23 @@ public sealed class ScreenshotPromptTests
     [InlineData("答案：没有分析", "答案：没有分析")]
     public void Strips_hidden_reasoning(string raw, string expected) =>
         Assert.Equal(expected, InterviewPromptBuilder.StripHiddenReasoning(raw));
+
+    [Fact]
+    public void Answer_only_mode_removes_the_explanation_requirement()
+    {
+        Assert.True(InterviewPromptBuilder.IsAnswerOnly("JD\n\n" + InterviewPromptBuilder.AnswerOnlyMarker));
+        var prompt = InterviewPromptBuilder.BuildQuestionPrompt("下列排序算法中，平均时间复杂度为 O(nlogn) 的是\nA. 冒泡排序\nB. 快速排序", "zh-CN", "python", answerOnly: true);
+        Assert.Contains("ANSWER-ONLY MODE", prompt);
+        Assert.DoesNotContain("解析：…", prompt);
+        var system = InterviewPromptBuilder.BuildStructuredTechnicalSystemPrompt("", KnowledgePromptContext.Empty, answerOnly: true);
+        Assert.DoesNotContain("followed by a concise explanation", system);
+    }
+
+    [Theory]
+    [InlineData("答案：B. 快速排序\n解析：快速排序平均 O(nlogn)。", "答案：B. 快速排序")]
+    [InlineData("Answer: B\n**Explanation:** because", "Answer: B")]
+    [InlineData("答案：B", "答案：B")]
+    [InlineData("```python\n# Reason: two pointers\nx = 1\n```", "```python\n# Reason: two pointers\nx = 1\n```")]
+    public void Answer_only_mode_strips_a_stray_explanation(string raw, string expected) =>
+        Assert.Equal(expected, InterviewPromptBuilder.DisplayableAnswer(raw, "python", answerOnly: true));
 }

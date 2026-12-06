@@ -295,7 +295,7 @@ public partial class PrompterWindow : Window
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (_turnIndex != turnIndex) return;
-                    var display = InterviewPromptBuilder.DisplayableAnswer(partial, _codeLanguage);
+                    var display = InterviewPromptBuilder.DisplayableAnswer(partial, _codeLanguage, InterviewPromptBuilder.IsAnswerOnly(_session.Context));
                     // Still inside the hidden <analysis> block: keep showing "Preparing…".
                     if (string.IsNullOrWhiteSpace(display)) return;
                     turn.Answer = display;
@@ -308,7 +308,7 @@ public partial class PrompterWindow : Window
                     if (_autoScroll) AnswerScroller.ScrollToEnd();
                 }));
             }, maxTokens, answerToken);
-            turn.Answer = InterviewPromptBuilder.DisplayableAnswer(answer, _codeLanguage);
+            turn.Answer = InterviewPromptBuilder.DisplayableAnswer(answer, _codeLanguage, InterviewPromptBuilder.IsAnswerOnly(_session.Context));
             turn.SpeakerLabel = "assistant";
             _session.UpdatedAt = DateTimeOffset.Now;
             _store.ScheduleSave();
@@ -567,6 +567,9 @@ public partial class PrompterWindow : Window
         var data = _store.Data;
         var language = AnswerLanguageCode();
         var context = InterviewPromptBuilder.BuildCandidateContext(_session, data.Workspace);
+        // "Answer only (no explanation)" from the interview options. BuildCandidateContext prefers the
+        // workspace job description, so the choice is read from the session itself.
+        var answerOnly = InterviewPromptBuilder.IsAnswerOnly(_session.Context);
         var activeIds = _session.ActiveKnowledgeBaseIds.Count > 0 ? (IReadOnlyCollection<Guid>)_session.ActiveKnowledgeBaseIds : data.Workspace.ActiveKnowledgeBaseIds;
         var mockMemory = InterviewPromptBuilder.BuildMockTrainingMemory(data.Sessions);
         var role = string.IsNullOrWhiteSpace(_session.Role) ? data.Workspace.Role : _session.Role;
@@ -586,9 +589,9 @@ public partial class PrompterWindow : Window
                 knowledge.Retrieval.Chunks);
         if (fromScreenshot)
         {
-            system = InterviewPromptBuilder.BuildStructuredTechnicalSystemPrompt(context, knowledge);
+            system = InterviewPromptBuilder.BuildStructuredTechnicalSystemPrompt(context, knowledge, answerOnly: answerOnly);
             system = InterviewPromptBuilder.AppendMockMemory(system, mockMemory, screenshot: true);
-            user = InterviewPromptBuilder.BuildQuestionPrompt(question, language, _codeLanguage);
+            user = InterviewPromptBuilder.BuildQuestionPrompt(question, language, _codeLanguage, answerOnly);
             maxTokens = 1800;
         }
         else
@@ -609,6 +612,8 @@ public partial class PrompterWindow : Window
         if (!fromScreenshot && preparedAnswers.Count == 0) system = InterviewPromptBuilder.AppendCommonReference(system, question);
         system += PreparedAnswerLibrary.PromptBlock(preparedAnswers);
         maxTokens = PreparedAnswerLibrary.RecommendedMaxTokens(preparedAnswers, maxTokens);
+        // Last, so nothing appended above can override it.
+        if (answerOnly && !fromScreenshot) system += InterviewPromptBuilder.SpokenAnswerOnlyRule;
         return (system, user, maxTokens);
     }
 

@@ -1,6 +1,27 @@
 import Foundation
 
 enum KnowledgeContextBuilder {
+    /// Appended to the session context when the user picks "Answer only (no explanation)" (the
+    /// Windows app writes the same text, so sessions behave the same on both platforms).
+    static let answerOnlyMarker = "OUTPUT FORMAT: Return only the final answer, option, code, or result. Do not include explanation."
+
+    static func isAnswerOnly(context: String) -> Bool { context.contains(answerOnlyMarker) }
+
+    /// Answer-only mode: the screenshot prompts below otherwise require an explanation, which
+    /// used to override the user's choice.
+    static func answerOnlyRules(answerLanguage: String, codeLanguage: String) -> String {
+        let chinese = answerLanguage == "zh-CN"
+        let answerLabel = chinese ? "答案：" : "Answer: "
+        return """
+        ANSWER-ONLY MODE (the user turned off explanations; this overrides every other format instruction):
+        - Output only the final answer. No explanation, analysis, reasoning, steps, approach, complexity, notes or summary, and no "\(chinese ? "解析" : "Explanation")" section.
+        - Multiple choice: you may work it out inside <analysis>…</analysis> first (hidden from the user). Then output exactly one line: \(answerLabel)followed by the option exactly as marked in the screenshot (its label and text; never invent letters for unlabelled options; for picture options give the position). For several correct options, list them all on that line. Nothing after that line.
+        - Coding or algorithm problem: output only one fenced ```\(codeLanguage) code block with complete runnable code, with no text before or after it.
+        - Fill-in, calculation, true/false or short-answer question: output only the result in one short line, starting with \(answerLabel)
+        - Spoken interview question: answer in at most two natural sentences.
+        """
+    }
+
     static func isAlgorithmQuestion(_ rawText: String) -> Bool {
         let lower = rawText.lowercased()
         return [
@@ -134,10 +155,25 @@ enum KnowledgeContextBuilder {
     static func buildQuestionPrompt(
         rawText: String,
         answerLanguage: String = "zh-CN",
-        codeLanguage: String = "python"
+        codeLanguage: String = "python",
+        answerOnly: Bool = false
     ) -> String {
         let lower = rawText.lowercased()
         let languageInstruction = answerLanguage == "zh-CN" ? "必须用中文回答。" : "Answer in English."
+
+        if answerOnly {
+            return """
+            The following text was captured from a screen during an interview or exam.
+            \(languageInstruction)
+            Read the complete question and every option before answering. Do not describe the screenshot and do not ask for clarification.
+            The OCR text may merge lines or drop option markers; when a screenshot image is attached, trust the image.
+
+            \(answerOnlyRules(answerLanguage: answerLanguage, codeLanguage: codeLanguage))
+
+            Captured text:
+            \(rawText)
+            """
+        }
 
         let isAlgorithm = isAlgorithmQuestion(rawText)
 
@@ -212,6 +248,26 @@ enum KnowledgeContextBuilder {
     }
 
     static func buildStructuredTechnicalSystemPrompt(context: String, knowledge: KnowledgePromptContext, budget: PromptBudget = .default) -> String {
+        if isAnswerOnly(context: context) {
+            var parts = [
+                """
+                You are a technical interview assistant answering screenshot questions in ANSWER-ONLY MODE.
+
+                STRICT RULES:
+                - Follow the output language required by the user prompt
+                - Output only the final answer, option, code, or result. Never add an explanation, analysis, steps, approach or complexity section
+                - Reasoning is allowed only inside <analysis>…</analysis> when the user prompt asks for it (it is hidden)
+                - Code must be in a fenced code block, with no text around it
+                """
+            ]
+            appendCoreProfile(&parts, knowledge)
+            let background = context.replacingOccurrences(of: answerOnlyMarker, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !background.isEmpty {
+                parts.append("\n--- Candidate Background ---\n\(PromptTokenBudget.fit(background, maxTokens: budget.jobContext))")
+            }
+            if !knowledge.retrievedKnowledge.isEmpty { parts.append("\n\(knowledge.retrievedKnowledge)") }
+            return parts.joined(separator: "\n")
+        }
         var parts = [
             """
             You are a technical interview assistant. For screenshot OCR questions, output a practical structured answer.
@@ -286,6 +342,10 @@ enum KnowledgeContextBuilder {
         }
         if !knowledge.retrievedKnowledge.isEmpty {
             parts.append("\n\(knowledge.retrievedKnowledge)\nUse these passages when they are relevant to the question. If several projects appear, choose the one that best matches the current question instead of defaulting to the first one.")
+        }
+        // Last, so a long job description cannot truncate it away.
+        if isAnswerOnly(context: context) {
+            parts.append("\nANSWER-ONLY MODE: give only the direct answer in at most two sentences, with no explanation, background or reasoning.")
         }
         return parts.joined(separator: "\n")
     }
