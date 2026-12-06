@@ -539,6 +539,10 @@ final class TCPLineServer {
         return true
     }
 
+    func ensureRemoteStreaming() { remoteDesktop.ensureStreaming() }
+
+    func remoteKeyframe() async throws -> Data { try await remoteDesktop.captureJPEG() }
+
     /// Shared by `/remote/status` and the WebSocket status messages.
     func remoteStatus() -> [String: Any] {
         let displays = remoteDesktop.displays.map { ["index": $0.index, "width": $0.width, "height": $0.height, "main": $0.main] as [String: Any] }
@@ -834,15 +838,30 @@ final class RemoteWebSocketSession {
         }
         let connection = UncheckedSendableBox(self.connection)
         let streamer = self.streamer
-        frameTask = Task.detached(priority: .userInitiated) {
+        frameTask = Task.detached(priority: .userInitiated) { [weak self] in
             var sequence = -1
+            var lastSent = ContinuousClock.now
             while !Task.isCancelled {
-                guard let frame = streamer.jpeg(after: sequence) else {
-                    try? await Task.sleep(for: .milliseconds(8))
-                    continue
+                let payload: Data
+                if let frame = streamer.jpeg(after: sequence) {
+                    sequence = frame.sequence
+                    payload = frame.data
+                } else {
+                    // No new stream frame: either nothing changed on screen, or the stream is not
+                    // running. Send a screenshot then (soon at first, then every 2 s) so the page
+                    // is never left black and a stale pointer in an old frame gets replaced.
+                    let limit: Duration = sequence < 0 ? .milliseconds(600) : .seconds(2)
+                    guard ContinuousClock.now - lastSent > limit else {
+                        try? await Task.sleep(for: .milliseconds(8))
+                        continue
+                    }
+                    lastSent = ContinuousClock.now
+                    guard let self else { return }
+                    guard let screenshot = await self.keyframe() else { continue }
+                    payload = screenshot
                 }
-                sequence = frame.sequence
-                let message = WebSocketCodec.encode(opcode: 0x2, payload: frame.data)
+                lastSent = ContinuousClock.now
+                let message = WebSocketCodec.encode(opcode: 0x2, payload: payload)
                 // Waiting for each frame to be sent keeps at most one frame in flight, so a slow
                 // network drops frames instead of building up delay.
                 let sent = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
@@ -923,6 +942,29 @@ final class RemoteWebSocketSession {
         } else if reportedError {
             sendJSON(["type": "ok"])
             reportedError = false
+        }
+    }
+
+    private var reportedCaptureError = false
+
+    /// A one-off screenshot, used when the stream has no new frame. Capture problems (such as a
+    /// missing Screen Recording permission) are reported to the page instead of a black picture.
+    func keyframe() async -> Data? {
+        guard let server, !isClosed else { return nil }
+        server.ensureRemoteStreaming()
+        do {
+            let jpeg = try await server.remoteKeyframe()
+            if reportedCaptureError {
+                reportedCaptureError = false
+                sendJSON(["type": "ok"])
+            }
+            return jpeg
+        } catch {
+            let code = (error as? RemoteDesktopError)?.code ?? "capture_failed"
+            NSLog("[RemoteDesktop] keyframe failed: %@", error.localizedDescription)
+            reportedCaptureError = true
+            sendJSON(["type": "error", "error": code])
+            return nil
         }
     }
 
