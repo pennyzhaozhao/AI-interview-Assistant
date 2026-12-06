@@ -248,16 +248,25 @@ public partial class KnowledgeView : UserControl
                     continue;
                 }
                 var source = $"file:{file}";
+                string? stored = null;
                 if (string.Equals(Path.GetExtension(file), ".pdf", StringComparison.OrdinalIgnoreCase))
                 {
                     // Like macOS storeImportedPDF: keep the original so the source editor can preview it.
                     var directory = Path.Combine(AppServices.Current.DataStore.DataDirectory, "ImportedPDFs");
                     Directory.CreateDirectory(directory);
-                    var stored = Path.Combine(directory, $"{Guid.NewGuid()}.pdf");
+                    stored = Path.Combine(directory, $"{Guid.NewGuid()}.pdf");
                     File.Copy(file, stored, overwrite: true);
                     source = $"pdf:{stored}";
                 }
-                viewModel.AddFile(Path.GetFileNameWithoutExtension(file), content, source);
+                try
+                {
+                    viewModel.AddFile(Path.GetFileNameWithoutExtension(file), content, source);
+                }
+                catch
+                {
+                    if (stored is not null) { try { File.Delete(stored); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+                    throw;
+                }
             }
             catch (Exception exception)
             {

@@ -531,10 +531,12 @@ public sealed class SettingsViewModel : PageViewModel
 
     public async Task ClearLocalDataAsync()
     {
+        var entries = _store.Data.KnowledgeBases.SelectMany(kb => kb.Entries).ToList();
         _store.Data.Workspace = new WorkspaceDraft();
         _store.Data.KnowledgeBases.Clear();
         _store.Data.Sessions.Clear();
         await _store.SaveAsync();
+        _store.ReleaseImportedFiles(entries);
         _store.NotifyDataReset();
         Status = "Local interview data was cleared.";
     }
