@@ -96,5 +96,18 @@
         type="application/octet-stream"
         sparkle:edSignature="taB9/A3NES6HcwrNzvuoZqVBl1H0ZHG7kv2h0s8Ek+XF3Kt2wpr0ajoiHKK5YzEMVGnKuo8HwdQlX5rRHJzkCg==" />
     </item>
+    <item>
+      <title>Interview AI 1.3.3</title>
+      <pubDate>Mon, 07 Dec 2026 14:22:19 +0000</pubDate>
+      <sparkle:version>14</sparkle:version>
+      <sparkle:shortVersionString>1.3.3</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>https://github.com/pennyzhaozhao/AI-interview-Assistant/releases/tag/v1.3.3</sparkle:releaseNotesLink>
+      <enclosure
+        url="https://github.com/pennyzhaozhao/AI-interview-Assistant/releases/download/v1.3.3/InterviewAssistant-1.3.3-macOS.dmg"
+        length="119900551"
+        type="application/octet-stream"
+        sparkle:edSignature="woPcoplyChAhWrmF90fSbuAu0mNS9QMR8nRJiMYISs4ERCeyTWwVx7/fK6VSLppt7spkYXFduz+A5ZfjBhyPBg==" />
+    </item>
   </channel>
 </rss>
