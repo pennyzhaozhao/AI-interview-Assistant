@@ -110,6 +110,7 @@ enum AppPreferenceKey {
     static let prompterRecentFontColors = "prompter_recent_font_colors"
     static let showShortcutHintDuringInterview = "show_shortcut_hint_during_interview"
     static let floatingTextHideSeconds = "floating_text_hide_seconds"
+    static let floatingTextFontSize = "floating_text_font_size"
     /// Resume upload: "ask" each time, always "ai", or "raw" (original text only). See ResumeAIMode.
     static let resumeAIProcessing = "resume_ai_processing"
 }
@@ -696,6 +697,7 @@ enum L {
         "After continuing, the computer prompt board stays hidden. Answers and audio controls appear on the companion device.": "继续后电脑端不会显示提示板，回答与音频控制会显示在副设备上。",
         "Answer only (no explanation)": "只显示答案（不含解析）",
         "Text visibility": "文字可见度",
+        "Text size": "文字大小",
         "Auto-hide after": "自动隐藏时间",
         "0 s keeps the text visible.": "设为 0 s 时文字始终显示。",
         "The draggable text uses adaptive difference blending so it remains faintly readable across changing backgrounds.": "可拖拽文字使用自适应差值混合，在不同背景上保持低可见度。",

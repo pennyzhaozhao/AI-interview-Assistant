@@ -16,11 +16,17 @@ public partial class FloatingAnswerWindow : Window
     private bool _isDraggingText;
     private readonly double _hideAfterSeconds;
     /// <param name="hideAfterSeconds">Seconds the answer stays visible after it changes; 0 keeps it visible.</param>
-    public FloatingAnswerWindow(double visibility, Point? startPosition = null, double hideAfterSeconds = 5)
+    public FloatingAnswerWindow(double visibility, Point? startPosition = null, double hideAfterSeconds = 5, double fontSize = 22)
     {
         InitializeComponent();
+        // Keep floating answers out of screenshots and screen sharing whenever the
+        // same privacy preference used by the regular prompter is enabled. Protect
+        // must run before Show() so it can select the non-layered compatibility
+        // path on Windows versions that reject capture affinity on layered windows.
+        CaptureExclusion.Protect(this, "FloatingAnswer");
         _visibility = Math.Clamp(visibility, 0, 1);
         _hideAfterSeconds = Math.Clamp(hideAfterSeconds, 0, 3600);
+        AnswerText.FontSize = Math.Clamp(fontSize, 12, 48);
         ApplyVisibility();
         var area = SystemParameters.WorkArea;
         // AnswerText has 18 px padding; offset the transparent window so the visible
@@ -47,10 +53,6 @@ public partial class FloatingAnswerWindow : Window
     {
         var alpha = _isTextVisible ? _visibility : 0;
         AnswerText.Foreground = new SolidColorBrush(Color.FromArgb((byte)Math.Round(alpha * 255), _adaptiveColor.R, _adaptiveColor.G, _adaptiveColor.B));
-        // The resize grip is drawn opaque, so it is shown only while the text itself can be seen;
-        // at 0 % visibility (or once hidden) nothing of the window is visible.
-        var resizeMode = alpha > 0 ? ResizeMode.CanResizeWithGrip : ResizeMode.CanResize;
-        if (ResizeMode != resizeMode) ResizeMode = resizeMode;
     }
     private void RevealAndScheduleHide()
     {

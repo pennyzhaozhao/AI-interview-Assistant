@@ -15,6 +15,7 @@ public partial class FormalInterviewOptionsWindow : Window
     public FormalInterviewLaunchMode LaunchMode { get; private set; } = FormalInterviewLaunchMode.ScanCompanion;
     public bool AnswerOnlySelected => LaunchMode == FormalInterviewLaunchMode.FloatingText && AnswerOnly.IsChecked == true;
     public double TextOpacity => OpacitySlider.Value / 100;
+    public double FloatingTextFontSize => Math.Clamp(FontSizeSlider.Value, 12, 48);
     /// <summary>Seconds the floating answer stays visible after it changes; 0 keeps it visible.</summary>
     public double FloatingHideSeconds => ParseHideSeconds(HideSecondsBox.Text) ?? Services.AppServices.Current.DataStore.Data.Preferences.FloatingTextHideSeconds;
     public bool ShareRemoteAudio => RemoteWithAudio.IsChecked == true;
@@ -35,14 +36,16 @@ public partial class FormalInterviewOptionsWindow : Window
             ["InteractionMethodText"] = LocalizationManager.Text("Interaction Method"),
             ["ScanConnectText"] = LocalizationManager.Text("Scan to Connect"), ["FloatingTextText"] = LocalizationManager.Text("Floating Text"), ["RemoteLaterText"] = LocalizationManager.Text("Remote Control"),
             ["ScanWithDeviceText"] = LocalizationManager.Text("Scan with a phone or another device"), ["HiddenBoardHintText"] = LocalizationManager.Text("After continuing, the computer prompt board stays hidden. Answers and audio controls appear on the companion device."),
-            ["AnswerOnlyText"] = LocalizationManager.Text("Answer only (no explanation)"), ["TextVisibilityText"] = LocalizationManager.Text("Text visibility"), ["AutoHideAfterText"] = LocalizationManager.Text("Auto-hide after"), ["ZeroKeepsVisibleText"] = LocalizationManager.Text("0 s keeps the text visible."), ["AdaptiveTextHintText"] = LocalizationManager.Text("The draggable text uses an adaptive low-contrast color."),
+            ["AnswerOnlyText"] = LocalizationManager.Text("Answer only (no explanation)"), ["TextVisibilityText"] = LocalizationManager.Text("Text visibility"), ["TextSizeText"] = LocalizationManager.Text("Text size"), ["AutoHideAfterText"] = LocalizationManager.Text("Auto-hide after"), ["ZeroKeepsVisibleText"] = LocalizationManager.Text("0 s keeps the text visible."), ["AdaptiveTextHintText"] = LocalizationManager.Text("The draggable text uses an adaptive low-contrast color."),
             ["PreviewText"] = LocalizationManager.Text("Preview"), ["FloatingPreviewText"] = LocalizationManager.Text("A  Floating answer preview"),
             ["CompanionNetworkHintText"] = LocalizationManager.Text("Keep both devices on the same LAN. In a Windows virtual machine, use Bridged Network and allow port 10001 through Windows Firewall."),
             ["RemoteControlTitleText"] = LocalizationManager.Text("Control this computer from another device"), ["ShareNoAudioText"] = LocalizationManager.Text("Share without audio"), ["ShareWithAudioText"] = LocalizationManager.Text("Share with audio · Coming next"), ["RemoteSecurityHintText"] = LocalizationManager.Text("LAN only. The one-time link expires when the interview ends; use the exit shortcut to revoke control immediately."), ["DualMutedHintText"] = LocalizationManager.Text("Dual-device modes start muted."),
             ["CancelText"] = LocalizationManager.Text("Cancel"), ["ContinueText"] = LocalizationManager.Text("Continue")
         };
         foreach (var label in labels) Resources[label.Key] = label.Value;
-        HideSecondsBox.Text = FormatSeconds(AppServices.Current.DataStore.Data.Preferences.FloatingTextHideSeconds);
+        var preferences = AppServices.Current.DataStore.Data.Preferences;
+        HideSecondsBox.Text = FormatSeconds(preferences.FloatingTextHideSeconds);
+        FontSizeSlider.Value = Math.Clamp(preferences.FloatingTextFontSize, 12, 48);
         var url = $"http://{DirectorConnectionService.GetLocalIPv4Address()}:10001/?companion=1";
         CompanionUrl.Text = url;
         QrImage.Source = CreateQrImage(url);
@@ -95,6 +98,7 @@ public partial class FormalInterviewOptionsWindow : Window
         {
             var preferences = AppServices.Current.DataStore.Data.Preferences;
             preferences.FloatingTextHideSeconds = FloatingHideSeconds;
+            preferences.FloatingTextFontSize = FloatingTextFontSize;
             AppServices.Current.DataStore.ScheduleSave();
             var devicePoint = PreviewTextSample.PointToScreen(new Point(0, 0));
             var source = PresentationSource.FromVisual(PreviewTextSample);
@@ -115,12 +119,25 @@ public partial class FormalInterviewOptionsWindow : Window
     private void HideSecondsBox_PreviewTextInput(object sender, TextCompositionEventArgs e) => e.Handled = e.Text.Any(character => !char.IsDigit(character) && character != '.');
     private void HideSecondsBox_LostFocus(object sender, RoutedEventArgs e) => HideSecondsBox.Text = FormatSeconds(FloatingHideSeconds);
     private void OpacitySlider_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateOpacityProgress();
+    private void FontSizeSlider_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateFontSizeProgress();
+    private void FontSizeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (PreviewTextSample is not null) PreviewTextSample.FontSize = e.NewValue;
+        UpdateFontSizeProgress();
+    }
     private void UpdateOpacityProgress()
     {
         if (OpacityProgress is null || VisibilitySliderHost is null || OpacitySlider is null) return;
         var usableWidth = Math.Max(0, VisibilitySliderHost.ActualWidth - 22);
         var fraction = (OpacitySlider.Value - OpacitySlider.Minimum) / (OpacitySlider.Maximum - OpacitySlider.Minimum);
         OpacityProgress.Width = 11 + usableWidth * fraction;
+    }
+    private void UpdateFontSizeProgress()
+    {
+        if (FontSizeProgress is null || FontSizeSliderHost is null || FontSizeSlider is null) return;
+        var usableWidth = Math.Max(0, FontSizeSliderHost.ActualWidth - 22);
+        var fraction = (FontSizeSlider.Value - FontSizeSlider.Minimum) / (FontSizeSlider.Maximum - FontSizeSlider.Minimum);
+        FontSizeProgress.Width = 11 + usableWidth * fraction;
     }
     private void PreviewText_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {

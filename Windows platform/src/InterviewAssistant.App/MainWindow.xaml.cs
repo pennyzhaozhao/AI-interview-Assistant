@@ -93,7 +93,7 @@ public partial class MainWindow : Window
         if (dialog.LaunchMode == FormalInterviewLaunchMode.FloatingText)
         {
             if (previewHost is not null) await previewHost.DisposeAsync();
-            floating = new FloatingAnswerWindow(dialog.TextOpacity, dialog.FloatingPreviewPosition, dialog.FloatingHideSeconds);
+            floating = new FloatingAnswerWindow(dialog.TextOpacity, dialog.FloatingPreviewPosition, dialog.FloatingHideSeconds, dialog.FloatingTextFontSize);
             _floatingAnswerWindow = floating;
             prompter.AnswerUpdated += floating.SetAnswer;
         }

@@ -39,6 +39,7 @@ struct SetupView: View {
     @State private var dualAnswerOnly = false
     @State private var dualTextOpacity = 0.34
     @AppStorage(AppPreferenceKey.floatingTextHideSeconds) private var floatingHideSeconds = 5.0
+    @AppStorage(AppPreferenceKey.floatingTextFontSize) private var floatingTextFontSize = 22.0
     @State private var dualPreviewOffset: CGSize = .zero
     @State private var dualPreviewDragStart: CGSize = .zero
     #if os(macOS)
@@ -225,7 +226,7 @@ struct SetupView: View {
                 .overlay(alignment: .topTrailing) {
                     if dualMethod == 1 {
                         Text("A")
-                            .font(.system(size: 28, weight: .semibold))
+                            .font(.system(size: floatingTextFontSize, weight: .semibold))
                             .foregroundStyle(Color.white.opacity(dualTextOpacity))
                             .blendMode(.difference)
                             #if os(macOS)
@@ -267,9 +268,9 @@ struct SetupView: View {
                     let concise = formalUsesDualDevice && dualMethod == 1 && dualAnswerOnly
                     #if os(macOS)
                     let previewPosition = style == .floatingAnswer ? dualPreviewScreenPosition : nil
-                    Task { await startInterview(displayStyle: style, concise: concise, textOpacity: dualTextOpacity, floatingHideSeconds: floatingHideSeconds, floatingPreviewPosition: previewPosition, directorServer: directorServer) }
+                    Task { await startInterview(displayStyle: style, concise: concise, textOpacity: dualTextOpacity, floatingHideSeconds: floatingHideSeconds, floatingTextFontSize: floatingTextFontSize, floatingPreviewPosition: previewPosition, directorServer: directorServer) }
                     #else
-                    Task { await startInterview(displayStyle: style, concise: concise, textOpacity: dualTextOpacity, floatingHideSeconds: floatingHideSeconds) }
+                    Task { await startInterview(displayStyle: style, concise: concise, textOpacity: dualTextOpacity, floatingHideSeconds: floatingHideSeconds, floatingTextFontSize: floatingTextFontSize) }
                     #endif
                 }.buttonStyle(AppButtonStyle(prominent: true))
             }
@@ -346,6 +347,7 @@ struct SetupView: View {
         VStack(alignment: .leading, spacing: 14) {
             Toggle(L.t("Answer only (no explanation)"), isOn: $dualAnswerOnly)
             HStack { Text(L.t("Text visibility")); Slider(value: $dualTextOpacity, in: 0...1); Text("\(Int((dualTextOpacity * 100).rounded()))%").monospacedDigit().frame(width: 46) }
+            HStack { Text(L.t("Text size")); Slider(value: $floatingTextFontSize, in: 12...48, step: 1); Text("\(Int(floatingTextFontSize.rounded()))").monospacedDigit().frame(width: 46) }
             HStack(spacing: 8) {
                 Text(L.t("Auto-hide after"))
                 TextField("", value: $floatingHideSeconds, format: .number.precision(.fractionLength(0...1)))
@@ -362,6 +364,7 @@ struct SetupView: View {
             Text(L.t("The draggable text uses adaptive difference blending so it remains faintly readable across changing backgrounds.")).font(.appCaption).foregroundStyle(Color.appMuted)
         }
         .onAppear {
+            floatingTextFontSize = min(48, max(12, floatingTextFontSize))
             dualPreviewOffset = .zero
             dualPreviewDragStart = .zero
             #if os(macOS)
@@ -874,6 +877,7 @@ struct SetupView: View {
         concise: Bool = false,
         textOpacity: Double = 0.34,
         floatingHideSeconds: Double = 5,
+        floatingTextFontSize: Double = 22,
         floatingPreviewPosition: CGPoint? = nil,
         directorServer: TCPLineServer? = nil
     ) async {
@@ -914,7 +918,7 @@ struct SetupView: View {
         var hintController: ShortcutHintWindowController?
         var didClose = false
         let isDualDevice = displayStyle != .standard
-        let root = ReceiverContainerView(session: newSession, host: "", audioPolicy: receiverAudioPolicy, displayStyle: displayStyle, floatingTextOpacity: textOpacity, floatingHideSeconds: floatingHideSeconds, directorServer: directorServer, closeWindow: {
+        let root = ReceiverContainerView(session: newSession, host: "", audioPolicy: receiverAudioPolicy, displayStyle: displayStyle, floatingTextOpacity: textOpacity, floatingHideSeconds: floatingHideSeconds, floatingTextFontSize: floatingTextFontSize, directorServer: directorServer, closeWindow: {
             // Can be reached twice (hotkey, companion page, close button); clean up only once.
             guard !didClose else { return }
             didClose = true

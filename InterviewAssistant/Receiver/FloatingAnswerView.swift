@@ -8,16 +8,18 @@ struct FloatingAnswerView: View {
     let initialOpacity: Double
     /// Seconds the answer stays visible after it changes or is revealed; 0 keeps it visible.
     let hideAfterSeconds: Double
+    let fontSize: Double
     let onClose: () -> Void
     @State private var opacity: Double
     @State private var isVisible = true
     @State private var isDragging = false
     @State private var hideTask: Task<Void, Never>?
 
-    init(coordinator: ReceiverCoordinator, initialOpacity: Double, hideAfterSeconds: Double = 5, onClose: @escaping () -> Void) {
+    init(coordinator: ReceiverCoordinator, initialOpacity: Double, hideAfterSeconds: Double = 5, fontSize: Double = 22, onClose: @escaping () -> Void) {
         self.coordinator = coordinator
         self.initialOpacity = initialOpacity
         self.hideAfterSeconds = hideAfterSeconds
+        self.fontSize = min(48, max(12, fontSize))
         self.onClose = onClose
         _opacity = State(initialValue: min(1, max(0, initialOpacity)))
     }
@@ -25,7 +27,7 @@ struct FloatingAnswerView: View {
     var body: some View {
         ScrollView {
             Text(coordinator.aiText.isEmpty ? "A" : coordinator.aiText)
-                .font(.system(size: coordinator.fontSize, weight: .medium))
+                .font(.system(size: fontSize, weight: .medium))
                 .foregroundStyle(Color.white.opacity(isVisible ? opacity : 0))
                 .blendMode(.difference)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -23,6 +23,7 @@ struct ReceiverContainerView: View {
     var displayStyle: PrompterDisplayStyle = .standard
     var floatingTextOpacity: Double = 0.34
     var floatingHideSeconds: Double = 5
+    var floatingTextFontSize: Double = 22
     var closeWindow: (() -> Void)?
 
     init(
@@ -33,6 +34,7 @@ struct ReceiverContainerView: View {
         displayStyle: PrompterDisplayStyle = .standard,
         floatingTextOpacity: Double = 0.34,
         floatingHideSeconds: Double = 5,
+        floatingTextFontSize: Double = 22,
         directorServer: TCPLineServer? = nil,
         closeWindow: (() -> Void)? = nil
     ) {
@@ -43,6 +45,7 @@ struct ReceiverContainerView: View {
         self.displayStyle = displayStyle
         self.floatingTextOpacity = floatingTextOpacity
         self.floatingHideSeconds = floatingHideSeconds
+        self.floatingTextFontSize = floatingTextFontSize
         self.closeWindow = closeWindow
         _coordinator = State(initialValue: ReceiverCoordinator(directorServer: directorServer))
     }
@@ -59,7 +62,7 @@ struct ReceiverContainerView: View {
             .opacity(displayStyle == .standard ? 1 : 0.001)
             .allowsHitTesting(displayStyle == .standard)
             if displayStyle == .floatingAnswer {
-                FloatingAnswerView(coordinator: coordinator, initialOpacity: floatingTextOpacity, hideAfterSeconds: floatingHideSeconds, onClose: close)
+                FloatingAnswerView(coordinator: coordinator, initialOpacity: floatingTextOpacity, hideAfterSeconds: floatingHideSeconds, fontSize: floatingTextFontSize, onClose: close)
             }
         }
             .onAppear { coordinator.start(session: session, knowledgeBases: knowledgeBases, modelContext: modelContext, host: host, initialMode: initialMode) }
