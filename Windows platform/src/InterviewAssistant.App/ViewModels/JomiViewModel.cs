@@ -48,6 +48,8 @@ public sealed class JomiViewModel : ObservableObject
         CloseCommand = new RelayCommand(Close);
         _isExpanded = _store.Data.Preferences.JomiExpanded;
         RefreshLinkOptions();
+        // Newer help from the server, a little after start-up (also checked each time the chat opens).
+        _ = Task.Delay(TimeSpan.FromSeconds(8)).ContinueWith(_ => _center.CheckContentUpdateAsync(), TaskScheduler.Default);
     }
 
     public ObservableCollection<JomiMessageViewModel> Messages { get; } = [];
@@ -164,6 +166,7 @@ public sealed class JomiViewModel : ObservableObject
     {
         EnsureLoaded();
         IsOpen = true;
+        _ = _center.CheckContentUpdateAsync();
         if (_center.UnreadErrorCode is { } code)
         {
             var explanation = Agent.ExplainError(code, _center.UnreadErrorDetail, Context());
@@ -373,6 +376,9 @@ public sealed class JomiViewModel : ObservableObject
     {
         switch (e.PropertyName)
         {
+            case nameof(JomiCenter.Agent):
+                RefreshTexts();   // newer help downloaded: texts may have changed
+                break;
             case nameof(JomiCenter.IsHidden):
                 if (_center.IsHidden) Close();
                 OnPropertyChanged(nameof(IsHidden));

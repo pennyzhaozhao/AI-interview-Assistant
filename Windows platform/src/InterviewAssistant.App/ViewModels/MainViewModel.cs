@@ -29,6 +29,7 @@ public sealed class MainViewModel : ObservableObject
         _settings = settings;
         var schedule = new ScheduleViewModel();
         _schedule = schedule;
+        Jomi = new JomiViewModel { PrepareInterview = PrepareInterview };
         home.InterviewStarted += session =>
         {
             history.Refresh();
@@ -63,8 +64,6 @@ public sealed class MainViewModel : ObservableObject
             foreach (var item in NavigationItems) item.RefreshLanguage();
         };
         AppServices.Current.DataStore.Changed += RefreshScheduleSummary;
-
-        Jomi = new JomiViewModel { PrepareInterview = PrepareInterview };
 
         NavigateCommand = new RelayCommand<NavigationItemViewModel>(Navigate);
         ToggleSidebarCommand = new RelayCommand(() => IsSidebarCollapsed = !IsSidebarCollapsed);

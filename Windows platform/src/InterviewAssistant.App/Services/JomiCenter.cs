@@ -30,7 +30,36 @@ public sealed class JomiCenter : ObservableObject
 
     public static JomiCenter Current { get; } = new();
 
-    public JomiAgent Agent => _agent.Value;
+    /// <summary>The bundled help at first; replaced when newer content is downloaded (see <see cref="CheckContentUpdateAsync"/>).</summary>
+    public JomiAgent Agent => _updated ?? _agent.Value;
+
+    private JomiAgent? _updated;
+    private JomiContentUpdater? _updater;
+
+    /// <summary>Version of the downloaded help in use, or null for the copy bundled with the app.</summary>
+    public string? ContentVersion => _updater?.CurrentVersion;
+
+    /// <summary>
+    /// Fetches newer help from the support Worker (at most every 10 minutes unless forced) and switches to it.
+    /// Only downloads; nothing about the user is sent. Offline or on any error the current help stays.
+    /// </summary>
+    public async Task CheckContentUpdateAsync(bool force = false)
+    {
+        _ = Agent;   // make sure the bundled help (and the updater) are loaded
+        if (_updater is not { } updater || !_available) return;
+        var bundle = await updater.CheckAsync(force);
+        if (bundle is null) return;
+        OnUi(() =>
+        {
+            _updated = new JomiAgent(bundle, EmbedForHelp);
+            OnPropertyChanged(nameof(Agent));
+            OnPropertyChanged(nameof(ContentVersion));
+        });
+    }
+
+    private static readonly Uri ContentEndpoint = new(SupportLogUploader.Endpoint, "/v1/jomi/content?format=" + JomiContentPackage.Format);
+    private static readonly string ContentDirectory = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "InterviewAssistant", "Jomi");
 
     /// <summary>False when the bundled help/spec files could not be loaded: Jomi then stays hidden.</summary>
     public bool IsAvailable
@@ -51,7 +80,9 @@ public sealed class JomiCenter : ObservableObject
         {
             var bundle = LoadBundle();
             if (bundle.HelpZh.Count == 0 || bundle.HelpEn.Count == 0) throw new InvalidDataException("No help articles are embedded (shared/help was missing at build time).");
-            return new JomiAgent(bundle, EmbedForHelp);
+            // Help downloaded on an earlier run (if still compatible with this version) wins over the bundled copy.
+            _updater = new JomiContentUpdater(ContentEndpoint, ContentDirectory, bundle, log: App.WriteLog);
+            return new JomiAgent(_updater.LoadCached() ?? bundle, EmbedForHelp);
         }
         catch (Exception error)
         {

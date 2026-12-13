@@ -223,6 +223,12 @@ public sealed class JomiBundle
         },
         _ => []);
 
+    /// <summary>Loads from relative paths like "help/zh/ai-model.md" and "jomi/strings.json" (an online content package).</summary>
+    public static JomiBundle LoadFromFiles(IReadOnlyDictionary<string, string> files) => Load(
+        name => files.TryGetValue("jomi/" + name, out var text) ? text : throw new InvalidDataException("Missing jomi/" + name),
+        language => files.Where(pair => pair.Key.StartsWith("help/" + language + "/", StringComparison.Ordinal) && pair.Key.EndsWith(".md", StringComparison.Ordinal))
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Value));
+
     /// <summary>Loads from a checkout's shared/ folder (tests and development).</summary>
     public static JomiBundle LoadFromDirectory(string sharedDirectory) => Load(
         name => File.ReadAllText(Path.Combine(sharedDirectory, "jomi", name)),
