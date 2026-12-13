@@ -110,6 +110,9 @@ struct SetupView: View {
         }
         .onChange(of: activeIDs) { _, newValue in
             if let currentInterview { currentInterview.knowledgeBaseIds = Array(newValue); touchCurrentInterview() }
+            else if let data = try? JSONEncoder().encode(Array(newValue)), let value = String(data: data, encoding: .utf8) {
+                modelContext.setSetting("last_active_knowledge_base_ids", value: value)
+            }
         }
         .onChange(of: currentInterviewID) { _, _ in loadWorkspaceForSelection(highlight: true) }
         .onChange(of: knowledgeBases.count) { _, _ in applyDefaultKBSelection() }
@@ -873,6 +876,10 @@ struct SetupView: View {
             jobDescription = modelContext.setting("last_job_description")
             companyName = modelContext.setting("last_company_name")
             companyNotes = modelContext.setting("last_company_notes")
+            if let data = modelContext.setting("last_active_knowledge_base_ids").data(using: .utf8),
+               let ids = try? JSONDecoder().decode([UUID].self, from: data) {
+                activeIDs = Set(ids)
+            } else { activeIDs = [] }
         }
         guard highlight else { return }
         withAnimation(.easeOut(duration: 0.15)) { workspaceHighlight = true }
