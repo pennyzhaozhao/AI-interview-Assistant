@@ -68,6 +68,10 @@ internal static class ScreenshotHotkey
             else if (part.Equals("Shift", StringComparison.OrdinalIgnoreCase)) modifiers |= NativeMethods.ModShift;
             else if (part.Equals("Alt", StringComparison.OrdinalIgnoreCase)) modifiers |= NativeMethods.ModAlt;
             else if (part.Equals("Win", StringComparison.OrdinalIgnoreCase) || part.Equals("Windows", StringComparison.OrdinalIgnoreCase)) modifiers |= NativeMethods.ModWin;
+            // WPF's Key enum calls these OemOpenBrackets/OemCloseBrackets, while the
+            // recorder and defaults intentionally show the characters users press.
+            else if (part == "[") key = Key.OemOpenBrackets;
+            else if (part == "]") key = Key.OemCloseBrackets;
             else if (Enum.TryParse<Key>(part, true, out var parsed)) key = parsed;
             else return false;
         }

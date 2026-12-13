@@ -26,7 +26,7 @@ struct FloatingAnswerView: View {
 
     var body: some View {
         ScrollView {
-            Text(coordinator.aiText.isEmpty ? "A" : coordinator.aiText)
+            Text(coordinator.aiText.isEmpty ? "—" : coordinator.aiText)
                 .font(.system(size: fontSize, weight: .medium))
                 .foregroundStyle(Color.white.opacity(isVisible ? opacity : 0))
                 .blendMode(.difference)
@@ -52,8 +52,8 @@ struct FloatingAnswerView: View {
         #endif
         .onAppear { reveal(autoHide: true) }
         .onDisappear { hideTask?.cancel() }
-        .onReceive(NotificationCenter.default.publisher(for: PrompterHotkey.floatingTextLighter.notification)) { _ in handleVisibilityShortcut(delta: 0.08) }
-        .onReceive(NotificationCenter.default.publisher(for: PrompterHotkey.floatingTextDarker.notification)) { _ in handleVisibilityShortcut(delta: -0.08) }
+        .onReceive(NotificationCenter.default.publisher(for: PrompterHotkey.floatingTextLighter.notification)) { _ in handleVisibilityShortcut(delta: -0.08) }
+        .onReceive(NotificationCenter.default.publisher(for: PrompterHotkey.floatingTextDarker.notification)) { _ in handleVisibilityShortcut(delta: 0.08) }
         .onChange(of: coordinator.aiText) { _, _ in reveal(autoHide: !isDragging) }
     }
 

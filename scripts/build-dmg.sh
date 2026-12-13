@@ -185,7 +185,7 @@ cp -R "${APP_PATH}" "${STAGING_DIR}/InterviewAssistant.app"
 ln -s /Applications "${STAGING_DIR}/Applications"
 
 hdiutil create \
-  -volname "InterviewAssistant" \
+  -volname "Jomi" \
   -srcfolder "${STAGING_DIR}" \
   -ov \
   -format UDZO \

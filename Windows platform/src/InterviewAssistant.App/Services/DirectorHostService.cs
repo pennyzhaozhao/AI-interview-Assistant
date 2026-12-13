@@ -226,6 +226,15 @@ public sealed class DirectorHostService : IAsyncDisposable
                 catch (Exception exception) { await WriteJsonAsync(stream, new { ok = false, error = "capture_failed", message = exception.Message }, cancellationToken, "503 Service Unavailable"); return; }
                 await WriteBinaryResponseAsync(stream, "200 OK", "image/jpeg", jpeg, cancellationToken);
                 return;
+            case ("GET", "/audio"):
+                if (!_remoteDesktop.IsEnabled || !_remoteDesktop.ShareAudio)
+                {
+                    await WriteBinaryResponseAsync(stream, "204 No Content", "audio/wav", [], cancellationToken);
+                    return;
+                }
+                var audio = _remoteDesktop.CaptureAudioWav();
+                await WriteBinaryResponseAsync(stream, audio.Length == 0 ? "204 No Content" : "200 OK", "audio/wav", audio, cancellationToken);
+                return;
             case ("GET", "/clipboard"):
                 if (!_remoteDesktop.IsEnabled) { await WriteJsonAsync(stream, new { ok = false, error = RemoteInputErrors.RemoteControlDisabled }, cancellationToken, "409 Conflict"); return; }
                 await WriteJsonAsync(stream, new { ok = true, text = _remoteDesktop.ReadClipboard(), seq = _remoteDesktop.ClipboardSequence }, cancellationToken);
@@ -485,7 +494,7 @@ public sealed class DirectorHostService : IAsyncDisposable
         if (AppServices.Current.DataStore.Data.Preferences.Language.StartsWith("zh", StringComparison.OrdinalIgnoreCase)) return ControllerPage;
         return ControllerPage
             .Replace("lang=\"zh-CN\"", "lang=\"en\"")
-            .Replace("Interview AI 导演控制端", "Interview AI Director Controller")
+            .Replace("Jomi 导演控制端", "Jomi Director Controller")
             .Replace("与 Host 同一网络即可实时控制", "Connect on the same network as the Host")
             .Replace("连接中…", "Connecting…")
             .Replace("当前问题 / QUESTION", "CURRENT QUESTION")
@@ -510,11 +519,11 @@ public sealed class DirectorHostService : IAsyncDisposable
 
     private const string ControllerPage = """
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Interview AI Director</title>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Jomi Director</title>
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:Inter,"Segoe UI","SimSun","宋体",serif;background:#f4f7fc;color:#142038}.shell{max-width:900px;margin:auto;padding:24px}.hero{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}.hero h1{font-size:28px;margin:0}.badge{padding:9px 14px;border-radius:999px;background:#eaf0fb;color:#71809a;font-weight:700}.badge.live{background:#e5f8ee;color:#199653}.card{background:#fff;border:1px solid #e3e9f2;border-radius:24px;padding:24px;margin-bottom:18px;box-shadow:0 12px 36px #213b6410}.label{color:#71809a;font-size:13px;font-weight:800;letter-spacing:.08em}.question-row{display:grid;grid-template-columns:46px 1fr 46px;gap:12px;align-items:center;margin-top:14px}.round{width:46px;height:46px;border:0;border-radius:50%;font-size:25px;background:#edf2f9;color:#63728c}.round:disabled{opacity:.35}.question{min-height:92px;padding:18px;border-radius:17px;background:#f5f7fb;font-size:20px;font-weight:700;line-height:1.45}.shot{display:block;width:100%;max-height:58vh;object-fit:contain;border-radius:12px;background:#111;cursor:zoom-in}.lightbox{position:fixed;inset:0;background:#000d;display:none;align-items:center;justify-content:center;padding:20px;z-index:100;cursor:zoom-out}.lightbox.open{display:flex}.lightbox img{max-width:100%;max-height:100%;object-fit:contain}.meta{color:#8290a8;font-size:13px;margin-top:10px;text-align:center}textarea{width:100%;min-height:230px;resize:vertical;border:1px solid #dce3ef;border-radius:17px;padding:17px;font:16px/1.55 inherit;outline:none}textarea:focus{border-color:#3672ff;box-shadow:0 0 0 3px #3672ff18}.actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px}.send{background:#326dff;color:#fff;border:0;border-radius:14px;padding:13px 25px;font-weight:800;font-size:15px}.status{color:#71809a}.empty{color:#99a5b7;font-weight:500}@media(max-width:600px){.shell{padding:14px}.hero h1{font-size:22px}.card{padding:17px;border-radius:19px}.question{font-size:17px}.question-row{grid-template-columns:38px 1fr 38px}.round{width:38px;height:38px}}
 </style></head>
-<body><main class="shell"><header class="hero"><div><h1>Interview AI 导演控制端</h1><div class="status">与 Host 同一网络即可实时控制</div></div><div id="hostBadge" class="badge">连接中…</div></header>
+<body><main class="shell"><header class="hero"><div><h1>Jomi 导演控制端</h1><div class="status">与 Host 同一网络即可实时控制</div></div><div id="hostBadge" class="badge">连接中…</div></header>
 <section class="card"><div class="label">当前问题 / QUESTION</div><div class="question-row"><button id="prev" class="round" onclick="move(-1)">‹</button><div id="question" class="question"><span class="empty">等待 Host 捕获问题…</span></div><button id="next" class="round" onclick="move(1)">›</button></div><div id="questionMeta" class="meta">0 / 0</div></section>
 <section class="card"><div class="label">发送 MARKDOWN 内容</div><textarea id="text" placeholder="输入要显示在 Host 提示板上的回答，支持 Markdown…"></textarea><div class="actions"><div id="status" class="status">准备就绪</div><button class="send" onclick="sendAnswer()">发送到提示板</button></div></section></main><div id="lightbox" class="lightbox" onclick="closeImage()"><img id="fullImage" alt="Screenshot"></div>
 <script>

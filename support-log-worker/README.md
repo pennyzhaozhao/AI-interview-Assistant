@@ -1,6 +1,6 @@
 # Support log service
 
-This Worker accepts user feedback from the macOS and Windows apps, optionally stores privacy-redacted diagnostic logs and one compressed image, and returns a short tracking code plus a private tracking token. Reports and image objects are stored under separate Workers KV keys for 30 days. `/admin` is protected by HTTP Basic authentication using the `ADMIN_TOKEN` secret.
+This Worker accepts user feedback from the macOS and Windows apps, optionally stores privacy-redacted diagnostic logs and one compressed image, and returns a short tracking code plus a private tracking token. Each report also contains a private user/developer conversation (up to 100 messages). Reports and image objects are stored under separate Workers KV keys for 30 days. `/admin` is protected by HTTP Basic authentication using the `ADMIN_TOKEN` secret.
 
 Deployment:
 
@@ -15,7 +15,8 @@ Open `https://<worker-url>/admin`; the browser asks for a username and password.
 Public app API:
 
 - `POST /v1/feedback` creates feedback with optional logs.
-- `GET /v1/feedback/:code` requires `X-Feedback-Token` and returns the current status.
+- `GET /v1/feedback/:code` requires `X-Feedback-Token` and returns the current status and conversation.
+- `POST /v1/feedback/:code/messages` requires `X-Feedback-Token` and appends a user reply.
 - `POST /v1/logs` remains available for older app builds.
 
 Admin API:
@@ -23,3 +24,4 @@ Admin API:
 - `GET /admin/logs` lists/searches reports.
 - `GET /admin/logs/:code` returns full details.
 - `PATCH /admin/logs/:code` updates `new`, `review`, or `resolved` status.
+- `POST /admin/logs/:code/messages` appends a developer reply.

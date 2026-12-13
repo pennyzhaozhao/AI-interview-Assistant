@@ -108,7 +108,7 @@ struct SetupView: View {
         VStack(alignment: .leading, spacing: 22) {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Interview AI")
+                    Text("Jomi")
                         .font(isCompact ? .appTitleCompact : .appTitle)
                 }
                 Spacer(minLength: 12)
@@ -225,7 +225,7 @@ struct SetupView: View {
                 .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.appBorder))
                 .overlay(alignment: .topTrailing) {
                     if dualMethod == 1 {
-                        Text("A")
+                        Text("—")
                             .font(.system(size: floatingTextFontSize, weight: .semibold))
                             .foregroundStyle(Color.white.opacity(dualTextOpacity))
                             .blendMode(.difference)
@@ -494,7 +494,7 @@ struct SetupView: View {
 
     private var roleCard: some View {
         VStack(alignment: .leading, spacing: 16) {
-            cardHeader(L.t("Role"), subtitle: L.t("Shape the interview around the exact opportunity."), icon: "person.text.rectangle")
+            cardHeader(L.t("Role"), subtitle: L.t("Shape the interview around the exact opportunity."), icon: "PositionIcon")
             labeledField(L.t("Target role")) {
                 TextField("Product Designer at Linear", text: $role)
                     .textFieldStyle(.plain)
@@ -516,7 +516,7 @@ struct SetupView: View {
             cardHeader(
                 L.t("Company Introduction"),
                 subtitle: L.t("Record the website, business, compensation structure, and company understanding you may be asked about in interviews."),
-                icon: "building.2"
+                icon: "BuildingOfficeIcon"
             )
             labeledField(L.t("Company Name")) {
                 TextField(L.t("For example: Linear / DeepSeek / ByteDance"), text: $companyName)
@@ -585,8 +585,11 @@ struct SetupView: View {
                 onOpenKnowledge()
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "folder.fill")
-                        .font(.system(size: 15, weight: .semibold))
+                    Image("LibraryIcon")
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 18, height: 18)
                         .foregroundStyle(Color.appPrimary)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(knowledgePickerTitle)
@@ -628,7 +631,7 @@ struct SetupView: View {
 
     private var knowledgeCard: some View {
         VStack(alignment: .leading, spacing: 16) {
-            cardHeader(L.t("Knowledge"), subtitle: enabledKnowledgeBases.isEmpty ? L.t("No knowledge selected") : L.t("Enabled for this interview"), icon: "folder.badge.gearshape")
+            cardHeader(L.t("Knowledge"), subtitle: enabledKnowledgeBases.isEmpty ? L.t("No knowledge selected") : L.t("Enabled for this interview"), icon: "LibraryIcon")
 
             if enabledKnowledgeBases.isEmpty {
                 Text(L.t("No knowledge base is enabled for this interview."))
@@ -678,8 +681,11 @@ struct SetupView: View {
 
     private func cardHeader(_ title: String, subtitle: String, icon: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .semibold))
+            Image(icon)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 20, height: 20)
                 .foregroundStyle(Color.appPrimary)
                 .frame(width: 36, height: 36)
                 .background(Color.appPrimary.opacity(0.13))
@@ -1164,7 +1170,7 @@ struct RemoteControlPermissionsView: View {
                 HStack(spacing: 10) {
                     Button(L.t("Re-check Permissions")) { recheck() }
                         .buttonStyle(AppButtonStyle())
-                    Text(L.t("System Settings → Privacy & Security. If InterviewAssistant is already switched on but still shows as not allowed, remove it with “−”, add it again, then fully quit (⌘Q) and reopen the app. Screen Recording always needs a relaunch."))
+                    Text(L.t("System Settings → Privacy & Security. If Jomi is already switched on but still shows as not allowed, remove it with “−”, add it again, then fully quit (⌘Q) and reopen the app. Screen Recording always needs a relaunch."))
                         .font(.appCaption)
                         .foregroundStyle(Color.appMuted)
                         .fixedSize(horizontal: false, vertical: true)

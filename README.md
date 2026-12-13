@@ -19,7 +19,7 @@
 
 ## 项目简介
 
-InterviewAssistant（应用内显示为 **Interview AI**）是一款桌面端应用，提供 **macOS** 与 **Windows** 两个版本：macOS 版使用 SwiftUI 构建，Windows 版使用 WPF（.NET 10）构建，两端的界面、提示词和主要功能保持一致。它可以帮助用户：
+InterviewAssistant（应用内显示为 **Jomi**）是一款桌面端应用，提供 **macOS** 与 **Windows** 两个版本：macOS 版使用 SwiftUI 构建，Windows 版使用 WPF（.NET 10）构建，两端的界面、提示词和主要功能保持一致。它可以帮助用户：
 
 - 在面试前整理岗位、JD、公司资料和个人经历；
 - 建立多个个人知识库，并决定本场面试允许 AI 使用哪些资料；

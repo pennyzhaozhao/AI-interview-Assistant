@@ -90,7 +90,7 @@ trap 'rm -f "${ITEM_FILE}" "${UPDATED_APPCAST}"' EXIT
 
 cat > "${ITEM_FILE}" <<EOF
     <item>
-      <title>Interview AI ${VERSION}</title>
+      <title>Jomi ${VERSION}</title>
       <pubDate>${PUB_DATE}</pubDate>
       <sparkle:version>${BUILD_NUMBER}</sparkle:version>
       <sparkle:shortVersionString>${VERSION}</sparkle:shortVersionString>
@@ -136,7 +136,7 @@ awk -v item_file="${ITEM_FILE}" -v version="${VERSION}" '
 
 mv "${UPDATED_APPCAST}" "${APPCAST_PATH}"
 
-echo "Updated Interview AI ${VERSION} (build ${BUILD_NUMBER}) in ${APPCAST_PATH}."
+echo "Updated Jomi ${VERSION} (build ${BUILD_NUMBER}) in ${APPCAST_PATH}."
 echo "Next steps:"
 echo "  1. Upload ${DMG_NAME} to GitHub Release v${VERSION}."
 echo "  2. Commit website/appcast.xml and push it to deploy the feed."

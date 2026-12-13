@@ -45,20 +45,20 @@ const P={lang:'__LANG__',platform:'__PLATFORM__',api:'__API__',token:(__TOKEN_JS
 const I18N={
 zh:{title:'局域网远程控制',waiting:'等待电脑开始共享…',connected:'已连接 · 点击画面开始控制',controlling:'控制中 · 鼠标移出蓝框即释放',fullscreenHint:'全屏中 · 点击画面开始控制，按 Esc 退出全屏',offline:'连接已断开，正在重试…',closed:'会话已结束',exit:'结束面试',fullscreen:'全屏',display:'切换显示器',
 hint:'点击蓝框内画面开始控制；鼠标移出蓝框即释放控制。Ctrl/⌘+C、Ctrl/⌘+V 自动同步剪贴板。',
-accessibility_permission_missing:'Mac 尚未授予“辅助功能”权限，无法控制鼠标和键盘。请在 Mac 上打开 系统设置 → 隐私与安全性 → 辅助功能，允许 InterviewAssistant；若已允许仍无效，请移除后重新添加，并完全退出、重新打开 App。',
-screen_recording_permission_missing:'Mac 尚未授予“屏幕录制”权限，无法显示画面。请在 系统设置 → 隐私与安全性 → 屏幕与系统录音 中允许 InterviewAssistant，然后完全退出并重新打开 App。',
-remote_control_disabled:'远程控制已关闭或会话已结束。',capture_failed:'电脑无法截取屏幕画面。如果刚重新构建过 App，请在 系统设置 → 隐私与安全性 → 屏幕与系统录音 中删除旧的 InterviewAssistant 后重新允许，并完全退出重开 App。',no_display:'没有找到可共享的显示器。',invalid_command:'电脑无法识别这次输入。',
+accessibility_permission_missing:'Mac 尚未授予“辅助功能”权限，无法控制鼠标和键盘。请在 Mac 上打开 系统设置 → 隐私与安全性 → 辅助功能，允许 Jomi；若已允许仍无效，请移除后重新添加，并完全退出、重新打开 App。',
+screen_recording_permission_missing:'Mac 尚未授予“屏幕录制”权限，无法显示画面。请在 系统设置 → 隐私与安全性 → 屏幕与系统录音 中允许 Jomi，然后完全退出并重新打开 App。',
+remote_control_disabled:'远程控制已关闭或会话已结束。',capture_failed:'电脑无法截取屏幕画面。如果刚重新构建过 App，请在 系统设置 → 隐私与安全性 → 屏幕与系统录音 中删除旧的 Jomi 后重新允许，并完全退出重开 App。',no_display:'没有找到可共享的显示器。',invalid_command:'电脑无法识别这次输入。',
 input_injection_failed_mac:'Mac 拒绝了这次输入注入，请检查辅助功能权限后重启 App。',
-input_injection_failed_windows:'Windows 拒绝了这次输入。如果正在操作的窗口以管理员身份运行，请也以管理员身份运行 Interview AI。',
+input_injection_failed_windows:'Windows 拒绝了这次输入。如果正在操作的窗口以管理员身份运行，请也以管理员身份运行 Jomi。',
 unauthorized:'链接无效或已过期，请在电脑上重新扫码。',clipboardCopied:'已将远程剪贴板同步到本机',
 clipboardTap:'远程剪贴板已更新。浏览器限制自动写入：再按一次 Ctrl/⌘+C 或点击此提示即可复制到本机。'},
 en:{title:'LAN Remote Control',waiting:'Waiting for the computer to start sharing…',connected:'Connected · click the screen to take control',controlling:'Controlling · move outside the blue frame to release',fullscreenHint:'Fullscreen · click the screen to take control, Esc to exit',offline:'Connection lost, retrying…',closed:'Session ended',exit:'End interview',fullscreen:'Fullscreen',display:'Switch display',
 hint:'Click inside the blue frame to take control; move outside it to release. Ctrl/⌘+C and Ctrl/⌘+V sync the clipboard automatically.',
-accessibility_permission_missing:'The Mac has not granted Accessibility permission, so mouse and keyboard input cannot be injected. On the Mac open System Settings → Privacy & Security → Accessibility and allow InterviewAssistant. If it is already allowed, remove it, add it again, then fully quit and reopen the app.',
-screen_recording_permission_missing:'The Mac has not granted Screen Recording permission. Allow InterviewAssistant in System Settings → Privacy & Security → Screen & System Audio Recording, then fully quit and reopen the app.',
-remote_control_disabled:'Remote control is off or the session has ended.',capture_failed:'The computer could not capture its screen. If the app was just rebuilt, remove the old InterviewAssistant under System Settings → Privacy & Security → Screen & System Audio Recording, allow it again, then fully quit and reopen the app.',no_display:'No display is available to share.',invalid_command:'The computer did not understand this input.',
+accessibility_permission_missing:'The Mac has not granted Accessibility permission, so mouse and keyboard input cannot be injected. On the Mac open System Settings → Privacy & Security → Accessibility and allow Jomi. If it is already allowed, remove it, add it again, then fully quit and reopen the app.',
+screen_recording_permission_missing:'The Mac has not granted Screen Recording permission. Allow Jomi in System Settings → Privacy & Security → Screen & System Audio Recording, then fully quit and reopen the app.',
+remote_control_disabled:'Remote control is off or the session has ended.',capture_failed:'The computer could not capture its screen. If the app was just rebuilt, remove the old Jomi under System Settings → Privacy & Security → Screen & System Audio Recording, allow it again, then fully quit and reopen the app.',no_display:'No display is available to share.',invalid_command:'The computer did not understand this input.',
 input_injection_failed_mac:'The Mac rejected the injected input. Check Accessibility permission and restart the app.',
-input_injection_failed_windows:'Windows rejected the input. If the window you are controlling runs as administrator, run Interview AI as administrator too.',
+input_injection_failed_windows:'Windows rejected the input. If the window you are controlling runs as administrator, run Jomi as administrator too.',
 unauthorized:'This link is invalid or expired. Scan the QR code on the computer again.',clipboardCopied:'Remote clipboard copied to this device',
 clipboardTap:'The remote clipboard changed. The browser blocks automatic writes here: press Ctrl/⌘+C again or click this message to copy it to this device.'}};
 const T=I18N[P.lang.startsWith('zh')?'zh':'en'];
@@ -70,6 +70,38 @@ const isMacClient=/Mac|iPhone|iPad|iPod/.test(navigator.platform||navigator.user
 let controlling=false,closed=false,offline=false,state={active:false,inputReady:true,screenRecording:true},inputError='';
 let clipSeq=-1,remoteClip=null,remoteClipAt=0,pendingCopy=null,pulling=false,needsGesture=false,composing=false,lastPointer=null;
 const held=new Set();
+
+// ---------- optional system audio ----------
+// Browsers require a user gesture before audio can start. The first click/key on the controller
+// unlocks Web Audio; complete short WAV segments are then fetched and scheduled back-to-back.
+let audioContext=null,audioNext=0,audioLoopStarted=false;
+function unlockAudio(){
+  if(!state.shareAudio)return;
+  if(!audioContext)audioContext=new(window.AudioContext||window.webkitAudioContext)();
+  audioContext.resume().catch(()=>{});
+  if(!audioLoopStarted){audioLoopStarted=true;pumpAudio()}
+}
+async function pumpAudio(){
+  if(closed)return;
+  let delay=220;
+  if(state.shareAudio&&audioContext&&audioContext.state==='running'){
+    try{
+      const r=await fetch(P.api+'/audio?'+q+'&t='+Date.now(),{cache:'no-store'});
+      if(r.ok&&r.status!==204){
+        const bytes=await r.arrayBuffer();
+        if(bytes.byteLength>44){
+          const decoded=await audioContext.decodeAudioData(bytes.slice(0));
+          const source=audioContext.createBufferSource();source.buffer=decoded;source.connect(audioContext.destination);
+          if(audioNext<audioContext.currentTime||audioNext-audioContext.currentTime>.8)audioNext=audioContext.currentTime+.035;
+          source.start(audioNext);audioNext+=decoded.duration;delay=25;
+        }
+      }
+    }catch{}
+  }
+  setTimeout(pumpAudio,delay);
+}
+window.addEventListener('pointerdown',unlockAudio,{passive:true});
+window.addEventListener('keydown',unlockAudio,{passive:true});
 
 // ---------- status / notices ----------
 function render(){

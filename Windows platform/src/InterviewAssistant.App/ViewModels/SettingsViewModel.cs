@@ -20,9 +20,11 @@ public sealed class SettingsViewModel : PageViewModel
     private bool _hidePrompterFromCapture = true;
     private bool _hideTaskbarIconDuringInterview;
     private bool _captureCandidateAnswerContext;
+    private bool _showShortcutHintDuringInterview;
     private string _language = "English";
     private string _theme = "Dark";
     private string _interviewerLanguageCode = "followApp";
+    private string _codeLanguage = "python";
     private bool _refreshingSpeechLanguages;
     private string _screenshotMode = "Preset region";
     private string _screenshotHotkey = "Ctrl+Shift+S";
@@ -62,6 +64,7 @@ public sealed class SettingsViewModel : PageViewModel
         _hidePrompterFromCapture = _store.Data.Preferences.HidePrompterFromCapture;
         _hideTaskbarIconDuringInterview = _store.Data.Preferences.HideTaskbarIconDuringInterview;
         _captureCandidateAnswerContext = _store.Data.Preferences.CaptureCandidateAnswerContext;
+        _showShortcutHintDuringInterview = _store.Data.Preferences.ShowShortcutHintDuringInterview;
         _language = DecodeLanguage(_store.Data.Preferences.Language);
         _theme = DecodeTheme(_store.Data.Preferences.Theme);
         _prompterBackgroundColor = _store.Data.Preferences.PrompterBackgroundColor;
@@ -71,6 +74,7 @@ public sealed class SettingsViewModel : PageViewModel
         _prompterWidth = _store.Data.Preferences.PrompterWidth;
         _prompterHeight = _store.Data.Preferences.PrompterHeight;
         _interviewerLanguageCode = NormalizeSpeechLanguage(_store.Data.Preferences.InterviewerLanguage);
+        _codeLanguage = NormalizeCodeLanguage(_store.Data.Preferences.CodeLanguage);
         RefreshSpeechLanguages();
         _screenshotMode = DecodeScreenshotMode(_store.Data.Preferences.ScreenshotMode);
         _screenshotHotkey = _store.Data.Preferences.ScreenshotHotkey;
@@ -88,6 +92,7 @@ public sealed class SettingsViewModel : PageViewModel
             RefreshSpeechLanguages();
         };
         ResumeAIModes.Changed += () => OnPropertyChanged(nameof(ResumeAIMode));
+        _store.Changed += SyncCodeLanguage;
     }
 
     public ObservableCollection<ProviderDefinition> Providers { get; }
@@ -113,6 +118,11 @@ public sealed class SettingsViewModel : PageViewModel
     public ICommand TestSpeechConnectionCommand { get; }
     public ICommand SaveSpeechCommand { get; }
     public IReadOnlyList<string> Languages { get; } = ["English", "简体中文"];
+    public IReadOnlyList<string> CodeLanguages { get; } =
+    [
+        "C++", "Java", "Python3", "Python", "JavaScript", "TypeScript", "C#", "C",
+        "Go", "Kotlin", "Swift", "Rust", "Ruby", "PHP", "Dart", "Scala", "Elixir", "Erlang", "Racket"
+    ];
     public IReadOnlyList<string> Themes { get; } = ["Dark", "Light"];
     /// <summary>Display names, localized like the macOS MockInterviewLanguage titles. Order matches SpeechLanguageCodes.</summary>
     public ObservableCollection<string> SpeechLanguages { get; } = [];
@@ -137,25 +147,22 @@ public sealed class SettingsViewModel : PageViewModel
             OnPropertyChanged();
         }
     }
-    /// <summary>End-of-turn pause choices, in seconds (shown as "3.5 s" / "3.5 秒").</summary>
-    private static readonly double[] SpeechTurnPauseValues = [1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 5.0];
-    public ObservableCollection<string> SpeechTurnPauseNames { get; } = [];
-
-    public string SpeechTurnPause
+    public string SpeechTurnPauseSeconds
     {
-        get
-        {
-            var current = _store.Data.Preferences.SpeechTurnEndPauseSeconds;
-            var index = Array.FindIndex(SpeechTurnPauseValues, value => Math.Abs(value - current) < 0.01);
-            if (index < 0) index = Array.IndexOf(SpeechTurnPauseValues, 3.5);
-            return index < SpeechTurnPauseNames.Count ? SpeechTurnPauseNames[index] : "";
-        }
+        get => Math.Clamp(_store.Data.Preferences.SpeechTurnEndPauseSeconds, 0.5, 30)
+            .ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
         set
         {
-            if (_refreshingSpeechLanguages || string.IsNullOrEmpty(value)) return;
-            var index = SpeechTurnPauseNames.IndexOf(value);
-            if (index < 0 || Math.Abs(SpeechTurnPauseValues[index] - _store.Data.Preferences.SpeechTurnEndPauseSeconds) < 0.01) return;
-            SavePreference(p => p.SpeechTurnEndPauseSeconds = SpeechTurnPauseValues[index]);
+            var normalized = value?.Trim().Replace(',', '.');
+            if (!double.TryParse(normalized, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds)
+                || !double.IsFinite(seconds))
+            {
+                OnPropertyChanged();
+                return;
+            }
+            seconds = Math.Clamp(Math.Round(seconds, 1), 0.5, 30);
+            if (Math.Abs(seconds - _store.Data.Preferences.SpeechTurnEndPauseSeconds) < 0.01) return;
+            SavePreference(p => p.SpeechTurnEndPauseSeconds = seconds);
             OnPropertyChanged();
         }
     }
@@ -300,6 +307,49 @@ public sealed class SettingsViewModel : PageViewModel
         }
     }
 
+    public string CodeLanguage
+    {
+        get => _codeLanguage;
+        set
+        {
+            var normalized = NormalizeCodeLanguage(value);
+            if (!SetProperty(ref _codeLanguage, normalized)) return;
+            SavePreference(p => p.CodeLanguage = normalized);
+        }
+    }
+
+    private void SyncCodeLanguage()
+    {
+        var normalized = NormalizeCodeLanguage(_store.Data.Preferences.CodeLanguage);
+        if (string.Equals(_codeLanguage, normalized, StringComparison.Ordinal)) return;
+        _codeLanguage = normalized;
+        OnPropertyChanged(nameof(CodeLanguage));
+    }
+
+    private static string NormalizeCodeLanguage(string? value) => (value ?? "").Trim().ToLowerInvariant() switch
+    {
+        "c++" or "cpp" => "C++",
+        "java" => "Java",
+        "python3" => "Python3",
+        "python" or "" => "Python",
+        "javascript" or "js" => "JavaScript",
+        "typescript" or "ts" => "TypeScript",
+        "c#" or "csharp" => "C#",
+        "c" => "C",
+        "go" or "golang" => "Go",
+        "kotlin" => "Kotlin",
+        "swift" => "Swift",
+        "rust" => "Rust",
+        "ruby" => "Ruby",
+        "php" => "PHP",
+        "dart" => "Dart",
+        "scala" => "Scala",
+        "elixir" => "Elixir",
+        "erlang" => "Erlang",
+        "racket" => "Racket",
+        _ => "Python"
+    };
+
     private void RefreshSpeechLanguages()
     {
         _refreshingSpeechLanguages = true;
@@ -316,18 +366,10 @@ public sealed class SettingsViewModel : PageViewModel
             ResumeAIModeNames.Clear();
             foreach (var mode in modes) ResumeAIModeNames.Add(mode);
         }
-        var pauseNames = SpeechTurnPauseValues
-            .Select(value => value.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + (chinese ? " 秒" : " s"))
-            .ToArray();
-        if (!SpeechTurnPauseNames.SequenceEqual(pauseNames))
-        {
-            SpeechTurnPauseNames.Clear();
-            foreach (var name in pauseNames) SpeechTurnPauseNames.Add(name);
-        }
         _refreshingSpeechLanguages = false;
         OnPropertyChanged(nameof(InterviewerLanguage));
         OnPropertyChanged(nameof(ResumeAIMode));
-        OnPropertyChanged(nameof(SpeechTurnPause));
+        OnPropertyChanged(nameof(SpeechTurnPauseSeconds));
     }
 
     private string SpeechLanguageName(string code)
@@ -429,6 +471,16 @@ public sealed class SettingsViewModel : PageViewModel
         {
             if (!SetProperty(ref _captureCandidateAnswerContext, value)) return;
             SavePreference(p => p.CaptureCandidateAnswerContext = value);
+        }
+    }
+
+    public bool ShowShortcutHintDuringInterview
+    {
+        get => _showShortcutHintDuringInterview;
+        set
+        {
+            if (!SetProperty(ref _showShortcutHintDuringInterview, value)) return;
+            SavePreference(p => p.ShowShortcutHintDuringInterview = value);
         }
     }
 

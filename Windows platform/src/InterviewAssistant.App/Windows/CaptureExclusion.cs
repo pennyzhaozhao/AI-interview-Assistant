@@ -138,9 +138,9 @@ internal static class CaptureExclusion
     /// Hides a helper window (screenshot region selector, image preview, …) from screen sharing the same way as the
     /// prompter. Call before Show(): in compatibility mode the window must be created non-layered.
     /// </summary>
-    internal static void Protect(Window window, string windowName)
+    internal static void Protect(Window window, string windowName, bool alwaysExclude = false)
     {
-        var exclude = InterviewAssistant.Services.AppServices.Current.DataStore.Data.Preferences.HidePrompterFromCapture;
+        var exclude = alwaysExclude || InterviewAssistant.Services.AppServices.Current.DataStore.Data.Preferences.HidePrompterFromCapture;
         if (!exclude) return;
         if (window.AllowsTransparency && !LayeredWindowsSupported) window.AllowsTransparency = false;
         window.SourceInitialized += (_, _) =>

@@ -237,7 +237,7 @@ final class TCPLineServer {
             // discovery is an aid rather than a dependency.
             if advertisesBonjour {
                 listener.service = NWListener.Service(
-                    name: "Interview Assistant Director",
+                    name: "Jomi Director",
                     type: "_interview-director._tcp"
                 )
             }
@@ -359,7 +359,7 @@ final class TCPLineServer {
 
     private static func statusDescription(for error: NWError) -> String {
         if case .posix(let code) = error, code == .EACCES || code == .EPERM {
-            return L.t("Local network access is denied. Allow InterviewAssistant in System Settings → Privacy & Security → Local Network, then reopen the app.")
+            return L.t("Local network access is denied. Allow Jomi in System Settings → Privacy & Security → Local Network, then reopen the app.")
         }
         return error.localizedDescription
     }

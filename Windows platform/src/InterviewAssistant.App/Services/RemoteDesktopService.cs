@@ -8,6 +8,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using NAudio.Wave;
 
 namespace InterviewAssistant.Services;
 
@@ -25,18 +26,22 @@ public sealed class RemoteDesktopService
     private const long JpegQuality = 80;
 
     private readonly object _gate = new();
+    private readonly object _audioGate = new();
     private readonly HashSet<string> _controllers = [];
     private readonly HashSet<string> _pressedButtons = [];
     private static readonly ImageCodecInfo JpegEncoder = ImageCodecInfo.GetImageEncoders().First(item => item.FormatID == ImageFormat.Jpeg.Guid);
     private int _selectedDisplay;
     private double _wheelRemainder, _hWheelRemainder;
+    private WasapiLoopbackCapture? _audioCapture;
+    private BufferedWaveProvider? _audioBuffer;
 
     public bool IsEnabled { get; private set; }
     public bool ShareAudio { get; private set; }
 
     public void Enable(bool shareAudio)
     {
-        ShareAudio = shareAudio;
+        StopAudioSharing();
+        ShareAudio = shareAudio && StartAudioSharing();
         IsEnabled = true;
         lock (_gate) _selectedDisplay = 0;
     }
@@ -46,7 +51,106 @@ public sealed class RemoteDesktopService
         ReleaseHeldInput();
         IsEnabled = false;
         ShareAudio = false;
+        StopAudioSharing();
         lock (_gate) _controllers.Clear();
+    }
+
+    // ---------------- System audio ----------------
+
+    private bool StartAudioSharing()
+    {
+        try
+        {
+            var capture = new WasapiLoopbackCapture();
+            var outputFormat = new WaveFormat(capture.WaveFormat.SampleRate, 16, capture.WaveFormat.Channels);
+            var buffer = new BufferedWaveProvider(outputFormat)
+            {
+                BufferDuration = TimeSpan.FromSeconds(3),
+                DiscardOnBufferOverflow = true,
+                ReadFully = false
+            };
+            capture.DataAvailable += (_, args) => AppendAudioSamples(args.Buffer, args.BytesRecorded, capture.WaveFormat, buffer);
+            capture.RecordingStopped += (_, _) => { };
+            lock (_audioGate)
+            {
+                _audioCapture = capture;
+                _audioBuffer = buffer;
+            }
+            capture.StartRecording();
+            return true;
+        }
+        catch
+        {
+            StopAudioSharing();
+            return false;
+        }
+    }
+
+    private void StopAudioSharing()
+    {
+        WasapiLoopbackCapture? capture;
+        lock (_audioGate)
+        {
+            capture = _audioCapture;
+            _audioCapture = null;
+            _audioBuffer = null;
+        }
+        if (capture is null) return;
+        try { capture.StopRecording(); } catch { }
+        capture.Dispose();
+    }
+
+    private static void AppendAudioSamples(byte[] source, int count, WaveFormat format, BufferedWaveProvider destination)
+    {
+        if (count <= 0) return;
+        if (format.BitsPerSample == 16)
+        {
+            destination.AddSamples(source, 0, count - count % 2);
+            return;
+        }
+
+        var sampleBytes = Math.Max(1, format.BitsPerSample / 8);
+        var sampleCount = count / sampleBytes;
+        var pcm = new byte[sampleCount * 2];
+        for (var index = 0; index < sampleCount; index++)
+        {
+            double value = format.BitsPerSample switch
+            {
+                32 when format.Encoding is WaveFormatEncoding.IeeeFloat or WaveFormatEncoding.Extensible => BitConverter.ToSingle(source, index * 4),
+                32 => BitConverter.ToInt32(source, index * 4) / (double)int.MaxValue,
+                24 => ((source[index * 3] | source[index * 3 + 1] << 8 | source[index * 3 + 2] << 16) << 8 >> 8) / 8388607d,
+                _ => 0
+            };
+            var sample = (short)Math.Round(Math.Clamp(value, -1, 1) * short.MaxValue);
+            pcm[index * 2] = (byte)(sample & 0xff);
+            pcm[index * 2 + 1] = (byte)((sample >> 8) & 0xff);
+        }
+        destination.AddSamples(pcm, 0, pcm.Length);
+    }
+
+    /// <summary>Returns a complete short WAV segment so browser Web Audio can decode it independently.</summary>
+    public byte[] CaptureAudioWav()
+    {
+        lock (_audioGate)
+        {
+            if (!IsEnabled || !ShareAudio || _audioBuffer is null || _audioBuffer.BufferedBytes == 0) return [];
+            var blockAlign = _audioBuffer.WaveFormat.BlockAlign;
+            var maximum = _audioBuffer.WaveFormat.AverageBytesPerSecond / 2;
+            if (_audioBuffer.BufferedBytes > maximum)
+            {
+                var staleCount = _audioBuffer.BufferedBytes - maximum;
+                staleCount -= staleCount % blockAlign;
+                if (staleCount > 0) _audioBuffer.Read(new byte[staleCount], 0, staleCount);
+            }
+            var count = Math.Min(_audioBuffer.BufferedBytes, maximum);
+            count -= count % blockAlign;
+            if (count <= 0) return [];
+            var pcm = new byte[count];
+            var read = _audioBuffer.Read(pcm, 0, count);
+            using var stream = new MemoryStream();
+            using (var writer = new WaveFileWriter(stream, _audioBuffer.WaveFormat)) writer.Write(pcm, 0, read);
+            return stream.ToArray();
+        }
     }
 
     // ---------------- Displays ----------------

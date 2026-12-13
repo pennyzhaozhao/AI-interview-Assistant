@@ -1,6 +1,7 @@
-; Interview AI — Windows installer (Inno Setup 6).
+; Jomi — Windows installer (Inno Setup 6).
 ;
-; Per-user install (no administrator rights) into %LocalAppData%\Programs\Interview AI,
+; Per-user install (no administrator rights) into the legacy
+; %LocalAppData%\Programs\Interview AI directory,
 ; Start menu shortcut, optional desktop shortcut, entry in Settings → Apps with uninstall.
 ; Installing a newer Setup over an existing install upgrades it in place; user data lives in
 ; %LocalAppData%\InterviewAssistant and is never touched by install or uninstall.
@@ -19,7 +20,8 @@
   #define SourceExe "..\publish\InterviewAssistant.exe"
 #endif
 
-#define AppName "Interview AI"
+#define AppName "Jomi"
+#define AppInstallDirName "Interview AI"
 #define AppExeName "InterviewAssistant.exe"
 #define AppPublisher "pennyzhaozhao"
 #define AppUrl "https://github.com/pennyzhaozhao/AI-interview-Assistant"
@@ -35,7 +37,8 @@ AppPublisherURL={#AppUrl}
 AppSupportURL={#AppUrl}/issues
 AppUpdatesURL={#AppUrl}/releases
 VersionInfoVersion={#AppVersion}
-DefaultDirName={autopf}\{#AppName}
+; Keep the original directory so existing installations are upgraded in place.
+DefaultDirName={autopf}\{#AppInstallDirName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 DisableDirPage=auto
@@ -75,7 +78,7 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
 [Run]
-; Interactive install: "Launch Interview AI" checkbox on the last page.
+; Interactive install: "Launch Jomi" checkbox on the last page.
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent
 ; In-app update (silent): reopen the app and let it show "Update successful".
 Filename: "{app}\{#AppExeName}"; Parameters: "--updated-from ""{param:updatedfrom|}"""; Flags: nowait; Check: IsInAppUpdate

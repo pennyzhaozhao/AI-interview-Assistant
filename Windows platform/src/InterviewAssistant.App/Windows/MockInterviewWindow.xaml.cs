@@ -33,7 +33,6 @@ public partial class MockInterviewWindow : UserControl
     private int _questionCount = 6;
     private double _knowledgeBankRatio = 0.5;
     private bool _dynamicFollowUps = true;
-    private bool _terminatedEarly;
 
     public event Action? CloseRequested;
 
@@ -127,14 +126,14 @@ public partial class MockInterviewWindow : UserControl
     {
         if (_questionSource != MockQuestionSource.AI && _selectedQuestionBankIds.Count == 0)
         {
-            MessageBox.Show(LocalizationManager.Text("Select at least one structured Q&A bank."), "Interview AI", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(LocalizationManager.Text("Select at least one structured Q&A bank."), "Jomi", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         if (CountCustomButton.IsChecked == true)
         {
             if (!int.TryParse(CustomCountBox.Text.Trim(), out _questionCount) || _questionCount is < 1 or > 50)
             {
-                MessageBox.Show(LocalizationManager.Text("Enter a number from 1 to 50."), "Interview AI", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(LocalizationManager.Text("Enter a number from 1 to 50."), "Jomi", MessageBoxButton.OK, MessageBoxImage.Information);
                 CustomCountBox.Focus();
                 CustomCountBox.SelectAll();
                 return;
@@ -421,14 +420,7 @@ public partial class MockInterviewWindow : UserControl
         try
         {
             var assessment = await AssessAnswerAsync(question, answer);
-            turn.Score = Math.Clamp(assessment.Score, 0, 10);
-            if (ShouldTerminateEarly())
-            {
-                _terminatedEarly = true;
-                SetVisiblePanel(EvaluatingPanel);
-                await EvaluateAsync();
-                return;
-            }
+            turn.Score = ScoreToInt(assessment.Score);
             if (_dynamicFollowUps && assessment.ShouldFollowUp && _questions.Count < 16 && question.FollowUpDepth < 2 && !string.IsNullOrWhiteSpace(assessment.Question))
             {
                 _questions.Insert(_currentIndex + 1, NormalizeQuestionDraft(new MockQuestionDraft(
@@ -483,13 +475,6 @@ public partial class MockInterviewWindow : UserControl
         return JsonSerializer.Deserialize<MockAnswerAssessment>(ExtractJson(raw), JsonOptions) ?? new(6, false, "", "");
     }
 
-    private bool ShouldTerminateEarly()
-    {
-        if (_session is null) return false;
-        var scores = _session.Turns.Select(turn => turn.Score).Where(score => score > 0).ToList();
-        return (scores.Count >= 3 && scores.TakeLast(3).All(score => score < 6)) || scores.Count(score => score < 6) >= 5;
-    }
-
     private async Task EvaluateAsync()
     {
         if (_session is null) return;
@@ -500,7 +485,7 @@ public partial class MockInterviewWindow : UserControl
             var prompt = $$"""
                 Evaluate this mock interview for role "{{_session.Role}}".
                 Evaluation language: {{language}}
-                Interview terminated early by the failure rule: {{_terminatedEarly}}
+                The planned interview was completed; use the failure rule only for the final result.
                 Give polished, professional, specific coaching like a senior interviewer. Ignore likely speech-recognition homophones, typos, and transcription errors; judge intended technical content and logic. Every strength and improvement must cite evidence.
                 Scoring and decision rules:
                 - Score each answer from 0 to 10; 6 is passing.
@@ -550,17 +535,15 @@ public partial class MockInterviewWindow : UserControl
         if (_session is null) return;
         var evaluation = JsonSerializer.Deserialize<MockEvaluation>(ExtractJson(raw), JsonOptions)
             ?? throw new InvalidDataException("The evaluation response was not valid JSON.");
-        _session.OverallScore = Math.Clamp(evaluation.OverallScore, 0, 100);
+        _session.OverallScore = (int)Math.Clamp(Math.Round(double.IsFinite(evaluation.OverallScore) ? evaluation.OverallScore : 0, MidpointRounding.AwayFromZero), 0, 100);
         _session.SummaryFeedback = evaluation.Summary ?? "";
-        if (_terminatedEarly && !_session.SummaryFeedback.StartsWith("FAILED", StringComparison.OrdinalIgnoreCase) && !_session.SummaryFeedback.StartsWith("失败", StringComparison.Ordinal))
-            _session.SummaryFeedback = (OutputLanguage() == "Simplified Chinese" ? "失败：已触发提前终止规则。" : "FAILED: the early-termination rule was triggered. ") + _session.SummaryFeedback;
         _session.StrengthsText = BulletList(evaluation.Strengths);
         _session.ImprovementsText = BulletList(evaluation.Improvements);
         foreach (var item in evaluation.Questions ?? [])
         {
             var index = item.Index - 1;
             if (index < 0 || index >= _session.Turns.Count) continue;
-            _session.Turns[index].Score = Math.Clamp(item.Score, 0, 10);
+            _session.Turns[index].Score = ScoreToInt(item.Score);
             _session.Turns[index].Feedback = item.Feedback ?? "";
             _session.Turns[index].SuggestedAnswer = item.SuggestedAnswer ?? "";
         }
@@ -572,7 +555,7 @@ public partial class MockInterviewWindow : UserControl
         if (_session is null) return;
         var scores = _session.Turns.Select(turn => turn.Answer.Length switch { < 30 => 4, < 100 => 6, _ => 8 }).ToArray();
         _session.OverallScore = scores.Length == 0 ? 0 : (int)Math.Round(scores.Average() * 10);
-        var outcome = _terminatedEarly ? (OutputLanguage() == "Simplified Chinese" ? "失败：已触发提前终止规则。" : "FAILED: the early-termination rule was triggered.") : LocalizationManager.Text("Evaluation complete.");
+        var outcome = LocalizationManager.Text("Evaluation complete.");
         _session.SummaryFeedback = $"{outcome} {error}";
         _session.StrengthsText = "• " + LocalizationManager.Text("Completed the mock interview with recorded answers.");
         _session.ImprovementsText = "• " + LocalizationManager.Text("Use the STAR structure and add concrete evidence to every answer.");
@@ -712,6 +695,10 @@ public partial class MockInterviewWindow : UserControl
 
     private static string BulletList(IEnumerable<string>? values) => string.Join("\n", (values ?? []).Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => $"• {value.Trim()}"));
 
+    /// <summary>Providers commonly return rubric scores such as 7.5 even when the prompt shows integers.</summary>
+    private static int ScoreToInt(double value) =>
+        (int)Math.Clamp(Math.Round(double.IsFinite(value) ? value : 0, MidpointRounding.AwayFromZero), 0, 10);
+
     private void SetVisiblePanel(UIElement panel)
     {
         foreach (var item in new UIElement[] { PreparationPanel, LoadingPanel, InterviewPanel, EvaluatingPanel, ResultsPanel, ErrorPanel }) item.Visibility = ReferenceEquals(item, panel) ? Visibility.Visible : Visibility.Collapsed;
@@ -745,7 +732,6 @@ public partial class MockInterviewWindow : UserControl
     private void StartAnother_Click(object sender, RoutedEventArgs e)
     {
         _session = null;
-        _terminatedEarly = false;
         _questions = [];
         _currentIndex = 0;
         AnswerBox.Clear();
@@ -781,7 +767,7 @@ public partial class MockInterviewWindow : UserControl
         public string Question { get; set; } = "";
         public int FollowUpDepth { get; set; }
     }
-    private sealed record MockAnswerAssessment(int Score, bool ShouldFollowUp, string Category, string Question);
+    private sealed record MockAnswerAssessment(double Score, bool ShouldFollowUp, string Category, string Question);
     private sealed class PreparationChoice(Guid id, string title, string subtitle, bool isSelected)
     {
         public Guid Id { get; } = id;
@@ -808,6 +794,6 @@ public partial class MockInterviewWindow : UserControl
         public Visibility SuggestedVisibility => string.IsNullOrWhiteSpace(SuggestedAnswer) ? Visibility.Collapsed : Visibility.Visible;
     }
     private sealed record MockQuestionEnvelope(List<MockQuestionDraft>? Questions);
-    private sealed record MockEvaluation(int OverallScore, string? Summary, List<string>? Strengths, List<string>? Improvements, List<MockQuestionEvaluation>? Questions);
-    private sealed record MockQuestionEvaluation(int Index, int Score, string? Feedback, string? SuggestedAnswer);
+    private sealed record MockEvaluation(double OverallScore, string? Summary, List<string>? Strengths, List<string>? Improvements, List<MockQuestionEvaluation>? Questions);
+    private sealed record MockQuestionEvaluation(int Index, double Score, string? Feedback, string? SuggestedAnswer);
 }

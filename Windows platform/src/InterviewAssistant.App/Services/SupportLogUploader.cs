@@ -24,6 +24,15 @@ public sealed class SupportFeedbackRecord
     public DateTimeOffset UpdatedAt { get; set; }
     public bool HasLogs { get; set; }
     public bool HasImage { get; set; }
+    public List<SupportFeedbackMessage> Messages { get; set; } = [];
+}
+
+public sealed class SupportFeedbackMessage
+{
+    public string Id { get; set; } = "";
+    public string Author { get; set; } = "user";
+    public string Body { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
 }
 
 public sealed class SupportFeedbackImage
@@ -88,7 +97,8 @@ public static partial class SupportLogUploader
             Status = result.Status,
             UpdatedAt = DateTimeOffset.TryParse(result.UpdatedAt, out var updated) ? updated : createdAt,
             HasLogs = includeLogs,
-            HasImage = result.HasImage || image is not null
+            HasImage = result.HasImage || image is not null,
+            Messages = []
         };
         var history = LoadHistory().Where(item => item.Code != record.Code).ToList();
         history.Insert(0, record);
@@ -125,6 +135,7 @@ public static partial class SupportLogUploader
                 if (status is null) continue;
                 item.Status = status.Status;
                 item.HasImage = status.HasImage || item.HasImage;
+                item.Messages = status.Messages ?? item.Messages;
                 if (DateTimeOffset.TryParse(status.UpdatedAt, out var updated)) item.UpdatedAt = updated;
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
@@ -132,6 +143,34 @@ public static partial class SupportLogUploader
         }
         SaveHistory(history);
         return history;
+    }
+
+    public static async Task<SupportFeedbackRecord> SendMessageAsync(
+        string code,
+        string message,
+        CancellationToken cancellationToken = default)
+    {
+        var clean = message.Trim();
+        if (clean.Length == 0) throw new InvalidOperationException(LocalizationManager.Text("Please enter a reply."));
+        if (clean.Length > 2_000) clean = clean[..2_000];
+        var history = LoadHistory();
+        var record = history.FirstOrDefault(item => string.Equals(item.Code, code, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException("Feedback record was not found.");
+        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"{Endpoint.AbsoluteUri}/{record.Code}/messages"));
+        request.Headers.TryAddWithoutValidation("X-Feedback-Token", record.TrackingToken);
+        request.Content = new StringContent(JsonSerializer.Serialize(new { message = clean }), Encoding.UTF8, "application/json");
+        using var response = await client.SendAsync(request, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (response.StatusCode != System.Net.HttpStatusCode.Created)
+            throw new InvalidOperationException($"Feedback service returned HTTP {(int)response.StatusCode}.");
+        var result = JsonSerializer.Deserialize<StatusResponse>(body, JsonOptions)
+            ?? throw new InvalidOperationException("Feedback service returned an invalid response.");
+        record.Status = result.Status;
+        record.Messages = result.Messages ?? record.Messages;
+        if (DateTimeOffset.TryParse(result.UpdatedAt, out var updated)) record.UpdatedAt = updated;
+        SaveHistory(history);
+        return record;
     }
 
     public static SupportFeedbackImage PrepareImage(string path)
@@ -213,6 +252,7 @@ public static partial class SupportLogUploader
         public string Status { get; set; } = "new";
         public string UpdatedAt { get; set; } = "";
         public bool HasImage { get; set; }
+        public List<SupportFeedbackMessage>? Messages { get; set; }
     }
 
     [GeneratedRegex(@"(?i)(authorization\s*[:=]\s*(?:bearer\s+)?)[^\s,;]+")]

@@ -38,10 +38,14 @@ enum AppSection: String, CaseIterable, Identifiable {
         switch self {
         case .interview: return "sparkles"
         case .sender: return "person.wave.2.fill"
-        case .knowledge: return "folder.fill"
+        case .knowledge: return "LibraryIcon"
         case .history: return "clock.fill"
-        case .settings: return "slider.horizontal.3"
+        case .settings: return "SettingsIcon"
         }
+    }
+
+    var usesAssetIcon: Bool {
+        self == .knowledge || self == .settings
     }
 }
 
@@ -117,13 +121,8 @@ struct ContentView: View {
                     .frame(width: 38, height: 38)
 
                     if !isSidebarCollapsed {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Interview AI")
-                                .font(.appBodyMedium)
-                            Text(L.t("AI-native prep"))
-                                .font(.appSmall)
-                                .foregroundStyle(Color.appMuted)
-                        }
+                        Text("Jomi")
+                            .font(.appBodyMedium)
                     }
                 }
             }
@@ -182,9 +181,8 @@ struct ContentView: View {
             selection = section
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: section.icon)
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(width: 20)
+                sectionIcon(section, size: 15)
+                    .frame(width: 20, height: 20)
                 if !isSidebarCollapsed {
                     Text(section.title)
                         .font(.appCaptionMedium)
@@ -209,8 +207,8 @@ struct ContentView: View {
                     selection = section
                 } label: {
                     VStack(spacing: 5) {
-                        Image(systemName: section.icon)
-                            .font(.system(size: 16, weight: .semibold))
+                        sectionIcon(section, size: 16)
+                            .frame(width: 20, height: 20)
                         Text(section.mobileTitle)
                             .font(.system(size: 11, weight: .semibold))
                     }
@@ -229,6 +227,19 @@ struct ContentView: View {
         .background(.ultraThinMaterial)
         .background(Color.appSurface.opacity(0.86))
         .overlay(Rectangle().frame(height: 1).foregroundStyle(Color.appBorder), alignment: .top)
+    }
+
+    @ViewBuilder
+    private func sectionIcon(_ section: AppSection, size: CGFloat) -> some View {
+        if section.usesAssetIcon {
+            Image(section.icon)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+        } else {
+            Image(systemName: section.icon)
+                .font(.system(size: size, weight: .semibold))
+        }
     }
 
     @ViewBuilder

@@ -51,7 +51,7 @@ struct InterviewAssistantApp: App {
         }
         .windowStyle(.hiddenTitleBar)
 
-        MenuBarExtra("Interview Assistant", systemImage: "sparkles") {
+        MenuBarExtra("Jomi", image: "AppLogo") {
             Button(L.t("Show App")) {
                 Self.showAppWindow()
             }

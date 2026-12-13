@@ -18,7 +18,7 @@ public sealed class HomeViewModel : PageViewModel
     private string _statusMessage = "Ready when you are.";
     private readonly AppDataStore _store;
 
-    public HomeViewModel() : base("Interview AI", "")
+    public HomeViewModel() : base("Jomi", "")
     {
         _store = AppServices.Current.DataStore;
         var draft = _store.Data.Workspace;

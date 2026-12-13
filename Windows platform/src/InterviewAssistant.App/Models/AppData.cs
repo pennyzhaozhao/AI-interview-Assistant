@@ -27,8 +27,12 @@ public sealed class AppPreferences
     public string Provider { get; set; } = AIProvider.DeepSeek.ToString();
     public string MockInterviewLanguage { get; set; } = "followApp";
     public string InterviewerLanguage { get; set; } = "followApp";
+    /// <summary>Default language used for coding questions. Shared with the prompt-board picker.</summary>
+    public string CodeLanguage { get; set; } = "python";
     public bool HidePrompterFromCapture { get; set; } = true;
     public bool HideTaskbarIconDuringInterview { get; set; }
+    public bool ShowShortcutHintDuringInterview { get; set; } = false;
+    public bool ShortcutHintDefaultOffMigrated { get; set; }
     /// <summary>Seconds the floating answer stays visible; 0 keeps it visible.</summary>
     public double FloatingTextHideSeconds { get; set; } = 5;
     /// <summary>Floating-answer font size in device-independent pixels.</summary>
@@ -67,13 +71,15 @@ public sealed class AppPreferences
     // Prompter shortcuts (Settings › Keyboard Shortcuts). The screenshot shortcut is ScreenshotHotkey above.
     public string HotkeyScrollUp { get; set; } = "Ctrl+Up";
     public string HotkeyScrollDown { get; set; } = "Ctrl+Down";
+    public string HotkeyPreviousQuestion { get; set; } = "Ctrl+Left";
+    public string HotkeyNextQuestion { get; set; } = "Ctrl+Right";
     public string HotkeyAnswerNewQuestion { get; set; } = "Ctrl+N";
     public string HotkeyDeleteScreenshot { get; set; } = "Ctrl+Back";
     public string HotkeySubmitScreenshots { get; set; } = "Ctrl+Enter";
     public string HotkeyCycleAudioMode { get; set; } = "Ctrl+Shift+A";
-    public string HotkeyFloatingTextLighter { get; set; } = "Ctrl+Shift+]";
-    public string HotkeyFloatingTextDarker { get; set; } = "Ctrl+Shift+[";
-    public string HotkeyExitDualDeviceMode { get; set; } = "Ctrl+Alt+Q";
+    public string HotkeyFloatingTextLighter { get; set; } = "Ctrl+Shift+[";
+    public string HotkeyFloatingTextDarker { get; set; } = "Ctrl+Shift+]";
+    public string HotkeyExitDualDeviceMode { get; set; } = "Ctrl+Alt+Shift+X";
 }
 
 public static class ResumeAIModes

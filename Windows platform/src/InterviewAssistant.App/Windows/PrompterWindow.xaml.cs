@@ -133,6 +133,7 @@ public partial class PrompterWindow : Window
         AddHandler(ToolTipService.ToolTipOpeningEvent, new ToolTipEventHandler((_, args) => args.Handled = true));
         _audioMode = audioPolicy == PrompterAudioPolicy.MicrophoneAndMuted ? PrompterAudioMode.Microphone : audioPolicy == PrompterAudioPolicy.AllModesMutedDefault ? PrompterAudioMode.Muted : PrompterAudioMode.SystemAudio;
         _candidateContextPreference = _store.Data.Preferences.CaptureCandidateAnswerContext;
+        _codeLanguage = NormalizeCodeLanguage(_store.Data.Preferences.CodeLanguage);
         _store.Data.Preferences.PrompterAudioMode = _audioMode.ToString();
         _expandedWidth = Math.Clamp(_store.Data.Preferences.PrompterWidth, 360, 1000);
         _expandedHeight = Math.Clamp(_store.Data.Preferences.PrompterHeight, 180, 620);
@@ -204,6 +205,7 @@ public partial class PrompterWindow : Window
     public event Action<PrompterAudioMode>? AudioInputChanged;
     public event Action<string>? AnswerUpdated;
     public string CurrentQuestionText => _turnIndex >= 0 && _turnIndex < _session.Turns.Count ? _session.Turns[_turnIndex].Question : "";
+    public PrompterAudioMode CurrentAudioMode => _audioMode;
     public event Action<bool>? DirectorModeChanged;
     public event Action<string>? DirectorQuestionCaptured;
     public event Action<string>? DirectorScreenshotCaptured;
@@ -462,6 +464,13 @@ public partial class PrompterWindow : Window
         {
             if (!_isThemePreview) ApplyCaptureExclusion();
             ApplyPrompterAppearance();
+            var configuredCodeLanguage = NormalizeCodeLanguage(_store.Data.Preferences.CodeLanguage);
+            if (!string.Equals(_codeLanguage, configuredCodeLanguage, StringComparison.OrdinalIgnoreCase))
+            {
+                _codeLanguage = configuredCodeLanguage;
+                CodeLanguageText.Text = configuredCodeLanguage;
+                if (!CodeLanguagePopup.IsOpen) CodeLanguageInput.Text = configuredCodeLanguage;
+            }
             var captureCandidateContext = _store.Data.Preferences.CaptureCandidateAnswerContext;
             if (_candidateContextPreference != captureCandidateContext)
             {
@@ -761,7 +770,10 @@ public partial class PrompterWindow : Window
         if (_store.Data.Preferences.ScreenshotMode is "selectRegion" or "manualSelect")
         {
             // Owned by the prompt board: the main window is minimized or hidden during interviews.
-            var selector = new RegionSelectionWindow { Owner = this };
+            var selector = new RegionSelectionWindow();
+            // Dual-device and floating-text modes keep this backing prompter genuinely hidden.
+            // A modal window cannot safely use a hidden WPF owner.
+            if (IsVisible) selector.Owner = this;
             if (selector.ShowDialog() != true) return null;
             region = selector.SelectedRegion;
         }
@@ -826,6 +838,12 @@ public partial class PrompterWindow : Window
                 if (AnswerScroller.Visibility != Visibility.Visible) return;
                 var step = Math.Max(60, AnswerScroller.ViewportHeight * 0.6) * (shortcut == PrompterShortcut.ScrollUp ? -1 : 1);
                 AnswerScroller.ScrollToVerticalOffset(Math.Clamp(AnswerScroller.VerticalOffset + step, 0, AnswerScroller.ScrollableHeight));
+                break;
+            case PrompterShortcut.PreviousQuestion:
+                if (_turnIndex > 0) RenderTurn(--_turnIndex);
+                break;
+            case PrompterShortcut.NextQuestion:
+                if (_turnIndex >= 0 && _turnIndex < _session.Turns.Count - 1) RenderTurn(++_turnIndex);
                 break;
             case PrompterShortcut.AnswerNewQuestion:
                 if (PendingQuestionButton.Visibility == Visibility.Visible) PendingQuestionButton_Click(PendingQuestionButton, new RoutedEventArgs());
@@ -1044,12 +1062,16 @@ public partial class PrompterWindow : Window
 
     private void SaveCodeLanguage(string language)
     {
-        language = language.Trim();
-        if (language.Length == 0) language = "python";
+        language = NormalizeCodeLanguage(language);
         _codeLanguage = language;
+        _store.Data.Preferences.CodeLanguage = language;
+        _store.ScheduleSave();
         CodeLanguageText.Text = language;
         CodeLanguagePopup.IsOpen = false;
     }
+
+    private static string NormalizeCodeLanguage(string? language) =>
+        string.IsNullOrWhiteSpace(language) ? "python" : language.Trim().ToLowerInvariant();
 
     private void CodeLanguagePopup_Closed(object? sender, EventArgs e) => SetNoActivate(true);
 
@@ -1113,7 +1135,7 @@ public partial class PrompterWindow : Window
         return _store.Data.Preferences.Language.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? "zh-Hans" : "en";
     }
 
-    private TimeSpan EndOfTurnPause => TimeSpan.FromSeconds(Math.Clamp(_store.Data.Preferences.SpeechTurnEndPauseSeconds, 1.0, 8.0));
+    private TimeSpan EndOfTurnPause => TimeSpan.FromSeconds(Math.Clamp(_store.Data.Preferences.SpeechTurnEndPauseSeconds, 0.5, 30.0));
 
     private async Task StartAudioRecognitionAsync()
     {
@@ -1383,27 +1405,6 @@ public partial class PrompterWindow : Window
             (Application.Current.MainWindow as MainWindow)?.RevealDuringInterview();
         };
         menu.Items.Add(manage);
-        menu.IsOpen = true;
-    }
-
-    private void MoreButton_Click(object sender, RoutedEventArgs e)
-    {
-        var menu = new ContextMenu { PlacementTarget = MoreButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        // Without a drop shadow the menu popup is not layered, so it can be hidden from capture in compatibility mode.
-        PrepareMenu(menu);
-        var smaller = new MenuItem { Header = Localized("Smaller text", "缩小字体") };
-        smaller.Click += (_, _) => { _answerFontSize = Math.Max(12, _answerFontSize - 1); _store.Data.Preferences.PrompterFontSize = _answerFontSize; _store.ScheduleSave(); RefreshTurns(false); };
-        var larger = new MenuItem { Header = Localized("Larger text", "放大字体") };
-        larger.Click += (_, _) => { _answerFontSize = Math.Min(30, _answerFontSize + 1); _store.Data.Preferences.PrompterFontSize = _answerFontSize; _store.ScheduleSave(); RefreshTurns(false); };
-        var auto = new MenuItem { Header = Localized("Auto-scroll", "自动滚动"), IsCheckable = true, IsChecked = _autoScroll };
-        auto.Click += (_, _) => _autoScroll = auto.IsChecked;
-        var ai = new MenuItem { Header = Localized("AI answers enabled", "启用 AI 回答"), IsCheckable = true, IsChecked = _aiEnabled };
-        ai.Click += (_, _) => _aiEnabled = ai.IsChecked;
-        var pin = new MenuItem { Header = Localized("Always on top", "始终置顶"), IsCheckable = true, IsChecked = Topmost };
-        pin.Click += (_, _) => Topmost = pin.IsChecked;
-        var copy = new MenuItem { Header = Localized("Copy current answer", "复制当前回答"), IsEnabled = _turnIndex >= 0 && _turnIndex < _session.Turns.Count };
-        copy.Click += (_, _) => { if (_turnIndex >= 0 && _turnIndex < _session.Turns.Count) Clipboard.SetText(_session.Turns[_turnIndex].Answer ?? ""); };
-        menu.Items.Add(smaller); menu.Items.Add(larger); menu.Items.Add(auto); menu.Items.Add(ai); menu.Items.Add(pin); menu.Items.Add(new Separator()); menu.Items.Add(copy);
         menu.IsOpen = true;
     }
 

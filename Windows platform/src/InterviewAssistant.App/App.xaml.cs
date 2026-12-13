@@ -76,7 +76,7 @@ public partial class App : Application
         }
         catch (Exception exception)
         {
-            ReportFatalError("Interview AI could not open its main window.", exception);
+            ReportFatalError("Jomi could not open its main window.", exception);
             Shutdown(-1);
         }
     }
@@ -91,7 +91,7 @@ public partial class App : Application
             // Launched by the in-app updater: confirm instead of checking again.
             InterviewAssistant.Windows.AppDialog.Show(owner,
                 LocalizationManager.Text("Update successful"),
-                string.Format(LocalizationManager.Text("Interview AI was updated from {0} to {1}."), previous, UpdateChecker.CurrentVersion),
+                string.Format(LocalizationManager.Text("Jomi was updated from {0} to {1}."), previous, UpdateChecker.CurrentVersion),
                 InterviewAssistant.Windows.DialogTone.Success);
             return;
         }
@@ -110,7 +110,7 @@ public partial class App : Application
             return;
         }
 
-        ReportFatalError("Interview AI encountered an unexpected UI error.", e.Exception);
+        ReportFatalError("Jomi encountered an unexpected UI error.", e.Exception);
         Shutdown(-1);
     }
 
@@ -119,7 +119,7 @@ public partial class App : Application
         WriteLog($"FATAL: {message}{Environment.NewLine}{exception}");
         MessageBox.Show(
             $"{message}\n\n{exception.Message}\n\nLog: {LogPath}",
-            "Interview AI",
+            "Jomi",
             MessageBoxButton.OK,
             MessageBoxImage.Error);
     }

@@ -73,7 +73,7 @@ public static class UpdateChecker
             var trimmedNotes = notes?.Trim() ?? "";
             var message = updateAvailable
                 ? (trimmedNotes.Length == 0 ? LocalizationManager.Text("A newer version is ready to download.") : trimmedNotes.Length > 1600 ? trimmedNotes[..1600] : trimmedNotes)
-                : string.Format(LocalizationManager.Text("InterviewAssistant {0} is the latest version."), current);
+                : string.Format(LocalizationManager.Text("Jomi {0} is the latest version."), current);
             var status = updateAvailable ? title : message;
             return new UpdateCheckResult(true, updateAvailable, current, latest, status, notes, downloadUrl, title, message, asset);
         }
