@@ -3,12 +3,16 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:InterviewAssistant.ViewModels"
              xmlns:views="clr-namespace:InterviewAssistant.Views"
+             xmlns:infra="clr-namespace:InterviewAssistant.Infrastructure"
              ShutdownMode="OnMainWindowClose">
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Themes/DarkTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
+
+            <!-- Shared converters: referenced from MainWindow and views via StaticResource. -->
+            <infra:BoolVisibilityConverter x:Key="Show" />
 
             <DataTemplate DataType="{x:Type vm:HomeViewModel}">
                 <views:HomeView />
