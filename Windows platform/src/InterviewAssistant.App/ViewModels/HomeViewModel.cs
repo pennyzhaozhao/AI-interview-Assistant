@@ -102,7 +102,9 @@ public sealed class HomeViewModel : PageViewModel
 
     private ScheduledInterviewModel? CurrentInterview => _store.Data.Preferences.CurrentScheduledInterviewId is { } id
         ? _store.Data.ScheduledInterviews.FirstOrDefault(x => x.Id == id) : null;
-    private IReadOnlyCollection<Guid> ActiveKnowledgeIds => CurrentInterview?.KnowledgeBaseIds ?? _store.Data.Workspace.ActiveKnowledgeBaseIds;
+    private IReadOnlyCollection<Guid> ActiveKnowledgeIds => CurrentInterview is { } interview
+        ? interview.KnowledgeBaseIds
+        : _store.Data.Workspace.ActiveKnowledgeBaseIds;
     public int ActiveKnowledgeBaseCount => ActiveKnowledgeIds.Count;
     public Guid? PreferredKnowledgeBaseId => _store.Data.KnowledgeBases
         .FirstOrDefault(item => ActiveKnowledgeIds.Contains(item.Id))?.Id;

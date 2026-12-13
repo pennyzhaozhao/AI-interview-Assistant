@@ -19,7 +19,7 @@ struct ScheduleView: View {
     let onPrepare: (ScheduledInterview) -> Void
 
     var body: some View {
-        ZStack(alignment: .trailing) {
+        ZStack(alignment: .center) {
             VStack(spacing: 0) {
                 header
                 content
@@ -28,7 +28,7 @@ struct ScheduleView: View {
             .padding(.vertical, 26)
 
             if let editor {
-                Color.black.opacity(0.26)
+                Color.black.opacity(0.18)
                     .ignoresSafeArea()
                     .onTapGesture { self.editor = nil }
                     .transition(.opacity)
@@ -49,11 +49,18 @@ struct ScheduleView: View {
                     self.editor = nil
                     interviewToDelete = interview
                 }
-                .frame(width: 480)
-                .frame(maxHeight: .infinity)
-                .background(Color.appPanel)
-                .shadow(color: .black.opacity(0.28), radius: 30, x: -10)
-                .transition(.move(edge: .trailing).combined(with: .opacity))
+                .frame(width: 680, height: 680)
+                .background {
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .fill(Color.appPanel)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                                .stroke(Color.appBorder, lineWidth: 1)
+                        }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .padding(24)
+                .transition(.scale(scale: 0.97).combined(with: .opacity))
             }
         }
         .animation(.easeInOut(duration: 0.22), value: editor?.id)
@@ -475,29 +482,30 @@ private struct InterviewEditorView: View {
             Divider().overlay(Color.appBorder)
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    field(L.t("Company *")) { TextField(L.t("Company Name"), text: $company).darkField() }
-                    field(L.t("Role *")) { TextField(L.t("Target Role"), text: $role).darkField() }
+                    field(L.t("Company *")) { TextField(L.t("Company Name"), text: $company).textFieldStyle(.plain).scheduleInputSurface() }
+                    field(L.t("Role *")) { TextField(L.t("Target Role"), text: $role).textFieldStyle(.plain).scheduleInputSurface() }
                     HStack(spacing: 12) {
-                        field(L.t("Round")) { TextField(L.t("First Round"), text: $round).darkField() }
+                        field(L.t("Round")) { TextField(L.t("First Round"), text: $round).textFieldStyle(.plain).scheduleInputSurface() }
                         field(L.t("Status")) {
                             Picker("", selection: $status) { ForEach(ScheduledInterviewStatus.allCases) { Text($0.localizedTitle).tag($0) } }
-                                .labelsHidden().darkField()
+                                .labelsHidden().pickerStyle(.menu).scheduleInputSurface()
                         }
                     }
                     HStack(spacing: 12) {
-                        field(L.t("Date *")) { DatePicker("", selection: $startAt, displayedComponents: .date).labelsHidden().darkField() }
-                        field(L.t("Time *")) { DatePicker("", selection: $startAt, displayedComponents: .hourAndMinute).labelsHidden().darkField() }
+                        field(L.t("Date *")) { DatePicker("", selection: $startAt, displayedComponents: .date).labelsHidden().scheduleInputSurface() }
+                        field(L.t("Time *")) { DatePicker("", selection: $startAt, displayedComponents: .hourAndMinute).labelsHidden().scheduleInputSurface() }
                     }
                     field(L.t("Duration")) {
                         Picker("", selection: $durationMinutes) { ForEach([30, 45, 60, 90, 120], id: \.self) { Text(String(format: L.t("%d minutes"), $0)).tag($0) } }
-                            .labelsHidden().darkField()
+                            .labelsHidden().pickerStyle(.menu).scheduleInputSurface()
                     }
                     field(L.t("Mode")) {
                         Picker("", selection: $mode) { Text(L.t("Online")).tag(ScheduledInterviewMode.online); Text(L.t("Offline")).tag(ScheduledInterviewMode.offline) }
                             .pickerStyle(.segmented)
                     }
                     field(mode == .online ? L.t("Meeting Link") : L.t("Address")) {
-                        TextField(mode == .online ? "https://" : L.t("Interview Address"), text: $location).darkField()
+                        TextField(mode == .online ? "https://" : L.t("Interview Address"), text: $location)
+                            .textFieldStyle(.plain).scheduleInputSurface()
                     }
                     if conflict {
                         warning(L.t("Another interview starts within 2 hours. You can still save this one."))
@@ -585,7 +593,9 @@ private struct InterviewEditorView: View {
     private func textArea(_ title: String, text: Binding<String>, minHeight: CGFloat) -> some View {
         field(title) {
             TextEditor(text: text).font(.appBody).scrollContentBackground(.hidden).padding(10)
-                .frame(minHeight: minHeight).background(Color.appField).clipShape(RoundedRectangle(cornerRadius: AppRadius.input))
+                .frame(minHeight: minHeight).background(Color.appField)
+                .clipShape(RoundedRectangle(cornerRadius: AppRadius.input))
+                .overlay(RoundedRectangle(cornerRadius: AppRadius.input).stroke(Color.appBorder, lineWidth: 1))
         }
     }
 
@@ -626,5 +636,19 @@ extension ScheduledInterviewStatus {
         case .offer: L.t("Offer")
         case .withdrawn: L.t("Withdrawn")
         }
+    }
+}
+
+private extension View {
+    func scheduleInputSurface() -> some View {
+        self
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background(Color.appField)
+            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .stroke(Color.appBorder, lineWidth: 1)
+            }
     }
 }
