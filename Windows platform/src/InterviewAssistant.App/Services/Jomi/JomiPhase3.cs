@@ -79,7 +79,7 @@ public static class JomiPhase3
     }
 
     public static string ImportSystemPrompt(IReadOnlyList<JomiKnowledgeSummary> knowledgeBases) => $"""
-        Classify file previews for a local Jomi knowledge-base import. Return JSON only: {{"assignments":[...] }}.
+        Classify file previews for a local Jomi knowledge-base import. Return JSON only with a top-level "assignments" array.
         Each assignment has fileID, targetKnowledgeBaseID (a supplied ID or null), newKnowledgeBaseName (string or null), summary.
         Use only the file name/excerpt and supplied knowledge-base names/descriptions. Never claim to have seen the rest of a file.
         Prefer an existing knowledge base when it clearly fits. Otherwise provide a short new name. Include every fileID exactly once.
