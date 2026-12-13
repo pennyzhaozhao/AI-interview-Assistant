@@ -12,6 +12,7 @@ struct KnowledgeBaseManagerView: View {
     @Query(sort: \KnowledgeBase.updatedAt,
            order: .reverse)
     private var bases: [KnowledgeBase]
+    @Query(sort: \ScheduledInterview.startAt) private var scheduledInterviews: [ScheduledInterview]
     @Binding var activeIDs: Set<UUID>
     var showsDismissButton: Bool = false
     /// When false, the mobile body omits its own NavigationStack so it can be
@@ -505,6 +506,16 @@ struct KnowledgeBaseManagerView: View {
             HStack(spacing: 10) {
                 metadataPill(cardSummary(kb), icon: "square.stack.3d.up.fill")
                 metadataPill(kb.updatedAt.formatted(date: .abbreviated, time: .omitted), icon: "calendar")
+            }
+            let linked = scheduledInterviews.filter { $0.startAt >= .now && $0.status == .pending && $0.knowledgeBaseIds.contains(kb.id) }
+            if !linked.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "calendar.badge.clock").font(.appSmall).foregroundStyle(Color.appMuted)
+                    ForEach(linked.prefix(3)) { interview in
+                        StatusPill(text: interview.company, tint: .appPrimary)
+                    }
+                    if linked.count > 3 { Text("+\(linked.count - 3)").font(.appSmall).foregroundStyle(Color.appMuted) }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1379,6 +1390,7 @@ struct KnowledgeBaseManagerView: View {
                         guard !trimmed.isEmpty else {
                             try? FileManager.default.removeItem(at: tempURL)
                             status = L.t("File imported, but no readable text was found")
+                            JomiCenter.shared.report("kb.parse", detail: safeName)
                             return
                         }
                         if selected.resumeEntry == nil, KnowledgeAssistant.looksLikeResume(fileName: safeName, text: trimmed) {
@@ -1391,11 +1403,13 @@ struct KnowledgeBaseManagerView: View {
                     await MainActor.run {
                         try? FileManager.default.removeItem(at: tempURL)
                         status = "\(L.t("Import failed")): \(error.localizedDescription)"
+                        JomiCenter.shared.report("kb.parse", detail: error.localizedDescription)
                     }
                 }
             }
         } catch {
             status = "\(L.t("Import failed")): \(error.localizedDescription)"
+            JomiCenter.shared.report("kb.parse", detail: error.localizedDescription)
         }
     }
 
@@ -1630,11 +1644,13 @@ struct KnowledgeBaseManagerView: View {
             let text = try DocumentTextImporter.extractText(from: tempURL, maxCharacters: 40_000)
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 resumeStatus = L.t("No readable text was found in this file.")
+                JomiCenter.shared.report("kb.parse", detail: fileName)
                 return
             }
             requestResumeProcessing(text: text, fileName: fileName)
         } catch {
             resumeStatus = "\(L.t("Import failed")): \(error.localizedDescription)"
+            JomiCenter.shared.report("kb.parse", detail: error.localizedDescription)
         }
     }
 

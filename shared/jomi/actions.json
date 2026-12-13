@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "note": "Jomi tool allow-list. Every write tool is executed only from a confirmation card the user clicked.",
+  "actions": [
+    { "id": "open_page:interview", "confirm": false },
+    { "id": "open_page:schedule", "confirm": false },
+    { "id": "open_page:knowledge", "confirm": false },
+    { "id": "open_page:history", "confirm": false },
+    { "id": "open_settings:api", "confirm": false },
+    { "id": "open_settings:shortcuts", "confirm": false },
+    { "id": "open_settings:storage", "confirm": false },
+    { "id": "open_settings:feedback", "confirm": false },
+    { "id": "open_system:microphone", "confirm": false },
+    { "id": "open_system:screen", "confirm": false },
+    { "id": "open_system:calendar", "confirm": false },
+    { "id": "check_updates", "confirm": false },
+    { "id": "feedback_draft", "confirm": false, "result": "card:feedback" },
+    { "id": "feedback_submit", "confirm": true, "from": "card:feedback" },
+    { "id": "prepare_interview", "confirm": true, "from": "card:prepare" },
+    { "id": "list_interviews", "confirm": false },
+    { "id": "get_interview", "confirm": false },
+    { "id": "draft_interview", "confirm": false, "result": "card:interview" },
+    { "id": "create_interview", "confirm": true, "from": "card:interview" },
+    { "id": "update_interview", "confirm": true, "from": "card:interview" },
+    { "id": "plan_kb_import", "confirm": false, "result": "card:kbImport" },
+    { "id": "import_files", "confirm": true, "from": "card:kbImport" },
+    { "id": "bind_kbs", "confirm": true, "from": "card:interview" },
+    { "id": "fetch_company_info", "confirm": false, "result": "card:companyInfo" },
+    { "id": "save_company_info", "confirm": true, "from": "card:companyInfo" },
+    { "id": "get_feedback_status", "confirm": false }
+  ],
+  "cards": {
+    "feedback": { "fields": { "issue": "string (editable, required, ≤ 2000 chars)", "includeLogs": "bool (default true)" }, "states": ["draft", "sending", "sent", "failed", "cancelled"], "result": { "code": "10 hex chars" } },
+    "prepare": { "fields": { "interviewId": "string" }, "states": ["draft", "done", "cancelled"] },
+    "interview": { "fields": { "draft": "strict interview JSON", "knowledgeBaseIds": "string[]", "calendarSync": "bool" }, "states": ["draft", "sending", "done", "failed", "cancelled"] },
+    "kbImport": { "fields": { "plan": "local file plan JSON", "bindToCurrentInterview": "bool" }, "states": ["draft", "sending", "done", "failed", "cancelled"] },
+    "companyInfo": { "fields": { "interviewId": "string", "markdown": "string", "sourceURL": "https URL" }, "states": ["draft", "sending", "done", "failed", "cancelled"] }
+  }
+}

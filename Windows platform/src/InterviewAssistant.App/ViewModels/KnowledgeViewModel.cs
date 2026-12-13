@@ -46,6 +46,7 @@ public sealed class KnowledgeViewModel : PageViewModel
             foreach (var item in KnowledgeBases) item.RefreshLanguage();
         };
         _store.DataReset += Reload;
+        _store.Changed += () => { foreach (var item in KnowledgeBases) item.RefreshScheduleLinks(); };
     }
 
     public ObservableCollection<KnowledgeBaseItemViewModel> KnowledgeBases { get; }
@@ -356,6 +357,9 @@ public sealed class KnowledgeBaseItemViewModel : ObservableObject
     public bool HasResume => Resume is not null;
     public int EntryCount => Model.Entries.Count;
     public string UpdatedAtText => Model.UpdatedAt.ToString("d MMM yyyy");
+    public string LinkedInterviewText => string.Join("  ·  ", _store.Data.ScheduledInterviews
+        .Where(x => x.StartAt >= DateTimeOffset.Now && x.Status == ScheduledInterviewStatus.Pending && x.KnowledgeBaseIds.Contains(Id))
+        .OrderBy(x => x.StartAt).Select(x => x.Company));
     public bool IsBulkSelected { get => _isBulkSelected; set => SetProperty(ref _isBulkSelected, value); }
     public string ActiveStateText => LocalizationManager.Text(IsActive ? "Enabled" : "Off");
 
@@ -388,6 +392,7 @@ public sealed class KnowledgeBaseItemViewModel : ObservableObject
     public string ProjectUrl { get => _projectUrl; set => SetProperty(ref _projectUrl, value); }
     public string NewSkill { get => _newSkill; set => SetProperty(ref _newSkill, value); }
     public bool IsSkillsBusy { get => _isSkillsBusy; private set => SetProperty(ref _isSkillsBusy, value); }
+    public void RefreshScheduleLinks() => OnPropertyChanged(nameof(LinkedInterviewText));
 
     public string Name
     {
@@ -484,6 +489,7 @@ public sealed class KnowledgeBaseItemViewModel : ObservableObject
         catch (Exception exception)
         {
             ResumeStatus = (LocalizationManager.Instance.IsChinese ? "简历导入失败：" : "Resume import failed: ") + exception.Message;
+            JomiCenter.Current.Report("kb.parse", $"{Path.GetFileName(path)}: {exception.Message}");
         }
         finally
         {

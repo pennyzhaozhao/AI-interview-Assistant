@@ -88,6 +88,7 @@
                         <Button Grid.Column="6" Style="{StaticResource DangerIconButtonStyle}" Width="34" Height="34" ToolTip="{loc:Loc Key=Delete}" Command="{Binding DataContext.DeleteKnowledgeBaseCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"><TextBlock Text="&#xE74D;" Style="{StaticResource FluentIconStyle}" FontSize="15"/></Button>
                     </Grid>
                     <TextBlock Text="{Binding Description}" Style="{StaticResource CaptionStyle}" TextTrimming="CharacterEllipsis" MaxHeight="38" Margin="0,5,0,10" Visibility="{Binding Description, Converter={StaticResource Show}}"/>
+                    <TextBlock Text="{Binding LinkedInterviewText}" Foreground="{DynamicResource PrimaryBrush}" FontSize="12" Margin="0,2,0,4" Visibility="{Binding LinkedInterviewText, Converter={StaticResource Show}}"/>
                     <Grid Margin="0,8,0,0">
                         <Border Background="{DynamicResource ButtonBrush}" CornerRadius="12" Padding="10,6" HorizontalAlignment="Left"><TextBlock Text="{Binding CardSummaryText}" Style="{StaticResource CaptionStyle}" FontSize="12" TextTrimming="CharacterEllipsis"/></Border>
                         <TextBlock Text="{Binding UpdatedAtText}" Style="{StaticResource CaptionStyle}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center"/>

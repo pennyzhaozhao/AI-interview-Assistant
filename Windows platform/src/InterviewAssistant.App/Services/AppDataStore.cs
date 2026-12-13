@@ -9,7 +9,10 @@ public sealed class AppDataStore
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
-        PropertyNameCaseInsensitive = true
+        PropertyNameCaseInsensitive = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DictionaryKeyPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
     };
 
     private readonly SemaphoreSlim _saveLock = new(1, 1);
@@ -139,17 +142,21 @@ public sealed class AppDataStore
     public InterviewSessionModel CreateFormalSession()
     {
         var draft = Data.Workspace;
-        var title = string.IsNullOrWhiteSpace(draft.Role)
+        var scheduled = Data.Preferences.CurrentScheduledInterviewId is { } current
+            ? Data.ScheduledInterviews.FirstOrDefault(x => x.Id == current) : null;
+        var role = scheduled?.Role ?? draft.Role;
+        var title = string.IsNullOrWhiteSpace(role)
             ? $"Interview {DateTime.Now:g}"
-            : draft.Role.Trim();
+            : role.Trim();
 
         var session = new InterviewSessionModel
         {
             Title = title,
-            Role = draft.Role,
-            Context = draft.JobDescription,
-            ActiveKnowledgeBaseIds = draft.ActiveKnowledgeBaseIds.ToList(),
-            Kind = "formal"
+            Role = role,
+            Context = scheduled?.JobDescription ?? draft.JobDescription,
+            ActiveKnowledgeBaseIds = scheduled?.KnowledgeBaseIds.ToList() ?? draft.ActiveKnowledgeBaseIds.ToList(),
+            Kind = "formal",
+            ScheduledInterviewId = scheduled?.Id
         };
         Data.Sessions.Insert(0, session);
         ScheduleSave();
@@ -221,6 +228,14 @@ public sealed class AppDataStore
 
     private void EnsureDefaults()
     {
+        Data.SchemaVersion = 2;
+        Data.ScheduledInterviews ??= [];
+        Data.Sessions ??= [];
+        Data.KnowledgeBases ??= [];
+        Data.Workspace ??= new WorkspaceDraft();
+        Data.Preferences ??= new AppPreferences();
+        if (Data.Preferences.CurrentScheduledInterviewId is { } current && Data.ScheduledInterviews.All(x => x.Id != current))
+            Data.Preferences.CurrentScheduledInterviewId = null;
         // The hint was originally introduced as opt-out. Migrate that legacy implicit
         // value once so upgrades also start with the helper closed.
         if (!Data.Preferences.ShortcutHintDefaultOffMigrated)

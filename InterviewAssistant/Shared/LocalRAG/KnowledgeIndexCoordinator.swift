@@ -180,6 +180,21 @@ final class KnowledgeIndexCoordinator: @unchecked Sendable {
         return result
     }
 
+    /// Embeds short texts with the loaded model (queries get the "query: " prefix; passages must carry "passage: "
+    /// themselves). Nil when the model is unavailable. Used by Jomi's offline help search; call off the main thread.
+    func embedTexts(_ texts: [String], asQueries: Bool) -> [[Float]]? {
+        ensureStarted()
+        lock.lock()
+        let embedder = self.embedder
+        lock.unlock()
+        guard let embedder else { return nil }
+        if asQueries {
+            let vectors = texts.compactMap { cachedQueryVector(embedder, $0) }
+            return vectors.count == texts.count ? vectors : nil
+        }
+        return try? embedder.embed(texts)
+    }
+
     private func cachedQueryVector(_ embedder: LocalEmbeddingService, _ text: String) -> [Float]? {
         lock.lock()
         if let cached = queryCache[text] { lock.unlock(); return cached }

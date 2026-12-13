@@ -126,14 +126,14 @@ public partial class MockInterviewWindow : UserControl
     {
         if (_questionSource != MockQuestionSource.AI && _selectedQuestionBankIds.Count == 0)
         {
-            MessageBox.Show(LocalizationManager.Text("Select at least one structured Q&A bank."), "Jomi", MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show(Window.GetWindow(this), LocalizationManager.Text("Check the Settings"), LocalizationManager.Text("Select at least one structured Q&A bank."));
             return;
         }
         if (CountCustomButton.IsChecked == true)
         {
             if (!int.TryParse(CustomCountBox.Text.Trim(), out _questionCount) || _questionCount is < 1 or > 50)
             {
-                MessageBox.Show(LocalizationManager.Text("Enter a number from 1 to 50."), "Jomi", MessageBoxButton.OK, MessageBoxImage.Information);
+                AppDialog.Show(Window.GetWindow(this), LocalizationManager.Text("Check the Settings"), LocalizationManager.Text("Enter a number from 1 to 50."));
                 CustomCountBox.Focus();
                 CustomCountBox.SelectAll();
                 return;
@@ -190,7 +190,8 @@ public partial class MockInterviewWindow : UserControl
                 Role = RoleValue,
                 Context = context,
                 ActiveKnowledgeBaseIds = _selectedKnowledgeBaseIds.ToList(),
-                Kind = "mock"
+                Kind = "mock",
+                ScheduledInterviewId = _config.ScheduledInterviewId
             };
             _store.Data.Sessions.Add(_session);
             _store.ScheduleSave();

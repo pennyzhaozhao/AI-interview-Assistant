@@ -3,9 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "tsc --noEmit",
-    "deploy": "wrangler deploy",
-    "dev": "wrangler dev",
+    "jomi": "node scripts/build-jomi-content.mjs",
+    "check": "npm run jomi && tsc --noEmit",
+    "deploy": "npm run jomi && wrangler deploy",
+    "dev": "npm run jomi && wrangler dev",
     "types": "wrangler types"
   },
   "devDependencies": {

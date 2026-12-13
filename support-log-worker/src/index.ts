@@ -1,4 +1,5 @@
 import adminHtml from "../../support_logs_admin.html";
+import { JOMI_CONTENT_BODY, JOMI_CONTENT_FORMAT, JOMI_CONTENT_VERSION } from "./jomi-content.generated";
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const MAX_ADMIN_BODY_BYTES = 16 * 1024;
@@ -100,6 +101,10 @@ export default {
         return methodNotAllowed("GET, PATCH");
       }
       if (request.method === "GET" && url.pathname === "/health") return json({ ok: true });
+      if (url.pathname === "/v1/jomi/content") {
+        if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed("GET, HEAD");
+        return jomiContent(request, url);
+      }
       if (request.method === "GET" && url.pathname === "/v1/logs") {
         return json({ error: "method_not_allowed", message: "Submit feedback from the Jomi app." }, 405, { Allow: "POST" });
       }
@@ -518,6 +523,22 @@ function adminChallenge(): Response {
   return new Response("Authentication required", {
     status: 401,
     headers: { "WWW-Authenticate": 'Basic realm="Jomi Support", charset="UTF-8"' },
+  });
+}
+
+/**
+ * Jomi's help articles and spec (from shared/, packed at deploy time). Read-only and anonymous: the apps send
+ * nothing about the user, only If-None-Match, and get 304 when they already have this version.
+ */
+function jomiContent(request: Request, url: URL): Response {
+  const format = Number(url.searchParams.get("format") ?? JOMI_CONTENT_FORMAT);
+  if (format !== JOMI_CONTENT_FORMAT) return json({ error: "unsupported_format", format: JOMI_CONTENT_FORMAT }, 404);
+  const etag = `"${JOMI_CONTENT_VERSION}"`;
+  const headers = { ETag: etag, "Cache-Control": "no-cache" };
+  const known = (request.headers.get("If-None-Match") ?? "").split(",").map((value) => value.trim().replace(/^W\//, ""));
+  if (known.includes(etag)) return new Response(null, { status: 304, headers });
+  return new Response(request.method === "HEAD" ? null : JOMI_CONTENT_BODY, {
+    headers: { ...headers, "Content-Type": "application/json; charset=utf-8" },
   });
 }
 

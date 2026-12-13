@@ -40,10 +40,34 @@ public partial class MainWindow : Window
             viewModel.InterviewStarted += OpenFormalInterviewOptions;
             viewModel.MockInterviewRequested += OpenMockInterview;
             viewModel.MockInterviewOptionsRequested += OpenMockInterviewOptions;
+            viewModel.Jomi.Navigate = action =>
+            {
+                if (!viewModel.OpenJomiTarget(action)) OpenSystemSettings(action);
+            };
         }
         Services.AppServices.Current.DataStore.Changed += DataStore_Changed;
         ScreenshotHotkey.Pressed += ScreenshotHotkey_Pressed;
         PrompterHotkeys.Pressed += PrompterHotkeys_Pressed;
+    }
+
+    /// <summary>Jomi "open_system:…" actions: the matching Windows Settings privacy page.</summary>
+    private static void OpenSystemSettings(string action)
+    {
+        var uri = action switch
+        {
+            "open_system:microphone" => "ms-settings:privacy-microphone",
+            "open_system:calendar" => "ms-settings:privacy-calendar",
+            "open_system:screen" => "ms-settings:privacy",
+            _ => null,
+        };
+        if (uri is null) return;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri) { UseShellExecute = true }); }
+        catch { /* Settings unavailable (e.g. Windows Server): nothing else to open */ }
+    }
+
+    private void NextInterview_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is ViewModels.MainViewModel viewModel) viewModel.OpenSchedule();
     }
 
     private async void OpenFormalInterviewOptions(Models.InterviewSessionModel session)
@@ -59,11 +83,9 @@ public partial class MainWindow : Window
         {
             await previewHost.DisposeAsync();
             previewHost = null;
-            MessageBox.Show(
+            InterviewAssistant.Windows.AppDialog.Show(this, Services.LocalizationManager.Text("Could Not Start"),
                 $"{Services.LocalizationManager.Text("The companion page could not start. Allow Jomi through Windows Firewall and try again.")}\n\n{exception.Message}",
-                "Jomi",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+                InterviewAssistant.Windows.DialogTone.Warning);
         }
         var dialog = new FormalInterviewOptionsWindow { Owner = this };
         if (previewHost is not null)
@@ -204,14 +226,18 @@ public partial class MainWindow : Window
     {
         var store = Services.AppServices.Current.DataStore;
         var draft = store.Data.Workspace;
-        var role = string.IsNullOrWhiteSpace(draft.Role) ? (Services.LocalizationManager.Instance.IsChinese ? "通用面试" : "General Interview") : draft.Role.Trim();
+        var scheduled = store.Data.Preferences.CurrentScheduledInterviewId is { } current
+            ? store.Data.ScheduledInterviews.FirstOrDefault(x => x.Id == current) : null;
+        var effectiveRole = scheduled?.Role ?? draft.Role;
+        var role = string.IsNullOrWhiteSpace(effectiveRole) ? (Services.LocalizationManager.Instance.IsChinese ? "通用面试" : "General Interview") : effectiveRole.Trim();
         var session = new Models.InterviewSessionModel
         {
             Title = $"{Services.LocalizationManager.Text("Mock Interview")} · {Services.LocalizationManager.Text("Interviewer Perspective")} - {role}",
             Role = role,
-            Context = draft.JobDescription,
-            ActiveKnowledgeBaseIds = draft.ActiveKnowledgeBaseIds.ToList(),
-            Kind = "formal"
+            Context = scheduled?.JobDescription ?? draft.JobDescription,
+            ActiveKnowledgeBaseIds = scheduled?.KnowledgeBaseIds.ToList() ?? draft.ActiveKnowledgeBaseIds.ToList(),
+            Kind = "formal",
+            ScheduledInterviewId = scheduled?.Id
         };
         store.Data.Sessions.Add(session);
         store.ScheduleSave();
@@ -229,14 +255,13 @@ public partial class MainWindow : Window
                 _mockInterviewView.CloseRequested += CloseEmbeddedMockInterview;
                 MockInterviewContent.Content = _mockInterviewView;
                 MockInterviewHost.Visibility = Visibility.Visible;
+                Services.JomiCenter.Current.MockInterviewActive = true;
             }
             catch (Exception exception)
             {
-                MessageBox.Show(
-                    $"Mock interview could not open.\n\n{exception.Message}",
-                    "Jomi",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
+                InterviewAssistant.Windows.AppDialog.Show(this, Services.LocalizationManager.Text("Mock Interview"),
+                    $"{Services.LocalizationManager.Text("Mock interview could not open.")}\n\n{exception.Message}",
+                    InterviewAssistant.Windows.DialogTone.Danger);
             }
         }), System.Windows.Threading.DispatcherPriority.Normal);
     }
@@ -250,6 +275,7 @@ public partial class MainWindow : Window
         }
         MockInterviewContent.Content = null;
         MockInterviewHost.Visibility = Visibility.Collapsed;
+        Services.JomiCenter.Current.MockInterviewActive = false;
         _mockInterviewView = null;
         if (DataContext is ViewModels.MainViewModel viewModel) viewModel.RefreshHistory();
     }
@@ -363,6 +389,7 @@ public partial class MainWindow : Window
         {
             _stateBeforeInterview = WindowState == WindowState.Minimized ? WindowState.Normal : WindowState;
         }
+        Services.JomiCenter.Current.InterviewActive = true;
         MoveToBackground();
         UpdateScreenshotHotkey();
         PrompterHotkeys.SetBoardOpen(true);
@@ -374,6 +401,7 @@ public partial class MainWindow : Window
     {
         _activeInterviewWindows = Math.Max(0, _activeInterviewWindows - 1);
         if (_activeInterviewWindows > 0) return;
+        Services.JomiCenter.Current.InterviewActive = false;
         UpdateScreenshotHotkey();
         PrompterHotkeys.SetBoardOpen(false);
         UpdateShortcutHintWindow();

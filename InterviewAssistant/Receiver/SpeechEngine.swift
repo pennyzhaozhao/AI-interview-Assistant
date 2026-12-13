@@ -158,6 +158,7 @@ final class SpeechEngine {
     func start() async -> Bool {
         guard !isListening else { return true }
         guard await requestPermissions() else {
+            JomiCenter.post("mic.denied")
             statusText = audioSource == .system
                 ? L.t("Speech-recognition permission required")
                 : L.t("Microphone and speech-recognition permission required")

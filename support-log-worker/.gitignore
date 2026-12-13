@@ -3,3 +3,4 @@
 .wrangler/
 node_modules/
 *.cpuprofile
+src/jomi-content.generated.ts

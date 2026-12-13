@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 #if os(macOS)
 import AppKit
 #elseif os(iOS)
@@ -7,6 +8,7 @@ import UIKit
 
 enum AppSection: String, CaseIterable, Identifiable {
     case interview
+    case schedule
     case sender
     case knowledge
     case history
@@ -17,6 +19,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .interview: return L.t("Interview")
+        case .schedule: return L.t("Interview Schedule")
         case .sender: return L.t("Director Mode")
         case .knowledge: return L.t("Knowledge Base")
         case .history: return L.t("History")
@@ -27,6 +30,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     var mobileTitle: String {
         switch self {
         case .interview: return L.t("Home")
+        case .schedule: return L.t("Schedule")
         case .knowledge: return L.t("Knowledge")
         case .history: return L.t("History")
         case .settings: return L.t("Settings")
@@ -37,6 +41,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .interview: return "sparkles"
+        case .schedule: return "calendar"
         case .sender: return "person.wave.2.fill"
         case .knowledge: return "LibraryIcon"
         case .history: return "clock.fill"
@@ -60,6 +65,9 @@ struct ContentView: View {
     @State private var isKeyboardVisible = false
     @State private var keyboardObserverTokens: [NSObjectProtocol] = []
     @State private var mockLaunchConfig: MockInterviewLaunchConfig?
+    @State private var preparedInterviewID: UUID?
+    @AppStorage(AppPreferenceKey.currentScheduledInterviewId) private var currentInterviewID = ""
+    @Query(sort: \ScheduledInterview.startAt) private var scheduledInterviews: [ScheduledInterview]
 
     var body: some View {
         Group {
@@ -91,10 +99,75 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(appBackground)
                 .id(isSidebarCollapsed)
+                .overlay { jomiLayer }
         }
         .frame(minWidth: 1180, minHeight: 760)
         .background(appBackground)
         .animation(.easeInOut(duration: 0.2), value: isSidebarCollapsed)
+        .onChange(of: JomiCenter.shared.pendingAction) { _, action in
+            guard let action else { return }
+            JomiCenter.shared.pendingAction = nil
+            performJomiAction(action)
+        }
+        .onChange(of: JomiCenter.shared.pendingPrepareID) { _, id in
+            guard let id else { return }
+            JomiCenter.shared.pendingPrepareID = nil
+            preparedInterviewID = id
+            selection = .interview
+        }
+        .onChange(of: mockLaunchConfig == nil) { _, closed in
+            JomiCenter.shared.setMockInterviewActive(!closed)
+        }
+    }
+
+    /// Jomi floats over the content area only (never the sidebar); hidden during interviews.
+    @ViewBuilder
+    private var jomiLayer: some View {
+        #if os(macOS)
+        JomiOverlay(interviews: scheduledInterviews, currentInterviewID: currentInterviewID)
+        #else
+        EmptyView()
+        #endif
+    }
+
+    /// Runs a Jomi action id: open_page:…, open_settings:…, open_system:…, check_updates.
+    private func performJomiAction(_ action: String) {
+        let parts = action.split(separator: ":", maxSplits: 1).map(String.init)
+        let target = parts.count > 1 ? parts[1] : ""
+        switch parts.first ?? "" {
+        case "open_page":
+            switch target {
+            case "knowledge": selection = .knowledge
+            case "schedule": selection = .schedule
+            case "history": selection = .history
+            default: selection = .interview
+            }
+        case "open_settings":
+            JomiCenter.shared.pendingSettingsSection = target
+            selection = .settings
+        case "open_system":
+            #if os(macOS)
+            let pane: String
+            switch target {
+            case "microphone": pane = "Privacy_Microphone"
+            case "screen": pane = "Privacy_ScreenCapture"
+            case "calendar": pane = "Privacy_Calendars"
+            default: pane = "Privacy"
+            }
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?" + pane) {
+                NSWorkspace.shared.open(url)
+            }
+            #endif
+        case "check_updates":
+            #if os(macOS)
+            UpdateChecker.shared.checkForUpdates()
+            #else
+            JomiCenter.shared.pendingSettingsSection = "about"
+            selection = .settings
+            #endif
+        default:
+            break
+        }
     }
 
     private var mobileShell: some View {
@@ -134,6 +207,34 @@ struct ContentView: View {
             }
 
             Spacer()
+
+            if !isSidebarCollapsed, let nextInterview {
+                Button {
+                    selection = .schedule
+                } label: {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(L.t("Next Interview"))
+                            .font(.appSmall.weight(.semibold))
+                            .foregroundStyle(Color.appMuted)
+                        Text("\(nextInterview.company) · \(nextInterview.role)")
+                            .font(.appCaptionMedium)
+                            .foregroundStyle(Color.appText)
+                            .lineLimit(1)
+                        HStack {
+                            Text(nextInterview.startAt.formatted(date: .abbreviated, time: .shortened))
+                            Spacer()
+                            Text(sidebarCountdown(nextInterview))
+                        }
+                        .font(.appSmall)
+                        .foregroundStyle(Color.appPrimary)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.appButton)
+                    .clipShape(RoundedRectangle(cornerRadius: AppRadius.button, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
 
             Button {
                 isSidebarCollapsed.toggle()
@@ -187,6 +288,15 @@ struct ContentView: View {
                     Text(section.title)
                         .font(.appCaptionMedium)
                     Spacer()
+                    if section == .schedule, upcomingScheduleCount > 0 {
+                        Text("\(upcomingScheduleCount)")
+                            .font(.appSmall.weight(.bold))
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, 7)
+                            .frame(minHeight: 20)
+                            .background(Color.appPrimary)
+                            .clipShape(Capsule())
+                    }
                 }
             }
             .foregroundStyle(selection == section ? Color.appText : Color.appMuted)
@@ -262,8 +372,16 @@ struct ContentView: View {
                 activeIDs: $activeKBIDs,
                 onOpenKnowledge: { selection = .knowledge },
                 onOpenAPISettings: { selection = .settings },
+                onOpenSchedule: { selection = .schedule },
+                preparedInterviewID: preparedInterviewID,
+                onPreparedInterviewConsumed: { preparedInterviewID = nil },
                 onOpenMockInterview: { config in mockLaunchConfig = config }
             )
+        case .schedule:
+            ScheduleView { interview in
+                preparedInterviewID = interview.id
+                selection = .interview
+            }
         case .sender:
             SenderView()
         case .knowledge:
@@ -280,7 +398,25 @@ struct ContentView: View {
     }
 
     private var visibleSections: [AppSection] {
-        [.interview, .sender, .knowledge, .history, .settings]
+        [.interview, .schedule, .sender, .knowledge, .history, .settings]
+    }
+
+    private var upcomingScheduleCount: Int {
+        scheduledInterviews.filter { $0.startAt >= .now && $0.status == .pending }.count
+    }
+
+    private var nextInterview: ScheduledInterview? {
+        scheduledInterviews.first { $0.startAt >= .now && $0.status == .pending }
+    }
+
+    private func sidebarCountdown(_ interview: ScheduledInterview) -> String {
+        switch ScheduleLogic.countdown(to: interview.startAt, durationMinutes: interview.durationMinutes) {
+        case .inDays(let value): return String(format: L.t("in %d days"), value)
+        case .inHours(let value): return String(format: L.t("in %d hours"), value)
+        case .inMinutes(let value): return String(format: L.t("in %d minutes"), value)
+        case .started: return L.t("In progress")
+        case .elapsed: return L.t("Ended")
+        }
     }
 
     private var isCompact: Bool {
@@ -336,6 +472,7 @@ struct ContentView: View {
     }
 
 }
+
 
 #if os(macOS)
 private struct SidebarVisualEffectView: NSViewRepresentable {

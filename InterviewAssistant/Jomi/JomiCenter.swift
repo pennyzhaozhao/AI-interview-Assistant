@@ -1,0 +1,600 @@
+import Foundation
+import Observation
+import SwiftData
+
+/// App-wide Jomi state: the bundled help/spec files, the unread error (red dot), the chat and whether
+/// an interview is running (Jomi hides). Offline only: nothing here is sent to a model.
+@MainActor
+@Observable
+final class JomiCenter {
+    static let shared = JomiCenter()
+
+    @ObservationIgnored private var cachedAgent: JomiAgent?
+    @ObservationIgnored private var updater: JomiContentUpdater?
+    /// Newer help downloaded while the app runs (observed, so open views pick it up).
+    private var updatedAgent: JomiAgent?
+    @ObservationIgnored private var loadAttempted = false
+    @ObservationIgnored private var moodTask: Task<Void, Never>?
+    @ObservationIgnored private var historyLoaded = false
+    @ObservationIgnored private var feedbackChecked = false
+    @ObservationIgnored private var pendingImportContents: [String: (name: String, text: String)] = [:]
+
+    // Red dot
+    private(set) var unreadErrorCode: String?
+    private(set) var unreadErrorDetail: String?
+    private(set) var feedbackUpdate: String?
+
+    // Hidden while a formal interview window or the mock interview is open.
+    private var interviewWindows = 0
+    var mockInterviewActive = false
+
+    // Chat
+    private(set) var messages: [JomiMessage] = []
+    private(set) var isOpen = false
+    var isExpanded = UserDefaults.standard.bool(forKey: "jomi_expanded") {
+        didSet { UserDefaults.standard.set(isExpanded, forKey: "jomi_expanded") }
+    }
+    private(set) var isThinking = false
+    private var transientMood: JomiMood?
+    var inputText = ""
+    /// The interview the chat is about (string UUID), nil for none.
+    private(set) var linkedInterviewID: String?
+    @ObservationIgnored private var linkInitialized = false
+    /// Whether an AI model is configured (only changes the header label in this version).
+    var hasAI = false
+    /// Bumped whenever a message is added, so the view can scroll to the bottom.
+    private(set) var scrollToken = 0
+
+    // Requests for ContentView / SettingsView (consumed there).
+    var pendingAction: String?
+    var pendingPrepareID: UUID?
+    var pendingSettingsSection: String?
+
+    private init() {}
+
+    var agent: JomiAgent? {
+        if !loadAttempted {
+            loadAttempted = true
+            if let loaded = Self.loadAgent() {
+                cachedAgent = loaded.agent
+                updater = loaded.updater
+            }
+        }
+        return updatedAgent ?? cachedAgent
+    }
+
+    /// Version of the downloaded help in use, or nil for the copy bundled with the app.
+    var contentVersion: String? { updater?.currentVersion }
+
+    /// Fetches newer help from the support Worker (at most every 10 minutes unless forced) and switches to it.
+    /// Only downloads; nothing about the user is sent. Offline or on any error the current help stays.
+    func checkContentUpdate(force: Bool = false) {
+        guard agent != nil, let updater else { return }
+        Task {
+            guard let bundle = await updater.check(force: force) else { return }
+            updatedAgent = Self.makeAgent(bundle)
+        }
+    }
+
+    /// Same host as SupportLogUploader's feedback endpoint; keep them in sync.
+    private static let contentEndpoint = URL(string: "https://interview-assistant-log-upload.zhaopeiyu1507288.workers.dev/v1/jomi/content?format=\(JomiContentPackage.format)")!
+
+    private static var contentDirectory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("InterviewAssistant/Jomi", isDirectory: true)
+    }
+
+    var isHidden: Bool { interviewWindows > 0 || mockInterviewActive || agent == nil }
+    var hasBadge: Bool { unreadErrorCode != nil || feedbackUpdate != nil }
+
+    var mood: JomiMood {
+        if isThinking { return .think }
+        if let transientMood { return transientMood }
+        if !isOpen { return hasBadge ? .oops : .idle }
+        return .listen
+    }
+
+    var chinese: Bool { AppLanguage.current == .chinese }
+
+    func t(_ key: String, _ args: String...) -> String {
+        agent?.bundle.strings.get(key, chinese: chinese, args) ?? key
+    }
+
+    // MARK: - Reports from the rest of the app
+
+    /// Records an error for Jomi to explain. Unknown codes are ignored. Never opens the chat by itself.
+    func report(_ code: String, detail: String? = nil) {
+        guard agent?.bundle.errors.get(code) != nil else { return }
+        unreadErrorDetail = detail
+        unreadErrorCode = code
+    }
+
+    /// Thread-safe entry point for services that are not on the main actor.
+    nonisolated static func post(_ code: String, detail: String? = nil) {
+        Task { @MainActor in JomiCenter.shared.report(code, detail: detail) }
+    }
+
+    /// Reports an AI request failure (cancellations and unknown errors are ignored).
+    nonisolated static func postAIError(_ error: Error) {
+        guard let code = JomiErrorCatalog.code(forAIError: error) else { return }
+        post(code, detail: error.localizedDescription)
+    }
+
+    func beginInterviewWindow() {
+        interviewWindows += 1
+        isOpen = false
+    }
+
+    func endInterviewWindow() {
+        interviewWindows = max(0, interviewWindows - 1)
+    }
+
+    func setMockInterviewActive(_ active: Bool) {
+        mockInterviewActive = active
+        if active { isOpen = false }
+    }
+
+    // MARK: - Linked interview
+
+    /// Follows the home page's current interview (called on launch and when it changes there).
+    func followCurrentInterview(_ id: String?) {
+        let clean = id?.trimmingCharacters(in: .whitespaces)
+        linkedInterviewID = (clean?.isEmpty ?? true) ? nil : clean
+        linkInitialized = true
+    }
+
+    func initializeLink(_ id: String?) {
+        guard !linkInitialized else { return }
+        followCurrentInterview(id)
+    }
+
+    /// The user picked another interview in the header.
+    func selectLink(_ id: String?, title: String?) {
+        guard id != linkedInterviewID else { return }
+        linkedInterviewID = id
+        linkInitialized = true
+        if let title, id != nil {
+            addJomi(JomiMessage(text: t("context.switched", title)))
+        } else {
+            addJomi(JomiMessage(text: t("context.cleared")))
+        }
+    }
+
+    // MARK: - Chat
+
+    func toggle(_ context: JomiContext) {
+        if isOpen { close() } else { open(context) }
+    }
+
+    func open(_ context: JomiContext) {
+        guard let agent else { return }
+        loadHistoryIfNeeded()
+        checkContentUpdate()
+        isOpen = true
+        if let code = unreadErrorCode {
+            var explanation = agent.explainError(code, detail: unreadErrorDetail, context)
+            explanation.text = t("welcome.error") + "\n\n" + explanation.text
+            addJomi(explanation)
+            markErrorRead()
+        }
+        if let update = feedbackUpdate {
+            addJomi(JomiMessage(text: update, actions: ["open_settings:feedback"]))
+            feedbackUpdate = nil
+        }
+        if messages.isEmpty { addJomi(agent.welcome(context)) }
+        scrollToken += 1
+    }
+
+    func close() { isOpen = false }
+
+    func markErrorRead() {
+        unreadErrorCode = nil
+        unreadErrorDetail = nil
+    }
+
+    func newChat(_ context: JomiContext) {
+        guard let agent else { return }
+        messages.removeAll()
+        addJomi(JomiMessage(text: t("cleared")))
+        addJomi(agent.welcome(context))
+    }
+
+    func send(_ text: String, modelContext: ModelContext? = nil, _ context: JomiContext) {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, !isThinking, let agent else { return }
+        if !isOpen { open(context) }
+        inputText = ""
+        add(.user(clean))
+        isThinking = true
+        Task {
+            let intent = agent.bundle.intents.route(clean, hasUnreadError: context.unreadErrorCode != nil)
+            if context.hasAI, intent.id == "ai_add_interview", let modelContext {
+                await draftInterview(clean, context: context, modelContext: modelContext)
+                return
+            }
+            if context.hasAI, intent.id == "ai_company_info", let modelContext {
+                await draftCompanyInfo(clean, modelContext: modelContext)
+                return
+            }
+            // A short beat so the reply reads as an answer, not an echo.
+            try? await Task.sleep(for: .milliseconds(260))
+            let reply = await Task.detached(priority: .userInitiated) { agent.respond(clean, context) }.value
+            isThinking = false
+            addJomi(reply)
+        }
+    }
+
+    private func draftCompanyInfo(_ source: String, modelContext: ModelContext) async {
+        guard let id = linkedInterviewID.flatMap(UUID.init(uuidString:)),
+              let interview = try? modelContext.fetch(FetchDescriptor<ScheduledInterview>()).first(where: { $0.id == id }) else {
+            addJomi(JomiMessage(text: t("prepare.none"))); isThinking = false; return
+        }
+        let combined = source + "\n" + interview.jobDescription
+        guard let match = combined.range(of: #"https?://[^\s<>()]+"#, options: .regularExpression),
+              let url = JomiPhase3.explicitHTTPSURL(String(combined[match])) else {
+            addJomi(JomiMessage(text: t("company.websiteNeeded"))); isThinking = false; return
+        }
+        do {
+            let markdown = try await WebsiteResearchService.researchCompany(
+                from: url, config: AIService.config(from: modelContext),
+                answerLanguage: AppLanguage.current == .chinese ? .chinese : .english)
+            addJomi(JomiMessage(text: t("company.source", url), card: JomiCard(
+                kind: .companyInfo, interviewId: id.uuidString, interviewTitle: "\(interview.company) · \(interview.role)",
+                companyInfoMarkdown: markdown, sourceURL: url), mood: JomiMood.listen.rawValue))
+        } catch {
+            addJomi(JomiMessage(text: error.localizedDescription, mood: JomiMood.oops.rawValue))
+        }
+        isThinking = false
+    }
+
+    private func draftInterview(_ source: String, context: JomiContext, modelContext: ModelContext) async {
+        do {
+            let bases = (try? modelContext.fetch(FetchDescriptor<KnowledgeBase>())) ?? []
+            let summaries = bases.map { JomiKnowledgeSummary(id: $0.id.uuidString, name: $0.name, description: $0.desc) }
+            let config = AIService.config(from: modelContext)
+            let raw = try await AIService.callAIModel(
+                config: config,
+                systemPrompt: JomiPhase3.interviewSystemPrompt(now: .now, timeZone: .current, knowledgeBases: summaries),
+                question: String(source.prefix(30_000)), maxTokens: 1400)
+            let draft = try JomiPhase3.parseInterview(raw, validKnowledgeBaseIDs: Set(summaries.map(\.id)))
+            let interviews = (try? modelContext.fetch(FetchDescriptor<ScheduledInterview>())) ?? []
+            let conflict = draft.parsedStartAt.map { ScheduleLogic.hasConflict(start: $0, interviews: interviews) } ?? false
+            let text = draft.canCreate ? t("interview.draftTitle") : t("interview.invalid")
+            addJomi(JomiMessage(text: text, card: JomiCard(kind: .interview, interviewDraft: draft, hasConflict: conflict), mood: JomiMood.listen.rawValue))
+        } catch {
+            addJomi(JomiMessage(text: t("interview.parseFailed", error.localizedDescription), mood: JomiMood.oops.rawValue))
+        }
+        isThinking = false
+    }
+
+    func showArticle(id: String, label: String, _ context: JomiContext) {
+        add(.user(label))
+        if let message = agent?.article(id: id, context) { addJomi(message) }
+    }
+
+    func choose(_ suggestion: JomiSuggestion, _ context: JomiContext) {
+        if let id = suggestion.articleId {
+            showArticle(id: id, label: suggestion.label, context)
+        } else if let query = suggestion.query {
+            send(query, context)
+        }
+    }
+
+    func run(_ action: String, from message: JomiMessage, _ context: JomiContext) {
+        switch action {
+        case "feedback_draft", "feedback_report":
+            if let agent { addJomi(agent.feedbackDraft(message.feedbackPrefill ?? "", context)) }
+        default:
+            pendingAction = action
+        }
+    }
+
+    // MARK: - Cards
+
+    func updateCard(_ messageID: String, _ change: (inout JomiCard) -> Void) {
+        guard let index = messages.firstIndex(where: { $0.id == messageID }), var card = messages[index].card else { return }
+        change(&card)
+        messages[index].card = card
+        save()
+    }
+
+    func submitFeedback(_ messageID: String) {
+        guard let card = messages.first(where: { $0.id == messageID })?.card, card.state == .draft || card.state == .failed else { return }
+        guard !card.issue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            addJomi(JomiMessage(text: t("feedback.empty")))
+            return
+        }
+        #if os(macOS)
+        updateCard(messageID) { $0.state = .sending }
+        Task {
+            do {
+                // Only here, after the user clicked "Send", does anything leave the device.
+                let record = try await SupportLogUploader.submitFeedback(issue: card.issue, includeLogs: card.includeLogs)
+                updateCard(messageID) {
+                    $0.state = .sent
+                    $0.resultCode = record.code
+                }
+                addJomi(JomiMessage(text: t("feedback.sent", "`" + record.code + "`"), actions: ["open_settings:feedback"], mood: JomiMood.success.rawValue))
+            } catch {
+                updateCard(messageID) { $0.state = .failed }
+                addJomi(JomiMessage(text: t("feedback.failed", error.localizedDescription), mood: JomiMood.oops.rawValue))
+            }
+        }
+        #else
+        pendingAction = "open_settings:feedback"
+        #endif
+    }
+
+    func cancelCard(_ messageID: String) {
+        updateCard(messageID) { $0.state = .cancelled }
+        addJomi(JomiMessage(text: t("feedback.cancelled")))
+    }
+
+    func confirmPrepare(_ messageID: String, validIDs: Set<UUID>) {
+        guard let card = messages.first(where: { $0.id == messageID })?.card,
+              let id = card.interviewId.flatMap(UUID.init(uuidString:)), validIDs.contains(id) else {
+            updateCard(messageID) { $0.state = .cancelled }
+            return
+        }
+        updateCard(messageID) { $0.state = .done }
+        pendingPrepareID = id
+        addJomi(JomiMessage(text: t("prepare.done", card.interviewTitle ?? ""), mood: JomiMood.success.rawValue))
+    }
+
+    func confirmInterview(_ messageID: String, modelContext: ModelContext) {
+        guard let card = messages.first(where: { $0.id == messageID })?.card,
+              card.state == .draft, let draft = card.interviewDraft,
+              draft.canCreate, let start = draft.parsedStartAt else { return }
+        let ids = draft.recommendedKnowledgeBaseIDs.compactMap(UUID.init(uuidString:))
+        let interview = ScheduledInterview(
+            company: draft.company, role: draft.role, round: draft.round, startAt: start,
+            mode: draft.mode == "offline" ? .offline : .online, location: draft.location,
+            knowledgeBaseIds: ids, jobDescription: draft.jobDescription,
+            calendarSyncEnabled: card.calendarSync, createdBy: .jomi)
+        modelContext.insert(interview)
+        do {
+            try modelContext.save()
+            UserDefaults.standard.set(interview.id.uuidString, forKey: AppPreferenceKey.currentScheduledInterviewId)
+            followCurrentInterview(interview.id.uuidString)
+            updateCard(messageID) { $0.state = .done }
+            addJomi(JomiMessage(text: t("interview.created"), actions: ["open_page:schedule", "open_page:interview"], mood: JomiMood.success.rawValue))
+            if card.calendarSync {
+                let bases = (try? modelContext.fetch(FetchDescriptor<KnowledgeBase>())) ?? []
+                let names = bases.filter { ids.contains($0.id) }.map(\.name)
+                Task { try? await CalendarSyncService.shared.sync(interview, knowledgeBaseNames: names); try? modelContext.save() }
+            }
+        } catch {
+            modelContext.delete(interview)
+            updateCard(messageID) { $0.state = .failed }
+            addJomi(JomiMessage(text: error.localizedDescription, mood: JomiMood.oops.rawValue))
+        }
+    }
+
+    func confirmCompanyInfo(_ messageID: String, modelContext: ModelContext) {
+        guard let card = messages.first(where: { $0.id == messageID })?.card,
+              card.state == .draft, let id = card.interviewId.flatMap(UUID.init(uuidString:)),
+              let markdown = card.companyInfoMarkdown, let source = card.sourceURL,
+              let interview = try? modelContext.fetch(FetchDescriptor<ScheduledInterview>()).first(where: { $0.id == id }) else { return }
+        interview.companyInfo = markdown + "\n\n" + t("company.source", source)
+        interview.updatedAt = .now
+        try? modelContext.save()
+        updateCard(messageID) { $0.state = .done }
+        addJomi(JomiMessage(text: t("company.saved"), mood: JomiMood.success.rawValue))
+    }
+
+    func planKnowledgeImport(_ urls: [URL], modelContext: ModelContext) async {
+        guard !urls.isEmpty else { return }
+        isThinking = true
+        defer { isThinking = false }
+        do {
+            var previews: [JomiImportFilePreview] = []
+            var contents: [String: (name: String, text: String)] = [:]
+            for url in urls {
+                let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }
+                let text = try DocumentTextImporter.extractText(from: url, maxCharacters: 200_000)
+                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+                let id = UUID().uuidString
+                let name = url.lastPathComponent
+                previews.append(.init(id: id, fileName: name, excerpt: String(text.prefix(1500))))
+                contents[id] = (name, text)
+            }
+            guard !previews.isEmpty else { throw NSError(domain: "JomiPhase3", code: 2, userInfo: [NSLocalizedDescriptionKey: L.t("No readable text was found in this file.")]) }
+            let bases = (try? modelContext.fetch(FetchDescriptor<KnowledgeBase>())) ?? []
+            let summaries = bases.map { JomiKnowledgeSummary(id: $0.id.uuidString, name: $0.name, description: $0.desc) }
+            let raw = try await AIService.callAIModel(config: AIService.config(from: modelContext),
+                systemPrompt: JomiPhase3.importSystemPrompt(knowledgeBases: summaries),
+                question: JomiPhase3.filePrompt(previews), maxTokens: 1600)
+            let plan = try JomiPhase3.parseImportPlan(raw, files: previews, validKnowledgeBaseIDs: Set(summaries.map(\.id)))
+            pendingImportContents.merge(contents) { _, new in new }
+            addJomi(JomiMessage(text: t("kb.localNotice"), card: JomiCard(kind: .kbImport, importFiles: previews, importPlan: plan), mood: JomiMood.listen.rawValue))
+        } catch {
+            addJomi(JomiMessage(text: error.localizedDescription, mood: JomiMood.oops.rawValue))
+        }
+    }
+
+    func confirmKnowledgeImport(_ messageID: String, modelContext: ModelContext) {
+        guard let card = messages.first(where: { $0.id == messageID })?.card, card.state == .draft,
+              let plan = card.importPlan else { return }
+        let existing = (try? modelContext.fetch(FetchDescriptor<KnowledgeBase>())) ?? []
+        var byID = Dictionary(uniqueKeysWithValues: existing.map { ($0.id.uuidString, $0) })
+        var resumes: [(KnowledgeEntry, KnowledgeBase)] = []
+        for item in plan.assignments {
+            guard let content = pendingImportContents[item.fileID] else { continue }
+            let base: KnowledgeBase
+            if let id = item.targetKnowledgeBaseID, let found = byID[id] { base = found }
+            else {
+                base = KnowledgeBase(name: item.newKnowledgeBaseName ?? L.t("Knowledge Base"), desc: item.summary)
+                modelContext.insert(base); byID[base.id.uuidString] = base
+            }
+            let entry = KnowledgeEntry(title: content.name, content: content.text, source: "file:\(content.name)", isEnabled: true, knowledgeBase: base)
+            entry.kindRaw = KnowledgeAssistant.looksLikeResume(fileName: content.name, text: content.text) ? KnowledgeEntryKind.resume : KnowledgeEntryKind.material
+            modelContext.insert(entry); base.entries.append(entry); base.updatedAt = .now
+            if entry.kindRaw == KnowledgeEntryKind.resume { resumes.append((entry, base)) }
+            pendingImportContents[item.fileID] = nil
+            if plan.bindToCurrentInterview, let interviewID = linkedInterviewID.flatMap(UUID.init(uuidString:)),
+               let interview = try? modelContext.fetch(FetchDescriptor<ScheduledInterview>()).first(where: { $0.id == interviewID }),
+               !interview.knowledgeBaseIds.contains(base.id) { interview.knowledgeBaseIds.append(base.id) }
+        }
+        do {
+            try modelContext.save(); updateCard(messageID) { $0.state = .done }
+            addJomi(JomiMessage(text: "✅ " + t("kb.confirmImport"), actions: ["open_page:knowledge"], mood: JomiMood.success.rawValue))
+            let config = AIService.config(from: modelContext)
+            for (entry, base) in resumes { Task { await enrichImportedResume(entry, base: base, config: config, modelContext: modelContext) } }
+        } catch {
+            updateCard(messageID) { $0.state = .failed }; addJomi(JomiMessage(text: error.localizedDescription, mood: JomiMood.oops.rawValue))
+        }
+    }
+
+    private func enrichImportedResume(_ entry: KnowledgeEntry, base: KnowledgeBase, config: APIConfig, modelContext: ModelContext) async {
+        guard let markdown = try? await KnowledgeAssistant.resumeToMarkdown(entry.content, config: config) else { return }
+        entry.content = markdown
+        if let digest = try? await KnowledgeAssistant.digestResume(markdown, config: config) {
+            entry.summary = digest.summary; base.skills = KnowledgeAssistant.normalizeSkills(base.skills + digest.skills)
+            for project in digest.projects where GitHubProjectImporter.isGitHubURL(project.url) {
+                guard !base.entries.contains(where: { KnowledgeAssistant.sameURL($0.source, project.url) }),
+                      let info = try? await GitHubProjectImporter.fetch(project.url).first else { continue }
+                let projectEntry = KnowledgeEntry(title: info.name, content: GitHubProjectImporter.buildContent(info), source: info.url, knowledgeBase: base)
+                projectEntry.kindRaw = KnowledgeEntryKind.project; projectEntry.meta = GitHubProjectImporter.buildMeta(info)
+                if let summary = try? await KnowledgeAssistant.summarizeProject(name: info.name, readme: info.readme, description: info.description, config: config) { projectEntry.summary = summary }
+                modelContext.insert(projectEntry); base.entries.append(projectEntry)
+            }
+        }
+        entry.updatedAt = .now; base.updatedAt = .now; try? modelContext.save()
+    }
+
+    // MARK: - Feedback status
+
+    /// Feedback records as Jomi may see them (code, status, issue; no logs).
+    static func feedbackInfo() -> [JomiFeedbackInfo] {
+        #if os(macOS)
+        return SupportLogUploader.history().map {
+            JomiFeedbackInfo(code: $0.code, status: $0.status.rawValue, issue: $0.issue, updatedAt: $0.updatedAt)
+        }
+        #else
+        return []
+        #endif
+    }
+
+    /// Checks submitted feedback once per launch; a status change shows the red dot.
+    func checkFeedbackUpdates() {
+        #if os(macOS)
+        guard !feedbackChecked else { return }
+        feedbackChecked = true
+        let before = Dictionary(SupportLogUploader.history().map { ($0.code, $0.status) }, uniquingKeysWith: { first, _ in first })
+        guard !before.isEmpty else { return }
+        Task {
+            let after = await SupportLogUploader.refreshHistory()
+            guard let changed = after.first(where: { record in before[record.code].map { $0 != record.status } ?? false }),
+                  let agent else { return }
+            feedbackUpdate = agent.t("feedback.status.updated", chinese, changed.code, agent.statusLabel(changed.status.rawValue, chinese: chinese))
+        }
+        #endif
+    }
+
+    // MARK: - Messages
+
+    private func addJomi(_ message: JomiMessage) {
+        add(message)
+        let mood = JomiMood(rawValue: message.mood) ?? .speak
+        flash(mood == .speak || mood == .listen ? .speak : mood)
+    }
+
+    private func add(_ message: JomiMessage) {
+        messages.append(message)
+        if messages.count > JomiConversationStore.limit { messages.removeFirst(messages.count - JomiConversationStore.limit) }
+        save()
+        scrollToken += 1
+    }
+
+    private func flash(_ mood: JomiMood) {
+        transientMood = mood
+        moodTask?.cancel()
+        moodTask = Task {
+            try? await Task.sleep(for: .seconds(1.6))
+            guard !Task.isCancelled else { return }
+            transientMood = nil
+        }
+    }
+
+    private var conversationURL: URL {
+        DataStorageManager.currentStoreURL.deletingLastPathComponent().appendingPathComponent("jomi-chat.json")
+    }
+
+    private func loadHistoryIfNeeded() {
+        guard !historyLoaded else { return }
+        historyLoaded = true
+        messages = JomiConversationStore.load(conversationURL)
+        checkFeedbackUpdates()
+    }
+
+    private func save() {
+        guard historyLoaded else { return }
+        JomiConversationStore.save(conversationURL, messages)
+    }
+
+    // MARK: - Loading
+
+    /// shared/help and shared/jomi are copied into the app bundle as folder references (help/, jomi/).
+    /// The bundled help, replaced by help downloaded on an earlier run when it is still compatible with this version.
+    private static func loadAgent() -> (agent: JomiAgent, updater: JomiContentUpdater)? {
+        guard let resources = Bundle.main.resourceURL else { return nil }
+        do {
+            let bundled = try JomiBundle.load(from: resources)
+            guard !bundled.helpZh.isEmpty, !bundled.helpEn.isEmpty else {
+                NSLog("[Jomi] no help articles in the app bundle")
+                return nil
+            }
+            let updater = JomiContentUpdater(endpoint: contentEndpoint, cacheDirectory: contentDirectory, bundled: bundled)
+            return (makeAgent(updater.loadCached() ?? bundled), updater)
+        } catch {
+            NSLog("[Jomi] could not load the help bundle: %@", error.localizedDescription)
+            return nil
+        }
+    }
+
+    private static func makeAgent(_ bundle: JomiBundle) -> JomiAgent {
+        JomiAgent(bundle: bundle) { texts, asQueries in
+            LocalRAGService.sharedCoordinator.value?.embedTexts(texts, asQueries: asQueries)
+        }
+    }
+}
+
+/// Builds what Jomi may know when answering: language, upcoming interviews, feedback status.
+/// Never API keys, logs or knowledge-base content.
+@MainActor
+enum JomiContextBuilder {
+    static func title(_ item: ScheduledInterview) -> String {
+        [item.company, item.role, item.round]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+
+    /// Pending interviews from two hours ago on, soonest first.
+    static func upcoming(_ interviews: [ScheduledInterview], now: Date = .now) -> [ScheduledInterview] {
+        interviews
+            .filter { $0.status == .pending && $0.startAt >= now.addingTimeInterval(-2 * 3600) }
+            .sorted { $0.startAt < $1.startAt }
+    }
+
+    static func make(interviews: [ScheduledInterview], center: JomiCenter) -> JomiContext {
+        let now = Date()
+        let upcoming = upcoming(interviews, now: now).map {
+            JomiInterviewInfo(id: $0.id.uuidString, title: title($0), startAt: $0.startAt)
+        }
+        let linked = center.linkedInterviewID.flatMap { id in
+            upcoming.first { $0.id.caseInsensitiveCompare(id) == .orderedSame }
+        }
+        var context = JomiContext()
+        context.chinese = center.chinese
+        context.hasAI = center.hasAI
+        context.unreadErrorCode = center.unreadErrorCode
+        context.unreadErrorDetail = center.unreadErrorDetail
+        context.linked = linked
+        context.upcoming = upcoming
+        context.feedback = JomiCenter.feedbackInfo()
+        context.now = now
+        return context
+    }
+}

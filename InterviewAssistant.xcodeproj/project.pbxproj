@@ -65,6 +65,17 @@
 		AA00000000000000000009A7 /* LocalRAGService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000009B7 /* LocalRAGService.swift */; };
 		BB0000000000000000000002 /* LocalRAGTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000102 /* LocalRAGTests.swift */; };
 		BB0000000000000000000003 /* RemoteControlTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000103 /* RemoteControlTests.swift */; };
+		AA0000000000000000000036 /* ScheduleLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000136 /* ScheduleLogic.swift */; };
+		AA0000000000000000000037 /* ICalendarExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000137 /* ICalendarExporter.swift */; };
+		BB0000000000000000000004 /* ScheduleLogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000104 /* ScheduleLogicTests.swift */; };
+		AA00000000000000000000A0 /* JomiCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000001A0 /* JomiCore.swift */; };
+		A30000000000000000000001 /* JomiPhase3.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000002 /* JomiPhase3.swift */; };
+		AA00000000000000000000A1 /* JomiCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000001A1 /* JomiCenter.swift */; };
+		AA00000000000000000000A2 /* JomiOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000001A2 /* JomiOverlay.swift */; };
+		AA00000000000000000000A3 /* help in Resources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000001A3 /* help */; };
+		AA00000000000000000000A4 /* jomi in Resources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000001A4 /* jomi */; };
+		AA0000000000000000000038 /* ScheduleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000138 /* ScheduleView.swift */; };
+		AA0000000000000000000039 /* CalendarSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000139 /* CalendarSyncService.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -139,6 +150,17 @@
 		AA00000000000000000009C0 /* LocalRAG-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "LocalRAG-Bridging-Header.h"; sourceTree = "<group>"; };
 		BB0000000000000000000102 /* LocalRAGTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalRAGTests.swift; sourceTree = "<group>"; };
 		BB0000000000000000000103 /* RemoteControlTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteControlTests.swift; sourceTree = "<group>"; };
+		AA0000000000000000000136 /* ScheduleLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleLogic.swift; sourceTree = "<group>"; };
+		AA0000000000000000000137 /* ICalendarExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ICalendarExporter.swift; sourceTree = "<group>"; };
+		BB0000000000000000000104 /* ScheduleLogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleLogicTests.swift; sourceTree = "<group>"; };
+		AA00000000000000000001A0 /* JomiCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JomiCore.swift; sourceTree = "<group>"; };
+		A30000000000000000000002 /* JomiPhase3.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JomiPhase3.swift; sourceTree = "<group>"; };
+		AA00000000000000000001A1 /* JomiCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JomiCenter.swift; sourceTree = "<group>"; };
+		AA00000000000000000001A2 /* JomiOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JomiOverlay.swift; sourceTree = "<group>"; };
+		AA00000000000000000001A3 /* help */ = {isa = PBXFileReference; lastKnownFileType = folder; name = help; path = shared/help; sourceTree = SOURCE_ROOT; };
+		AA00000000000000000001A4 /* jomi */ = {isa = PBXFileReference; lastKnownFileType = folder; name = jomi; path = shared/jomi; sourceTree = SOURCE_ROOT; };
+		AA0000000000000000000138 /* ScheduleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleView.swift; sourceTree = "<group>"; };
+		AA0000000000000000000139 /* CalendarSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarSyncService.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -181,6 +203,8 @@
 				AA0000000000000000000405 /* Setup */,
 				AA0000000000000000000406 /* KnowledgeBase */,
 				AA0000000000000000000407 /* History */,
+				AA0000000000000000000412 /* Schedule */,
+				AA0000000000000000000413 /* Jomi */,
 				AA0000000000000000000411 /* MockInterview */,
 				AA0000000000000000000408 /* Settings */,
 				AA0000000000000000000410 /* Resources */,
@@ -322,12 +346,37 @@
 			path = MockInterview;
 			sourceTree = "<group>";
 		};
+		AA0000000000000000000413 /* Jomi */ = {
+			isa = PBXGroup;
+			children = (
+				AA00000000000000000001A0 /* JomiCore.swift */,
+				A30000000000000000000002 /* JomiPhase3.swift */,
+				AA00000000000000000001A1 /* JomiCenter.swift */,
+				AA00000000000000000001A2 /* JomiOverlay.swift */,
+				AA00000000000000000001A3 /* help */,
+				AA00000000000000000001A4 /* jomi */,
+			);
+			path = Jomi;
+			sourceTree = "<group>";
+		};
+		AA0000000000000000000412 /* Schedule */ = {
+			isa = PBXGroup;
+			children = (
+				AA0000000000000000000136 /* ScheduleLogic.swift */,
+				AA0000000000000000000137 /* ICalendarExporter.swift */,
+				AA0000000000000000000138 /* ScheduleView.swift */,
+				AA0000000000000000000139 /* CalendarSyncService.swift */,
+			);
+			path = Schedule;
+			sourceTree = "<group>";
+		};
 		BB0000000000000000000400 /* InterviewAssistantTests */ = {
 			isa = PBXGroup;
 			children = (
 				BB0000000000000000000101 /* SpeechProtectionTests.swift */,
 				BB0000000000000000000102 /* LocalRAGTests.swift */,
 				BB0000000000000000000103 /* RemoteControlTests.swift */,
+				BB0000000000000000000104 /* ScheduleLogicTests.swift */,
 			);
 			path = InterviewAssistantTests;
 			sourceTree = "<group>";
@@ -424,6 +473,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				AA0000000000000000000016 /* Assets.xcassets in Resources */,
+				AA00000000000000000000A3 /* help in Resources */,
+				AA00000000000000000000A4 /* jomi in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -528,6 +579,14 @@
 				AA000000000000000000002F /* UpdateChecker.swift in Sources */,
 				AA0000000000000000000031 /* SupportLogUploader.swift in Sources */,
 				AA0000000000000000000F01 /* PreparedAnswers.swift in Sources */,
+				AA0000000000000000000036 /* ScheduleLogic.swift in Sources */,
+				AA0000000000000000000037 /* ICalendarExporter.swift in Sources */,
+				AA0000000000000000000038 /* ScheduleView.swift in Sources */,
+				AA00000000000000000000A0 /* JomiCore.swift in Sources */,
+				A30000000000000000000001 /* JomiPhase3.swift in Sources */,
+				AA00000000000000000000A1 /* JomiCenter.swift in Sources */,
+				AA00000000000000000000A2 /* JomiOverlay.swift in Sources */,
+				AA0000000000000000000039 /* CalendarSyncService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -538,6 +597,7 @@
 				BB0000000000000000000001 /* SpeechProtectionTests.swift in Sources */,
 				BB0000000000000000000002 /* LocalRAGTests.swift in Sources */,
 				BB0000000000000000000003 /* RemoteControlTests.swift in Sources */,
+				BB0000000000000000000004 /* ScheduleLogicTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

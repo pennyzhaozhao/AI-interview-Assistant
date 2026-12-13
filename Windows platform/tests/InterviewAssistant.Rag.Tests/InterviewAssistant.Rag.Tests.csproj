@@ -24,6 +24,9 @@
     <Compile Include="..\..\src\InterviewAssistant.App\Services\QuestionBankService.cs" Link="AppSources\QuestionBankService.cs" />
     <Compile Include="..\..\src\InterviewAssistant.App\Services\PreparedAnswers.cs" Link="AppSources\PreparedAnswers.cs" />
     <Compile Include="..\..\src\InterviewAssistant.App\Services\RagPromptContext.cs" Link="AppSources\RagPromptContext.cs" />
+    <Compile Include="..\..\src\InterviewAssistant.App\Services\ScheduleLogic.cs" Link="AppSources\ScheduleLogic.cs" />
+    <Compile Include="..\..\src\InterviewAssistant.App\Services\ICalendarExporter.cs" Link="AppSources\ICalendarExporter.cs" />
+    <Compile Include="..\..\src\InterviewAssistant.App\Services\Jomi\*.cs" Link="AppSources\Jomi\%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <None Include="TestData\**\*" CopyToOutputDirectory="PreserveNewest" />

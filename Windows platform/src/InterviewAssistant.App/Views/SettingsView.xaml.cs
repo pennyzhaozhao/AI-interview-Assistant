@@ -31,6 +31,22 @@ public partial class SettingsView : UserControl
         Unloaded += (_, _) => ClosePrompterThemePreview();
     }
 
+    /// <summary>Opens a sub page for Jomi: api, shortcuts, feedback or about; anything else shows the main list.</summary>
+    public void OpenSection(string section)
+    {
+        foreach (var panel in new FrameworkElement[] { PrompterThemePanel, FeedbackPanel, ApiConfigPanel, VoicesPanel, ShortcutsPanel, AboutPanel, PolicyPanel })
+            panel.Visibility = Visibility.Collapsed;
+        ClosePrompterThemePreview();
+        SettingsRootPanel.Visibility = Visibility.Visible;
+        switch (section)
+        {
+            case "api": OpenApiConfig_Click(this, new RoutedEventArgs()); break;
+            case "shortcuts": ShowShortcuts_Click(this, null!); break;
+            case "feedback": ShowFeedbackHistory_Click(this, new RoutedEventArgs()); break;
+            case "about": ShowAbout_Click(this, null!); break;
+        }
+    }
+
     // ───────────────────────── Keyboard shortcuts ─────────────────────────
 
     private void ShowShortcuts_Click(object sender, MouseButtonEventArgs e)
@@ -384,8 +400,13 @@ public partial class SettingsView : UserControl
         UpdatePrompterThemeControls();
         BuildFeedbackHistory();
         _isLoadingPassword = false;
+        if (viewModel.TakeRequestedSection() is { } section) OpenSection(section);
         if (ReferenceEquals(_subscribedViewModel, viewModel)) return;
         _subscribedViewModel = viewModel;
+        viewModel.SectionRequested += () =>
+        {
+            if (IsLoaded && viewModel.TakeRequestedSection() is { } requested) OpenSection(requested);
+        };
         viewModel.PropertyChanged += (_, args) =>
         {
             _isLoadingPassword = true;
@@ -491,12 +512,10 @@ public partial class SettingsView : UserControl
     private async void ClearLocalData_Click(object sender, RoutedEventArgs e)
     {
         if (DataContext is not ViewModels.SettingsViewModel viewModel) return;
-        var result = MessageBox.Show(
-            "This removes interview drafts, history and knowledge bases from this device. API credentials and preferences are kept.",
-            "Clear local data?",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
-        if (result == MessageBoxResult.Yes)
+        var confirmed = Windows.AppDialog.Show(Window.GetWindow(this), LocalizationManager.Text("Clear Local Data"),
+            LocalizationManager.Text("This removes interview drafts, history and knowledge bases from this device. API credentials and preferences are kept."),
+            Windows.DialogTone.Danger, LocalizationManager.Text("Clear all data"), LocalizationManager.Text("Cancel"), destructive: true);
+        if (confirmed)
         {
             await viewModel.ClearLocalDataAsync();
             ThemeManager.Apply(viewModel.Theme.ToLowerInvariant(), animate: true);

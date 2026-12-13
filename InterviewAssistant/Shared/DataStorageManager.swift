@@ -17,6 +17,7 @@ enum DataStorageManager {
             KnowledgeBase.self,
             KnowledgeEntry.self,
             InterviewSession.self,
+            ScheduledInterview.self,
             ConversationTurn.self,
             AppSetting.self
         ])
@@ -140,7 +141,8 @@ enum DataStorageManager {
                 improvementsText: sourceSession.improvementsText,
                 startedAt: sourceSession.startedAt,
                 endedAt: sourceSession.endedAt,
-                updatedAt: sourceSession.updatedAt
+                updatedAt: sourceSession.updatedAt,
+                scheduledInterviewId: sourceSession.scheduledInterviewId
             )
             targetContext.insert(targetSession)
             for sourceTurn in sourceSession.turns {
@@ -158,6 +160,17 @@ enum DataStorageManager {
                 )
                 targetContext.insert(targetTurn)
             }
+        }
+
+        for source in try sourceContext.fetch(FetchDescriptor<ScheduledInterview>()) {
+            targetContext.insert(ScheduledInterview(id: source.id, company: source.company, role: source.role,
+                round: source.round, startAt: source.startAt, durationMinutes: source.durationMinutes,
+                mode: source.mode, location: source.location, status: source.status,
+                knowledgeBaseIds: source.knowledgeBaseIds, jobDescription: source.jobDescription,
+                companyInfo: source.companyInfo, notes: source.notes,
+                calendarSyncEnabled: source.calendarSyncEnabled, calendarEventId: source.calendarEventId,
+                createdBy: ScheduledInterviewCreator(rawValue: source.createdByRaw) ?? .user,
+                createdAt: source.createdAt, updatedAt: source.updatedAt))
         }
 
         for sourceSetting in try sourceContext.fetch(FetchDescriptor<AppSetting>()) {
@@ -179,6 +192,7 @@ enum DataStorageManager {
 
     @MainActor
     static func deleteUserContent(in context: ModelContext) throws {
+        for interview in try context.fetch(FetchDescriptor<ScheduledInterview>()) { context.delete(interview) }
         for session in try context.fetch(FetchDescriptor<InterviewSession>()) {
             context.delete(session)
         }

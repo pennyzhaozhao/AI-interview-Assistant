@@ -10,6 +10,14 @@ struct KnowledgePromptContext: Sendable {
     static let empty = KnowledgePromptContext(coreProfile: "", retrievedKnowledge: "", retrieval: .empty(.none))
 }
 
+/// Thread-safe holder for the index coordinator (Jomi reads it from background tasks).
+final class RAGCoordinatorBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var coordinator: KnowledgeIndexCoordinator?
+    func set(_ value: KnowledgeIndexCoordinator?) { lock.lock(); coordinator = value; lock.unlock() }
+    var value: KnowledgeIndexCoordinator? { lock.lock(); defer { lock.unlock() }; return coordinator }
+}
+
 /// Connects the local RAG index to SwiftData. The knowledge bases stay the single source of truth: the index only
 /// reads snapshots of them (taken on the main actor), re-syncs after every save (debounced), and is stored as derived
 /// data next to the app's data store. Retrieval and embedding run off the main actor; nothing here uses the network.
@@ -26,6 +34,9 @@ final class LocalRAGService {
     @ObservationIgnored private var saveObserver: NSObjectProtocol?
 
     private init() {}
+
+    /// The coordinator, readable from any thread (Jomi embeds help questions off the main actor).
+    nonisolated static let sharedCoordinator = RAGCoordinatorBox()
 
     /// Folders searched for model_quantized.onnx + tokenizer.json (bundled with the app first).
     static var modelDirectories: [URL] {
@@ -59,6 +70,7 @@ final class LocalRAGService {
             }
             coordinator.start()
             self.coordinator = coordinator
+            Self.sharedCoordinator.set(coordinator)
         }
         if saveObserver == nil {
             saveObserver = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: .main) { _ in

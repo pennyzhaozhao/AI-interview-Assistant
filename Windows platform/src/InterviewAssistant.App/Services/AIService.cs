@@ -24,12 +24,44 @@ public sealed class AIService
         _httpClient.Timeout = TimeSpan.FromSeconds(120);
     }
 
-    public async Task<string> CompleteAsync(
+    /// <summary>
+    /// Raised when a model request made for the user fails (not cancellations, not connection tests).
+    /// Jomi turns it into an error explanation; the exception is still thrown to the caller.
+    /// </summary>
+    public static event Action<Exception, bool>? RequestFailed;
+
+    private static async Task<T> Observed<T>(Func<Task<T>> request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await request();
+        }
+        catch (Exception error) when (Notify(error, cancellationToken.IsCancellationRequested))
+        {
+            throw;   // unreachable: Notify returns false so the original exception propagates untouched
+        }
+    }
+
+    private static bool Notify(Exception error, bool cancelledByCaller)
+    {
+        try { RequestFailed?.Invoke(error, cancelledByCaller); } catch { /* observers must never change the request outcome */ }
+        return false;
+    }
+
+    public Task<string> CompleteAsync(
         AIConfig config,
         string systemPrompt,
         string question,
         int maxTokens = 900,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        Observed(() => CompleteCoreAsync(config, systemPrompt, question, maxTokens, cancellationToken), cancellationToken);
+
+    private async Task<string> CompleteCoreAsync(
+        AIConfig config,
+        string systemPrompt,
+        string question,
+        int maxTokens,
+        CancellationToken cancellationToken)
     {
         Validate(config);
         return config.Provider switch
@@ -45,13 +77,22 @@ public sealed class AIService
     /// compatible SSE endpoint still complete normally and publish once, so callers can use one
     /// code path for every provider.
     /// </summary>
-    public async Task<string> StreamAsync(
+    public Task<string> StreamAsync(
         AIConfig config,
         string systemPrompt,
         string question,
         Action<string> onUpdate,
         int maxTokens = 900,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        Observed(() => StreamCoreAsync(config, systemPrompt, question, onUpdate, maxTokens, cancellationToken), cancellationToken);
+
+    private async Task<string> StreamCoreAsync(
+        AIConfig config,
+        string systemPrompt,
+        string question,
+        Action<string> onUpdate,
+        int maxTokens,
+        CancellationToken cancellationToken)
     {
         Validate(config);
         if (config.Provider == AIProvider.Gemini)
@@ -67,13 +108,20 @@ public sealed class AIService
     }
 
     public Task<string> TestConnectionAsync(AIConfig config, CancellationToken cancellationToken = default) =>
-        CompleteAsync(config, "Reply briefly and clearly.", "Reply with OK.", 32, cancellationToken);
+        CompleteCoreAsync(config, "Reply briefly and clearly.", "Reply with OK.", 32, cancellationToken);
 
-    public async Task<string> AnalyzeImageAsync(
+    public Task<string> AnalyzeImageAsync(
         AIConfig config,
         string imagePath,
         string instruction,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        Observed(() => AnalyzeImageCoreAsync(config, imagePath, instruction, cancellationToken), cancellationToken);
+
+    private async Task<string> AnalyzeImageCoreAsync(
+        AIConfig config,
+        string imagePath,
+        string instruction,
+        CancellationToken cancellationToken)
     {
         Validate(config);
         var base64 = Convert.ToBase64String(await File.ReadAllBytesAsync(imagePath, cancellationToken));
@@ -403,7 +451,7 @@ public sealed class AIService
             timeout.CancelAfter(TimeSpan.FromSeconds(20));
             using var response = await _httpClient.SendAsync(request, timeout.Token);
             var body = await response.Content.ReadAsStringAsync(timeout.Token);
-            if (!response.IsSuccessStatusCode) throw new HttpRequestException($"HTTP {(int)response.StatusCode}");
+            if (!response.IsSuccessStatusCode) throw new HttpRequestException($"HTTP {(int)response.StatusCode}", null, response.StatusCode);
             using var document = JsonDocument.Parse(body);
             var names = new List<string>();
             if (config.Provider == AIProvider.Gemini)
@@ -521,7 +569,7 @@ public sealed class AIService
         if (!response.IsSuccessStatusCode)
         {
             var detail = responseBody.Length > 800 ? responseBody[..800] : responseBody;
-            throw new HttpRequestException($"AI request failed ({(int)response.StatusCode}): {detail}");
+            throw new HttpRequestException($"AI request failed ({(int)response.StatusCode}): {detail}", null, response.StatusCode);
         }
     }
 

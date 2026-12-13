@@ -464,7 +464,7 @@ struct APIConfigView: View {
         connectionTestResult = L.t("Testing...")
         do {
             let config = AIService.config(from: modelContext)
-            _ = try await AIService.callAIModel(config: config, systemPrompt: "Reply with the single word OK.", question: "Connection test", maxTokens: 64)
+            _ = try await AIService.callAIModel(config: config, systemPrompt: "Reply with the single word OK.", question: "Connection test", maxTokens: 64, reportsFailure: false)
             var result = String(format: L.t("✅ Connection successful: connected directly to %@"), provider.label)
             connectionTestResult = result
             if let balance = await AIService.accountBalanceSummary(config: config) {

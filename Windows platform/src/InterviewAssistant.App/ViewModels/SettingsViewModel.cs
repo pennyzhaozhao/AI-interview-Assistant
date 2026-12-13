@@ -11,6 +11,24 @@ namespace InterviewAssistant.ViewModels;
 
 public sealed class SettingsViewModel : PageViewModel
 {
+    private string? _requestedSection;
+
+    /// <summary>Jomi asked to open a sub page (api, shortcuts, feedback, storage, about); the view consumes it.</summary>
+    public event Action? SectionRequested;
+
+    public void RequestSection(string section)
+    {
+        _requestedSection = section;
+        SectionRequested?.Invoke();
+    }
+
+    public string? TakeRequestedSection()
+    {
+        var section = _requestedSection;
+        _requestedSection = null;
+        return section;
+    }
+
     private readonly AppDataStore _store = AppServices.Current.DataStore;
     private readonly WindowsCredentialStore _credentials = AppServices.Current.Credentials;
     private ProviderDefinition _selectedProvider = ProviderCatalog.Get(AIProvider.DeepSeek);
