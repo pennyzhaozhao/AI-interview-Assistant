@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="./appicon.png" width="128" alt="InterviewAssistant app icon" />
+  <img src="website/assets/icon-256.png" width="128" alt="InterviewAssistant app icon" />
 
   [简体中文](./README.md) | [English](./README_EN.md)
 
