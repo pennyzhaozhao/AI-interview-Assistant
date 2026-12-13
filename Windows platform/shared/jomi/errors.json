@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "errors": [
+    {
+      "code": "ai.401",
+      "where": { "zh": "AI 请求", "en": "AI request" },
+      "cause": { "zh": "API Key 无效、已过期，或者没有这个模型的权限。", "en": "The API key is invalid, expired, or has no access to this model." },
+      "steps": {
+        "zh": ["确认 Key 是否有效、账户余额是否充足", "在 设置 → API 配置 里重新粘贴 Key", "点「测试连接」，成功后保存"],
+        "en": ["Check that the key is valid and the account has credit", "Paste the key again in Settings → API Configure", "Click Test Connection, then Save"]
+      },
+      "actions": ["open_settings:api", "feedback_draft"],
+      "helpId": "ai-model"
+    },
+    {
+      "code": "ai.429",
+      "where": { "zh": "AI 请求", "en": "AI request" },
+      "cause": { "zh": "请求太频繁，或者服务商的额度用完了。", "en": "Too many requests, or the provider quota has run out." },
+      "steps": {
+        "zh": ["稍等一会儿再试", "到服务商控制台检查额度和余额", "也可以换成其他模型或 Ollama 本地模型"],
+        "en": ["Wait a moment and try again", "Check your quota and balance in the provider console", "Or switch to another model, or a local Ollama model"]
+      },
+      "actions": ["open_settings:api", "feedback_draft"],
+      "helpId": "ai-model"
+    },
+    {
+      "code": "ai.timeout",
+      "where": { "zh": "AI 请求", "en": "AI request" },
+      "cause": { "zh": "连接模型服务超时，或者网络不通。", "en": "The model service timed out or could not be reached." },
+      "steps": {
+        "zh": ["检查网络和代理设置", "确认 API URL 填写正确", "使用 Ollama 的话，确认 ollama serve 正在运行"],
+        "en": ["Check your network and proxy settings", "Make sure the API URL is correct", "If you use Ollama, make sure ollama serve is running"]
+      },
+      "actions": ["open_settings:api", "feedback_draft"],
+      "helpId": "ollama"
+    },
+    {
+      "code": "ai.server",
+      "where": { "zh": "AI 请求", "en": "AI request" },
+      "cause": { "zh": "模型服务商那边出错了（服务器错误）。", "en": "The model provider returned a server error." },
+      "steps": {
+        "zh": ["稍后再试", "到服务商的状态页看看是否有故障", "临时换一个模型"],
+        "en": ["Try again later", "Check the provider's status page", "Switch to another model for now"]
+      },
+      "actions": ["open_settings:api", "feedback_draft"],
+      "helpId": "ai-model"
+    },
+    {
+      "code": "mic.denied",
+      "where": { "zh": "语音识别", "en": "Speech recognition" },
+      "cause": { "zh": "Jomi 没有麦克风权限。", "en": "Jomi doesn't have microphone permission." },
+      "steps": {
+        "zh": ["打开系统设置 → 隐私与安全性 → 麦克风", "打开 Jomi 的开关", "完全退出 Jomi 再重新打开"],
+        "en": ["Open System Settings → Privacy & Security → Microphone", "Turn on Jomi", "Quit Jomi completely and reopen it"]
+      },
+      "actions": ["open_system:microphone", "feedback_draft"],
+      "helpId": "microphone"
+    },
+    {
+      "code": "screen.denied",
+      "where": { "zh": "截图问答", "en": "Screenshot questions" },
+      "cause": { "zh": "Jomi 没有屏幕录制权限。", "en": "Jomi doesn't have screen recording permission." },
+      "steps": {
+        "zh": ["打开系统设置 → 隐私与安全性 → 屏幕与系统音频录制", "打开 Jomi 的开关", "完全退出 Jomi 再重新打开"],
+        "en": ["Open System Settings → Privacy & Security → Screen & System Audio Recording", "Turn on Jomi", "Quit Jomi completely and reopen it"]
+      },
+      "actions": ["open_system:screen", "feedback_draft"],
+      "helpId": "screen-recording"
+    },
+    {
+      "code": "kb.parse",
+      "where": { "zh": "导入资料", "en": "Importing materials" },
+      "cause": { "zh": "文件无法解析，可能是加密或扫描版的 PDF。", "en": "The file couldn't be read; it may be an encrypted or scanned PDF." },
+      "steps": {
+        "zh": ["换成文字版的文件再导入", "或者把内容直接复制粘贴进知识库"],
+        "en": ["Import a text-based version of the file", "Or paste the content into the knowledge base"]
+      },
+      "actions": ["open_page:knowledge", "feedback_draft"],
+      "helpId": "import-files"
+    },
+    {
+      "code": "calendar.denied",
+      "where": { "zh": "日历同步", "en": "Calendar sync" },
+      "cause": { "zh": "Jomi 没有日历权限。", "en": "Jomi doesn't have calendar permission." },
+      "steps": {
+        "zh": ["打开系统设置 → 隐私与安全性 → 日历，允许 Jomi 完全访问", "或者在面试日程里改用「导出 .ics」"],
+        "en": ["Open System Settings → Privacy & Security → Calendars and give Jomi full access", "Or use Export .ics in the interview schedule"]
+      },
+      "actions": ["open_system:calendar", "open_page:schedule"],
+      "helpId": "schedule"
+    }
+  ]
+}

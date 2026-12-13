@@ -2,6 +2,82 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:InterviewAssistant.Services">
+    <UserControl.Resources>
+        <Style x:Key="EditorLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="Margin" Value="2,0,0,7"/>
+        </Style>
+        <Style x:Key="EditorField" TargetType="TextBox" BasedOn="{StaticResource InputStyle}">
+            <Setter Property="MinHeight" Value="44"/>
+            <Setter Property="Padding" Value="12,9"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Margin" Value="0,0,0,16"/>
+        </Style>
+        <Style x:Key="EditorArea" TargetType="TextBox" BasedOn="{StaticResource EditorField}">
+            <Setter Property="MinHeight" Value="84"/>
+            <Setter Property="AcceptsReturn" Value="True"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="VerticalContentAlignment" Value="Top"/>
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="MaxHeight" Value="220"/>
+        </Style>
+        <Style x:Key="EditorCombo" TargetType="ComboBox" BasedOn="{StaticResource ComboBoxStyle}">
+            <Setter Property="MinHeight" Value="44"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Margin" Value="0,0,0,16"/>
+        </Style>
+        <DataTemplate x:Key="TitleItem"><TextBlock Text="{Binding Title}"/></DataTemplate>
+
+        <!-- Date field in the app's input style: rounded box, calendar icon on the right. -->
+        <Style x:Key="EditorDate" TargetType="DatePicker">
+            <Setter Property="MinHeight" Value="44"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Margin" Value="0,0,0,16"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource InputBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="SelectedDateFormat" Value="Short"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DatePicker">
+                        <Border x:Name="Root" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="15">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <DatePickerTextBox x:Name="PART_TextBox" Margin="12,0,0,0" VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+                                                   Foreground="{TemplateBinding Foreground}" CaretBrush="{DynamicResource TextPrimaryBrush}" FontSize="{TemplateBinding FontSize}">
+                                    <DatePickerTextBox.Template>
+                                        <ControlTemplate TargetType="DatePickerTextBox">
+                                            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Background="Transparent"/>
+                                        </ControlTemplate>
+                                    </DatePickerTextBox.Template>
+                                </DatePickerTextBox>
+                                <Button x:Name="PART_Button" Grid.Column="1" Focusable="False" Width="40" Cursor="Hand">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border Background="Transparent">
+                                                <TextBlock x:Name="Icon" Text="&#xE787;" Style="{StaticResource FluentIconStyle}" FontSize="15" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource PrimaryBrush}"/></Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                                <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom" PlacementTarget="{Binding ElementName=Root}" StaysOpen="False"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
     <Grid>
         <Grid Margin="32">
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="20"/><RowDefinition Height="*"/></Grid.RowDefinitions>
@@ -73,31 +149,45 @@
             </Grid>
         </Grid>
 
+        <!-- Editor: centered rounded dialog over a dimmed page. -->
         <Border Background="#780B1220" Visibility="{Binding EditorVisibility}" Panel.ZIndex="10"/>
-        <Border Width="480" HorizontalAlignment="Right" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0" Visibility="{Binding EditorVisibility}" Panel.ZIndex="11">
-            <Grid Margin="24"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="16"/><RowDefinition Height="*"/><RowDefinition Height="16"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                <DockPanel><TextBlock Text="{Binding EditorTitle}" FontSize="24" FontWeight="SemiBold"/><Button Content="×" Command="{Binding CancelCommand}" Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Right"/></DockPanel>
-                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto"><StackPanel>
-                    <TextBlock Text="{loc:Loc Key=Company *}"/><TextBox Text="{Binding Company, UpdateSourceTrigger=PropertyChanged}" Margin="0,6,0,14"/>
-                    <TextBlock Text="{loc:Loc Key=Role *}"/><TextBox Text="{Binding Role, UpdateSourceTrigger=PropertyChanged}" Margin="0,6,0,14"/>
-                    <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                        <StackPanel><TextBlock Text="{loc:Loc Key=Round}"/><TextBox Text="{Binding Round}" Margin="0,6,0,14"/></StackPanel>
-                        <StackPanel Grid.Column="2"><TextBlock Text="{loc:Loc Key=Status}"/><ComboBox ItemsSource="{Binding StatusOptions}" DisplayMemberPath="Title" SelectedValuePath="Value" SelectedValue="{Binding Status}" Margin="0,6,0,14"/></StackPanel>
+        <Border Visibility="{Binding EditorVisibility}" Panel.ZIndex="11" Width="640" Margin="32,28" HorizontalAlignment="Center" VerticalAlignment="Center"
+                Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="24">
+            <Border.Effect><DropShadowEffect BlurRadius="40" ShadowDepth="12" Direction="270" Opacity="0.3" RenderingBias="Performance"/></Border.Effect>
+            <Grid Margin="0,24,0,24"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="18"/><RowDefinition Height="*"/><RowDefinition Height="18"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Grid Margin="28,0,24,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding EditorTitle}" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <Button Grid.Column="1" Command="{Binding CancelCommand}" Style="{StaticResource IconButtonStyle}" ToolTip="{loc:Loc Key=Cancel}">
+                        <TextBlock Text="&#xE711;" Style="{StaticResource FluentIconStyle}" FontSize="13"/>
+                    </Button>
+                </Grid>
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="28,0,22,0"><StackPanel Margin="0,0,6,0">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <StackPanel><TextBlock Text="{loc:Loc Key=Company *}" Style="{StaticResource EditorLabel}"/><TextBox Text="{Binding Company, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource EditorField}"/></StackPanel>
+                        <StackPanel Grid.Column="2"><TextBlock Text="{loc:Loc Key=Role *}" Style="{StaticResource EditorLabel}"/><TextBox Text="{Binding Role, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource EditorField}"/></StackPanel>
                     </Grid>
-                    <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                        <StackPanel><TextBlock Text="{loc:Loc Key=Date *}"/><DatePicker SelectedDate="{Binding Date}" Margin="0,6,0,14"/></StackPanel>
-                        <StackPanel Grid.Column="2"><TextBlock Text="{loc:Loc Key=Time *}"/><TextBox Text="{Binding Time, UpdateSourceTrigger=PropertyChanged}" Margin="0,6,0,14"/></StackPanel>
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <StackPanel><TextBlock Text="{loc:Loc Key=Round}" Style="{StaticResource EditorLabel}"/><TextBox Text="{Binding Round}" Style="{StaticResource EditorField}"/></StackPanel>
+                        <StackPanel Grid.Column="2"><TextBlock Text="{loc:Loc Key=Status}" Style="{StaticResource EditorLabel}"/><ComboBox ItemsSource="{Binding StatusOptions}" ItemTemplate="{StaticResource TitleItem}" SelectedValuePath="Value" SelectedValue="{Binding Status}" Style="{StaticResource EditorCombo}"/></StackPanel>
                     </Grid>
-                    <TextBlock Text="{loc:Loc Key=Duration}"/><ComboBox ItemsSource="{Binding Durations}" SelectedItem="{Binding DurationMinutes}" Margin="0,6,0,14"/>
-                    <TextBlock Text="{loc:Loc Key=Mode}"/><ComboBox ItemsSource="{Binding ModeOptions}" DisplayMemberPath="Title" SelectedValuePath="Value" SelectedValue="{Binding Mode}" Margin="0,6,0,14"/>
-                    <TextBlock Text="{loc:Loc Key=Meeting Link or Address}"/><TextBox Text="{Binding Location}" Margin="0,6,0,14"/>
-                    <TextBlock Text="{Binding WarningText}" Foreground="#F59E0B" TextWrapping="Wrap" Margin="0,0,0,12"/>
-                    <TextBlock Text="{loc:Loc Key=Linked Knowledge Bases}"/><ItemsControl ItemsSource="{Binding KnowledgeChoices}" Margin="0,6,0,14"><ItemsControl.ItemTemplate><DataTemplate><CheckBox Content="{Binding Name}" IsChecked="{Binding IsSelected}" Margin="0,3"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-                    <TextBlock Text="{loc:Loc Key=Job Description}"/><TextBox Text="{Binding JobDescription}" AcceptsReturn="True" MinHeight="90" TextWrapping="Wrap" Margin="0,6,0,14"/>
-                    <TextBlock Text="{loc:Loc Key=Company Introduction}"/><TextBox Text="{Binding CompanyInfo}" AcceptsReturn="True" MinHeight="70" TextWrapping="Wrap" Margin="0,6,0,14"/>
-                    <TextBlock Text="{loc:Loc Key=Notes}"/><TextBox Text="{Binding Notes}" AcceptsReturn="True" MinHeight="70" TextWrapping="Wrap" Margin="0,6,0,14"/>
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <StackPanel><TextBlock Text="{loc:Loc Key=Date *}" Style="{StaticResource EditorLabel}"/><DatePicker SelectedDate="{Binding Date}" Style="{StaticResource EditorDate}"/></StackPanel>
+                        <StackPanel Grid.Column="2"><TextBlock Text="{loc:Loc Key=Time *}" Style="{StaticResource EditorLabel}"/><TextBox Text="{Binding Time, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource EditorField}"/></StackPanel>
+                        <StackPanel Grid.Column="4"><TextBlock Text="{loc:Loc Key=Duration}" Style="{StaticResource EditorLabel}"/><ComboBox ItemsSource="{Binding Durations}" SelectedItem="{Binding DurationMinutes}" Style="{StaticResource EditorCombo}"/></StackPanel>
+                    </Grid>
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+                        <StackPanel><TextBlock Text="{loc:Loc Key=Mode}" Style="{StaticResource EditorLabel}"/><ComboBox ItemsSource="{Binding ModeOptions}" ItemTemplate="{StaticResource TitleItem}" SelectedValuePath="Value" SelectedValue="{Binding Mode}" Style="{StaticResource EditorCombo}"/></StackPanel>
+                        <StackPanel Grid.Column="2"><TextBlock Text="{loc:Loc Key=Meeting Link or Address}" Style="{StaticResource EditorLabel}"/><TextBox Text="{Binding Location}" Style="{StaticResource EditorField}"/></StackPanel>
+                    </Grid>
+                    <TextBlock Text="{Binding WarningText}" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                    <TextBlock Text="{loc:Loc Key=Linked Knowledge Bases}" Style="{StaticResource EditorLabel}"/>
+                    <ItemsControl ItemsSource="{Binding KnowledgeChoices}" Margin="0,0,0,16"><ItemsControl.ItemTemplate><DataTemplate><CheckBox Content="{Binding Name}" IsChecked="{Binding IsSelected}" Margin="0,4"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                    <TextBlock Text="{loc:Loc Key=Job Description}" Style="{StaticResource EditorLabel}"/><TextBox Text="{Binding JobDescription}" Style="{StaticResource EditorArea}" MinHeight="110"/>
+                    <TextBlock Text="{loc:Loc Key=Company Introduction}" Style="{StaticResource EditorLabel}"/><TextBox Text="{Binding CompanyInfo}" Style="{StaticResource EditorArea}"/>
+                    <TextBlock Text="{loc:Loc Key=Notes}" Style="{StaticResource EditorLabel}"/><TextBox Text="{Binding Notes}" Style="{StaticResource EditorArea}" Margin="0,0,0,4"/>
                 </StackPanel></ScrollViewer>
-                <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right"><Button Content="{loc:Loc Key=Cancel}" Command="{Binding CancelCommand}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0"/><Button Content="{loc:Loc Key=Save}" Command="{Binding SaveCommand}" Style="{StaticResource PrimaryButtonStyle}"/></StackPanel>
+                <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="28,0"><Button Content="{loc:Loc Key=Cancel}" Command="{Binding CancelCommand}" Style="{StaticResource SecondaryButtonStyle}" MinWidth="96" Margin="0,0,10,0"/><Button Content="{loc:Loc Key=Save}" Command="{Binding SaveCommand}" Style="{StaticResource PrimaryButtonStyle}" MinWidth="96"/></StackPanel>
             </Grid>
         </Border>
     </Grid>

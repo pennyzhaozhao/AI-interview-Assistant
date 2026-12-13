@@ -11,14 +11,35 @@ public sealed class JomiTests
     private static readonly JomiAgent Agent = new(Bundle);
     private static readonly DateTime Now = new(2026, 12, 13, 15, 0, 0);
 
-    private static string SharedDirectory()
+    /// <summary>Every shared/ folder above the test output: "Windows platform/shared" (copy) first, then the repository's.</summary>
+    private static List<string> SharedDirectories()
     {
+        var found = new List<string>();
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
         {
             var candidate = Path.Combine(directory.FullName, "shared");
-            if (File.Exists(Path.Combine(candidate, "jomi", "strings.json"))) return candidate;
+            if (File.Exists(Path.Combine(candidate, "jomi", "strings.json"))) found.Add(candidate);
         }
-        throw new DirectoryNotFoundException("shared/jomi not found above the test output folder.");
+        return found;
+    }
+
+    /// <summary>The repository's shared/ (source of truth) when present, else the Windows copy.</summary>
+    private static string SharedDirectory() =>
+        SharedDirectories().LastOrDefault() ?? throw new DirectoryNotFoundException("shared/jomi not found above the test output folder.");
+
+    [Fact]
+    public void Windows_copy_of_shared_matches_the_repository()
+    {
+        var directories = SharedDirectories();
+        if (directories.Count < 2) return;   // only one copy available (e.g. "Windows platform" built alone)
+        static Dictionary<string, string> Files(string root) => new[] { Path.Combine("help", "zh"), Path.Combine("help", "en"), "jomi" }
+            .SelectMany(folder => Directory.EnumerateFiles(Path.Combine(root, folder))
+                .Where(file => file.EndsWith(".md", StringComparison.Ordinal) && !folder.Equals("jomi", StringComparison.Ordinal) || file.EndsWith(".json", StringComparison.Ordinal)))
+            .ToDictionary(file => Path.GetRelativePath(root, file), file => File.ReadAllText(file).Replace("\r\n", "\n"));
+        var copy = Files(directories[0]);
+        var source = Files(directories[^1]);
+        Assert.True(copy.Count == source.Count && source.All(pair => copy.TryGetValue(pair.Key, out var text) && text == pair.Value),
+            "'Windows platform/shared' differs from the repository's shared/. Refresh it (see Windows platform/shared/README.md).");
     }
 
     private static JomiContext Context(bool chinese = true, string? error = null, JomiInterviewInfo? linked = null, IReadOnlyList<JomiInterviewInfo>? upcoming = null,

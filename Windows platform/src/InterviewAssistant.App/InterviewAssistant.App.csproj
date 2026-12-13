@@ -34,15 +34,20 @@
     <Resource Include="Assets\InterviewAssistant.ico" />
     <Resource Include="Assets\Jomi\*.png" />
   </ItemGroup>
-  <!-- Jomi: help articles and spec shared with the macOS app (shared/help, shared/jomi). -->
+  <!-- Jomi: help articles and spec shared with the macOS app. The repository's shared/ is the source of truth;
+       "Windows platform/shared" is a copy used when only this folder is available (kept in sync by a test). -->
+  <PropertyGroup>
+    <JomiSharedDir>$(MSBuildThisFileDirectory)..\..\..\shared\</JomiSharedDir>
+    <JomiSharedDir Condition="!Exists('$(JomiSharedDir)jomi\strings.json')">$(MSBuildThisFileDirectory)..\..\shared\</JomiSharedDir>
+  </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="..\..\..\shared\help\zh\*.md" LogicalName="JomiHelp.zh.%(Filename)%(Extension)" Link="Jomi\help\zh\%(Filename)%(Extension)" />
-    <EmbeddedResource Include="..\..\..\shared\help\en\*.md" LogicalName="JomiHelp.en.%(Filename)%(Extension)" Link="Jomi\help\en\%(Filename)%(Extension)" />
-    <EmbeddedResource Include="..\..\..\shared\jomi\*.json" LogicalName="JomiSpec.%(Filename)%(Extension)" Link="Jomi\spec\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(JomiSharedDir)help\zh\*.md" LogicalName="JomiHelp.zh.%(Filename)%(Extension)" Link="Jomi\help\zh\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(JomiSharedDir)help\en\*.md" LogicalName="JomiHelp.en.%(Filename)%(Extension)" Link="Jomi\help\en\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(JomiSharedDir)jomi\*.json" LogicalName="JomiSpec.%(Filename)%(Extension)" Link="Jomi\spec\%(Filename)%(Extension)" />
   </ItemGroup>
   <Target Name="CheckJomiShared" BeforeTargets="BeforeBuild">
-    <Warning Condition="!Exists('$(MSBuildThisFileDirectory)..\..\..\shared\jomi\strings.json')"
-             Text="Jomi: shared/help and shared/jomi were not found next to 'Windows platform'. Build from the full repository checkout; otherwise Jomi is hidden." />
+    <Error Condition="!Exists('$(JomiSharedDir)jomi\strings.json')"
+           Text="Jomi: help files not found (shared/jomi/strings.json). Expected in the repository's shared/ or in 'Windows platform/shared'." />
   </Target>
   <!--
     sherpa-onnx (speaker verification) and Microsoft.ML.OnnxRuntime (local RAG embeddings) both ship onnxruntime.dll.
