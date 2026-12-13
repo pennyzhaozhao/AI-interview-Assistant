@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using InterviewAssistant.Infrastructure;
 using InterviewAssistant.Models;
 using InterviewAssistant.Services;
+using InterviewAssistant.Windows;
 using Microsoft.Win32;
 
 namespace InterviewAssistant.ViewModels;
@@ -142,8 +143,14 @@ public sealed class ScheduleViewModel : PageViewModel
 
     private void Save()
     {
-        if (!TryStart(out var start)) { MessageBox.Show(LocalizationManager.Text("Enter time as HH:mm."), "Jomi"); return; }
-        if (_editingId is null && start < DateTimeOffset.Now && MessageBox.Show(LocalizationManager.Text("This time has already passed. Save anyway?"), "Jomi", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        if (!TryStart(out var start))
+        {
+            AppDialog.Show(null, LocalizationManager.Text("Check the Time"), LocalizationManager.Text("Enter time as HH:mm."), DialogTone.Warning);
+            return;
+        }
+        if (_editingId is null && start < DateTimeOffset.Now && !AppDialog.Show(null, LocalizationManager.Text("Time Has Passed"),
+                LocalizationManager.Text("This time has already passed. Save anyway?"), DialogTone.Warning,
+                LocalizationManager.Text("Save Anyway"), LocalizationManager.Text("Cancel"))) return;
         var value = _editingId is { } id ? _store.Data.ScheduledInterviews.First(x => x.Id == id) : new ScheduledInterviewModel();
         value.Company = Company.Trim(); value.Role = Role.Trim(); value.Round = Round.Trim(); value.Status = Status; value.StartAt = start;
         value.DurationMinutes = DurationMinutes; value.Mode = Mode; value.Location = Location.Trim(); value.JobDescription = JobDescription;
@@ -164,7 +171,8 @@ public sealed class ScheduleViewModel : PageViewModel
 
     private void Delete(ScheduleItemViewModel item)
     {
-        if (MessageBox.Show(LocalizationManager.Text("This removes the schedule item but keeps its interview history."), "Jomi", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        if (!AppDialog.Show(null, LocalizationManager.Text("Delete Schedule"), LocalizationManager.Text("This removes the schedule item but keeps its interview history."),
+                DialogTone.Danger, LocalizationManager.Text("Delete"), LocalizationManager.Text("Cancel"), destructive: true)) return;
         foreach (var session in _store.Data.Sessions.Where(x => x.ScheduledInterviewId == item.Model.Id)) session.ScheduledInterviewId = null;
         if (_store.Data.Preferences.CurrentScheduledInterviewId == item.Model.Id) _store.Data.Preferences.CurrentScheduledInterviewId = null;
         _store.Data.ScheduledInterviews.Remove(item.Model); _store.ScheduleSave(); Refresh();

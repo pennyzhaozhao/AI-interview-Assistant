@@ -512,12 +512,10 @@ public partial class SettingsView : UserControl
     private async void ClearLocalData_Click(object sender, RoutedEventArgs e)
     {
         if (DataContext is not ViewModels.SettingsViewModel viewModel) return;
-        var result = MessageBox.Show(
-            "This removes interview drafts, history and knowledge bases from this device. API credentials and preferences are kept.",
-            "Clear local data?",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
-        if (result == MessageBoxResult.Yes)
+        var confirmed = Windows.AppDialog.Show(Window.GetWindow(this), LocalizationManager.Text("Clear Local Data"),
+            LocalizationManager.Text("This removes interview drafts, history and knowledge bases from this device. API credentials and preferences are kept."),
+            Windows.DialogTone.Danger, LocalizationManager.Text("Clear all data"), LocalizationManager.Text("Cancel"), destructive: true);
+        if (confirmed)
         {
             await viewModel.ClearLocalDataAsync();
             ThemeManager.Apply(viewModel.Theme.ToLowerInvariant(), animate: true);

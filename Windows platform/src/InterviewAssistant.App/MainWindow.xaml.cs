@@ -83,11 +83,9 @@ public partial class MainWindow : Window
         {
             await previewHost.DisposeAsync();
             previewHost = null;
-            MessageBox.Show(
+            InterviewAssistant.Windows.AppDialog.Show(this, Services.LocalizationManager.Text("Could Not Start"),
                 $"{Services.LocalizationManager.Text("The companion page could not start. Allow Jomi through Windows Firewall and try again.")}\n\n{exception.Message}",
-                "Jomi",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+                InterviewAssistant.Windows.DialogTone.Warning);
         }
         var dialog = new FormalInterviewOptionsWindow { Owner = this };
         if (previewHost is not null)
@@ -261,11 +259,9 @@ public partial class MainWindow : Window
             }
             catch (Exception exception)
             {
-                MessageBox.Show(
-                    $"Mock interview could not open.\n\n{exception.Message}",
-                    "Jomi",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
+                InterviewAssistant.Windows.AppDialog.Show(this, Services.LocalizationManager.Text("Mock Interview"),
+                    $"{Services.LocalizationManager.Text("Mock interview could not open.")}\n\n{exception.Message}",
+                    InterviewAssistant.Windows.DialogTone.Danger);
             }
         }), System.Windows.Threading.DispatcherPriority.Normal);
     }
