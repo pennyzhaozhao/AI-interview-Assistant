@@ -204,7 +204,7 @@ struct APIConfigView: View {
     }
 
     private var connectionSection: some View {
-        configCard(title: L.t("Connection"), subtitle: L.t("The API key stays in the local Keychain and is never uploaded to an InterviewAssistant service. Ollama usually needs no key.")) {
+        configCard(title: L.t("Connection"), subtitle: L.t("The API key stays in the local Keychain and is never uploaded to a Jomi service. Ollama usually needs no key.")) {
             VStack(alignment: .leading, spacing: 14) {
                 TextField(apiURLPlaceholder, text: $apiURL)
                     .textFieldStyle(.plain)

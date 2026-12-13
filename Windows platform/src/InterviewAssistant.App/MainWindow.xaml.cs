@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private Windows.MockInterviewWindow? _mockInterviewView;
     private Services.DirectorHostService? _dualDeviceHost;
     private FloatingAnswerWindow? _floatingAnswerWindow;
+    private ShortcutHintWindow? _shortcutHintWindow;
 
     public MainWindow()
     {
@@ -59,8 +60,8 @@ public partial class MainWindow : Window
             await previewHost.DisposeAsync();
             previewHost = null;
             MessageBox.Show(
-                $"{Services.LocalizationManager.Text("The companion page could not start. Allow Interview AI through Windows Firewall and try again.")}\n\n{exception.Message}",
-                "Interview AI",
+                $"{Services.LocalizationManager.Text("The companion page could not start. Allow Jomi through Windows Firewall and try again.")}\n\n{exception.Message}",
+                "Jomi",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
         }
@@ -87,7 +88,13 @@ public partial class MainWindow : Window
         if (dialog.AnswerOnlySelected)
             session.Context += "\n\n" + Services.InterviewPromptBuilder.AnswerOnlyMarker;
 
-        var prompter = new PrompterWindow(session, PrompterAudioPolicy.AllModesMutedDefault);
+        // The scan companion is an answer display, so it must begin listening to the
+        // interviewer's system audio immediately. Other dual-device modes retain their
+        // explicit muted startup behavior.
+        var audioPolicy = dialog.LaunchMode == FormalInterviewLaunchMode.ScanCompanion
+            ? PrompterAudioPolicy.Standard
+            : PrompterAudioPolicy.AllModesMutedDefault;
+        var prompter = new PrompterWindow(session, audioPolicy);
         _prompterWindow = prompter;
         FloatingAnswerWindow? floating = null;
         if (dialog.LaunchMode == FormalInterviewLaunchMode.FloatingText)
@@ -120,7 +127,13 @@ public partial class MainWindow : Window
             await _dualDeviceHost.StartAsync(10001);
             prompter.AnswerUpdated += answer => _dualDeviceHost?.Publish(new Services.DirectorPacket { Kind = "answer", Question = prompter.CurrentQuestionText, Text = answer });
             prompter.AudioInputChanged += mode => _dualDeviceHost?.Publish(new Services.DirectorPacket { Kind = "state", AudioMode = mode == PrompterAudioMode.SystemAudio ? "systemAudio" : mode.ToString().ToLowerInvariant() });
-            _dualDeviceHost.Publish(new Services.DirectorPacket { Kind = "state", AudioMode = "muted" });
+            _dualDeviceHost.Publish(new Services.DirectorPacket
+            {
+                Kind = "state",
+                AudioMode = prompter.CurrentAudioMode == PrompterAudioMode.SystemAudio
+                    ? "systemAudio"
+                    : prompter.CurrentAudioMode.ToString().ToLowerInvariant()
+            });
         }
         BeginInterviewWindow();
         prompter.Closed += async (_, _) =>
@@ -131,10 +144,13 @@ public partial class MainWindow : Window
             if (_dualDeviceHost is not null) { await _dualDeviceHost.DisposeAsync(); _dualDeviceHost = null; }
             EndInterviewWindow();
         };
+        // Load the recognition backend without ever painting the backing board on screen.
+        prompter.Opacity = 0;
         prompter.Show();
-        prompter.Opacity = 0.001;
-        prompter.Left = -5000;
-        prompter.Top = -5000;
+        // All dual-device backends stay truly hidden. Parking a transparent WPF window off-screen
+        // is unstable: screenshot submission changes layout and WPF re-centres the board.
+        // ActivePrompter falls back to _prompterWindow, so global screenshot shortcuts still work.
+        prompter.Hide();
         floating?.Show();
     }
 
@@ -218,7 +234,7 @@ public partial class MainWindow : Window
             {
                 MessageBox.Show(
                     $"Mock interview could not open.\n\n{exception.Message}",
-                    "Interview AI",
+                    "Jomi",
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
             }
@@ -291,8 +307,8 @@ public partial class MainWindow : Window
     }
 
     /// <summary>The visible prompt board the hotkey acts on: the interview board or the Director Mode host board.</summary>
-    private static PrompterWindow? ActivePrompter =>
-        Application.Current.Windows.OfType<PrompterWindow>().LastOrDefault(window => window.IsVisible);
+    private PrompterWindow? ActivePrompter =>
+        Application.Current.Windows.OfType<PrompterWindow>().LastOrDefault(window => window.IsVisible) ?? _prompterWindow;
 
     private void ScreenshotHotkey_Pressed()
     {
@@ -301,8 +317,8 @@ public partial class MainWindow : Window
 
     private void PrompterHotkeys_Pressed(PrompterShortcut shortcut)
     {
-        if (shortcut == PrompterShortcut.FloatingTextLighter) { _floatingAnswerWindow?.AdjustVisibility(0.08); return; }
-        if (shortcut == PrompterShortcut.FloatingTextDarker) { _floatingAnswerWindow?.AdjustVisibility(-0.08); return; }
+        if (shortcut == PrompterShortcut.FloatingTextLighter) { _floatingAnswerWindow?.AdjustVisibility(-0.08); return; }
+        if (shortcut == PrompterShortcut.FloatingTextDarker) { _floatingAnswerWindow?.AdjustVisibility(0.08); return; }
         if (shortcut == PrompterShortcut.ExitDualDeviceMode) { _prompterWindow?.Close(); return; }
         ActivePrompter?.HandleShortcut(shortcut);
     }
@@ -330,6 +346,7 @@ public partial class MainWindow : Window
         {
             UpdateScreenshotHotkey();
             PrompterHotkeys.Refresh();
+            UpdateShortcutHintWindow();
             ApplySystemBackdrop(HwndSource.FromHwnd(_windowHandle));
             if (_activeInterviewWindows > 0) MoveToBackground();
         }));
@@ -349,6 +366,7 @@ public partial class MainWindow : Window
         MoveToBackground();
         UpdateScreenshotHotkey();
         PrompterHotkeys.SetBoardOpen(true);
+        UpdateShortcutHintWindow();
     }
 
     /// <summary>The last prompt board closed: bring the main window back.</summary>
@@ -358,11 +376,34 @@ public partial class MainWindow : Window
         if (_activeInterviewWindows > 0) return;
         UpdateScreenshotHotkey();
         PrompterHotkeys.SetBoardOpen(false);
+        UpdateShortcutHintWindow();
         ClearInterviewTaskbarStyle();
         ShowInTaskbar = true;
         if (!IsVisible) Show();
         WindowState = _stateBeforeInterview;
         Activate();
+    }
+
+    private void UpdateShortcutHintWindow()
+    {
+        var shouldShow = _activeInterviewWindows > 0
+            && Services.AppServices.Current.DataStore.Data.Preferences.ShowShortcutHintDuringInterview;
+        if (!shouldShow)
+        {
+            _shortcutHintWindow?.Close();
+            _shortcutHintWindow = null;
+            return;
+        }
+        if (_shortcutHintWindow is null)
+        {
+            _shortcutHintWindow = new ShortcutHintWindow();
+            _shortcutHintWindow.Closed += (_, _) => _shortcutHintWindow = null;
+            _shortcutHintWindow.Show();
+        }
+        else
+        {
+            _shortcutHintWindow.RefreshShortcuts();
+        }
     }
 
     /// <summary>Opened from the prompt board's menu (Knowledge Base / History) while it stays open.</summary>
@@ -487,6 +528,8 @@ public partial class MainWindow : Window
         ScreenshotHotkey.Unregister();
         PrompterHotkeys.Pressed -= PrompterHotkeys_Pressed;
         PrompterHotkeys.SetBoardOpen(false);
+        _shortcutHintWindow?.Close();
+        _shortcutHintWindow = null;
         _prompterWindow?.Close();
         CloseEmbeddedMockInterview();
         base.OnClosed(e);

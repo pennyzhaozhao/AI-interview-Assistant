@@ -27,6 +27,14 @@ struct SupportFeedbackRecord: Codable, Identifiable, Sendable {
     var updatedAt: Date
     let hasLogs: Bool
     var hasImage: Bool?
+    var messages: [SupportFeedbackMessage]?
+}
+
+struct SupportFeedbackMessage: Codable, Identifiable, Sendable {
+    let id: String
+    let author: String
+    let body: String
+    let createdAt: String
 }
 
 struct SupportFeedbackImage: Sendable {
@@ -70,7 +78,10 @@ enum SupportLogUploader {
         let status: SupportFeedbackStatus
         let updatedAt: String
         let hasImage: Bool?
+        let messages: [SupportFeedbackMessage]?
     }
+
+    private struct MessageUpload: Encodable { let message: String }
 
     static func submitFeedback(
         issue: String,
@@ -111,7 +122,8 @@ enum SupportLogUploader {
             status: result.status,
             updatedAt: parseDate(result.updatedAt) ?? createdAt,
             hasLogs: includeLogs,
-            hasImage: result.hasImage ?? (image != nil)
+            hasImage: result.hasImage ?? (image != nil),
+            messages: []
         )
         var records = history()
         records.removeAll { $0.code == record.code }
@@ -140,9 +152,35 @@ enum SupportLogUploader {
             records[index].status = status.status
             records[index].updatedAt = parseDate(status.updatedAt) ?? records[index].updatedAt
             records[index].hasImage = status.hasImage ?? records[index].hasImage
+            records[index].messages = status.messages ?? records[index].messages
         }
         saveHistory(records)
         return records
+    }
+
+    static func sendMessage(code: String, message: String) async throws -> SupportFeedbackRecord {
+        let clean = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw UploadError.emptyMessage }
+        var records = history()
+        guard let index = records.firstIndex(where: { $0.code == code }),
+              let url = URL(string: "\(endpoint.absoluteString)/\(code)/messages") else {
+            throw UploadError.invalidResponse
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(records[index].trackingToken, forHTTPHeaderField: "X-Feedback-Token")
+        request.httpBody = try JSONEncoder().encode(MessageUpload(message: String(clean.prefix(2_000))))
+        request.timeoutInterval = 20
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw UploadError.invalidResponse }
+        guard http.statusCode == 201 else { throw UploadError.server(http.statusCode) }
+        let result = try JSONDecoder().decode(StatusResponse.self, from: data)
+        records[index].status = result.status
+        records[index].updatedAt = parseDate(result.updatedAt) ?? Date()
+        records[index].messages = result.messages ?? records[index].messages
+        saveHistory(records)
+        return records[index]
     }
 
     static func prepareImage(from url: URL) throws -> SupportFeedbackImage {
@@ -221,6 +259,7 @@ enum SupportLogUploader {
         case server(Int)
         case invalidImage
         case imageTooLarge
+        case emptyMessage
 
         var errorDescription: String? {
             switch self {
@@ -229,6 +268,7 @@ enum SupportLogUploader {
             case let .server(status): return String(format: L.t("The feedback service returned error %d."), status)
             case .invalidImage: return L.t("The selected image could not be read.")
             case .imageTooLarge: return L.t("The selected image is too large to upload.")
+            case .emptyMessage: return L.t("Please enter a reply.")
             }
         }
     }

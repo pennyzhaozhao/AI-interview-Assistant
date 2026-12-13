@@ -32,9 +32,9 @@ public sealed class MainViewModel : ObservableObject
         [
             new("Interview", "sparkles", home),
             new("Director Mode", "director", new DirectorViewModel()),
-            new("Knowledge Base", "folder", knowledge),
+            new("Knowledge Base", "library", knowledge),
             new("History", "clock", history),
-            new("Settings", "sliders", new SettingsViewModel())
+            new("Settings", "settings", new SettingsViewModel())
         ];
 
         home.KnowledgeSelectionRequested += () =>

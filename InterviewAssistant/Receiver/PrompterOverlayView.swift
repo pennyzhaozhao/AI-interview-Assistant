@@ -156,6 +156,8 @@ struct PrompterOverlayView: View {
         .hotkeyReceivers(coordinator, screenshotHandler: handleScreenshot)
         #if os(macOS)
         .prompterShortcutReceivers(
+            onPreviousQuestion: { moveHistory(-1) },
+            onNextQuestion: { moveHistory(1) },
             onAnswerNewQuestion: { if coordinator.pendingInterruptQuestion != nil { coordinator.answerPendingInterrupt() } },
             onDeleteScreenshot: { if !screenshotCapture.capturedImages.isEmpty { removeLastScreenshot() } },
             onSubmitScreenshots: {
@@ -859,6 +861,8 @@ struct PrompterOverlayView: View {
         .hotkeyReceivers(coordinator, screenshotHandler: handleScreenshot)
         #if os(macOS)
         .prompterShortcutReceivers(
+            onPreviousQuestion: { moveHistory(-1) },
+            onNextQuestion: { moveHistory(1) },
             onAnswerNewQuestion: { if coordinator.pendingInterruptQuestion != nil { coordinator.answerPendingInterrupt() } },
             onDeleteScreenshot: { if !screenshotCapture.capturedImages.isEmpty { removeLastScreenshot() } },
             onSubmitScreenshots: {
@@ -2165,6 +2169,8 @@ enum PrompterTextScroller {
 private extension View {
     /// Prompter shortcuts from Settings › Keyboard Shortcuts (see PrompterHotkeyRegistry).
     func prompterShortcutReceivers(
+        onPreviousQuestion: @escaping @MainActor () -> Void,
+        onNextQuestion: @escaping @MainActor () -> Void,
         onAnswerNewQuestion: @escaping @MainActor () -> Void,
         onDeleteScreenshot: @escaping @MainActor () -> Void,
         onSubmitScreenshots: @escaping @MainActor () -> Void
@@ -2175,6 +2181,12 @@ private extension View {
             }
             .onReceive(NotificationCenter.default.publisher(for: PrompterHotkey.scrollDown.notification)) { _ in
                 PrompterTextScroller.scroll(up: false)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: PrompterHotkey.previousQuestion.notification)) { _ in
+                onPreviousQuestion()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: PrompterHotkey.nextQuestion.notification)) { _ in
+                onNextQuestion()
             }
             .onReceive(NotificationCenter.default.publisher(for: PrompterHotkey.answerNewQuestion.notification)) { _ in
                 onAnswerNewQuestion()

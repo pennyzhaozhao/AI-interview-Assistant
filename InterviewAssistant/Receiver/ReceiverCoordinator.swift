@@ -38,7 +38,12 @@ final class ReceiverCoordinator {
     var screenshotImage: NSImage?
     #endif
     var isAwaitingCodeLanguage = false
-    var codeLanguageDraft = "python"
+    var codeLanguageDraft = UserDefaults.standard.string(forKey: AppPreferenceKey.codeLanguage) ?? "python" {
+        didSet {
+            let normalized = codeLanguageDraft.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !normalized.isEmpty { UserDefaults.standard.set(normalized, forKey: AppPreferenceKey.codeLanguage) }
+        }
+    }
     private var isGeneratingCode = false
     private var pendingCodeRawQuestion = ""
     private var pendingSpeechQuestion = ""
@@ -164,6 +169,7 @@ final class ReceiverCoordinator {
         self.knowledgeBases = knowledgeBases
         self.modelContext = modelContext
         mode = initialMode
+        codeLanguageDraft = UserDefaults.standard.string(forKey: AppPreferenceKey.codeLanguage) ?? "python"
         directorQuestions = []
         directorHistoryTurns = [:]
         if !directorServer.isRunning {
@@ -1289,7 +1295,10 @@ final class ReceiverCoordinator {
         var text = Self.strippingHiddenReasoning(rawText)
             .replacingOccurrences(of: "💡", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        if isAnswerOnly { text = Self.strippingExplanation(text) }
+        if isAnswerOnly {
+            text = Self.strippingExplanation(text)
+            text = Self.strippingAnswerOnlyLabel(text)
+        }
 
         // Accept the delimiter format used by older prompts/providers and
         // normalize it to fenced markdown so AnswerRenderer always creates an
@@ -1327,6 +1336,23 @@ final class ReceiverCoordinator {
             }
         }
         return text
+    }
+
+    private static func strippingAnswerOnlyLabel(_ text: String) -> String {
+        let stripped = text.replacingOccurrences(
+            of: #"^(?:答案|答|Answer|Final answer)\s*[:：]\s*"#,
+            with: "",
+            options: [.regularExpression, .caseInsensitive]
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
+        // Providers sometimes still return "A. option text". In answer-only mode a visibly
+        // labelled single-choice option is displayed as its label alone.
+        if let match = stripped.range(
+            of: #"^[A-Fa-f](?:[.)：:]\s*.+)$"#,
+            options: .regularExpression
+        ) {
+            return String(stripped[match.lowerBound]).uppercased()
+        }
+        return stripped
     }
 
     private var effectiveSpeechLanguageCode: String {

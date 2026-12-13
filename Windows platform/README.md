@@ -23,7 +23,7 @@ Do not select the legacy `.NET Framework` WPF toolchain. This project targets mo
 ## Implemented foundation
 
 - Native WPF application and Visual Studio solution
-- Dark Interview AI design tokens and reusable controls
+- Dark Jomi design tokens and reusable controls
 - Custom Windows title bar and collapsible sidebar
 - Interview, Director, Knowledge Base, History and Settings pages
 - Dependency-free MVVM infrastructure

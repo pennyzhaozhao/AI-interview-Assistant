@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
-    <title>Interview AI Updates</title>
+    <title>Jomi Updates</title>
     <link>https://pennyzhaozhao.github.io/AI-interview-Assistant/appcast.xml</link>
-    <description>Signed macOS updates for Interview AI.</description>
+    <description>Signed macOS updates for Jomi.</description>
     <language>en</language>
     <item>
-      <title>Interview AI 1.1.1</title>
+      <title>Jomi 1.1.1</title>
       <pubDate>Sun, 01 Nov 2026 14:29:02 +0000</pubDate>
       <sparkle:version>6</sparkle:version>
       <sparkle:shortVersionString>1.1.1</sparkle:shortVersionString>
@@ -19,7 +19,7 @@
         sparkle:edSignature="5YDcLAXqV6v4WZMJwmCOKJMLL312zQlZ5A1jAxj1zO69G8iqDmu4ZTR+BmbIdkeVGRrne+NZWV3Ki3kR9N3FDg==" />
     </item>
     <item>
-      <title>Interview AI 1.1.2</title>
+      <title>Jomi 1.1.2</title>
       <pubDate>Mon, 02 Nov 2026 19:10:08 +0000</pubDate>
       <sparkle:version>7</sparkle:version>
       <sparkle:shortVersionString>1.1.2</sparkle:shortVersionString>
@@ -32,7 +32,7 @@
         sparkle:edSignature="P1447wDITzrDLIU/FEaIO12Fdh4G+tmIbLYHn//D+ZKE2MGp80jA7aSHNOteUp2ZtxaR5n2wK6RcUmg1SQPECg==" />
     </item>
     <item>
-      <title>Interview AI 1.2.0</title>
+      <title>Jomi 1.2.0</title>
       <pubDate>Mon, 09 Nov 2026 20:00:15 +0000</pubDate>
       <sparkle:version>8</sparkle:version>
       <sparkle:shortVersionString>1.2.0</sparkle:shortVersionString>
@@ -45,7 +45,7 @@
         sparkle:edSignature="VqNoc2jsOIBd/8xBzIKQn1cwgO3TWntNgQhL0CqTUu7T55dXV+1ZecJe/K75Wv7DcDownTYw5fKiBQvam76/Bg==" />
     </item>
     <item>
-      <title>Interview AI 1.2.1</title>
+      <title>Jomi 1.2.1</title>
       <pubDate>Thu, 19 Nov 2026 14:09:45 +0000</pubDate>
       <sparkle:version>9</sparkle:version>
       <sparkle:shortVersionString>1.2.1</sparkle:shortVersionString>
@@ -58,7 +58,7 @@
         sparkle:edSignature="us3aFE4spDCTOJvIywsHzOGivSoBukBbWTUxZh2LJwcEFPv6vGEOqljcrfp/a+v/AMcPnO4ki3iKRhSoAKdbDA==" />
     </item>
     <item>
-      <title>Interview AI 1.3.0</title>
+      <title>Jomi 1.3.0</title>
       <pubDate>Tue, 24 Nov 2026 13:50:56 +0000</pubDate>
       <sparkle:version>11</sparkle:version>
       <sparkle:shortVersionString>1.3.0</sparkle:shortVersionString>
@@ -71,7 +71,7 @@
         sparkle:edSignature="k5eXaCn7h1RzRnabgPZoRAUQ5ns3cN93aQ2xGariXVHS4wu2m6idNrtSbZrmONsewPpHPTjDvP3nHD0LPrCxDw==" />
     </item>
     <item>
-      <title>Interview AI 1.3.1</title>
+      <title>Jomi 1.3.1</title>
       <pubDate>Thu, 03 Dec 2026 23:40:35 +0000</pubDate>
       <sparkle:version>12</sparkle:version>
       <sparkle:shortVersionString>1.3.1</sparkle:shortVersionString>
@@ -84,7 +84,7 @@
         sparkle:edSignature="oYuGSqZaygB6Az7XZ7Vu/Ox+wqk/2goVRT7qih44DDzLFPuN2udy3p48WAAaTtE0kWN/zn7uPNGjjPFL1awtAA==" />
     </item>
     <item>
-      <title>Interview AI 1.3.2</title>
+      <title>Jomi 1.3.2</title>
       <pubDate>Sun, 06 Dec 2026 23:47:07 +0000</pubDate>
       <sparkle:version>13</sparkle:version>
       <sparkle:shortVersionString>1.3.2</sparkle:shortVersionString>
@@ -97,7 +97,7 @@
         sparkle:edSignature="taB9/A3NES6HcwrNzvuoZqVBl1H0ZHG7kv2h0s8Ek+XF3Kt2wpr0ajoiHKK5YzEMVGnKuo8HwdQlX5rRHJzkCg==" />
     </item>
     <item>
-      <title>Interview AI 1.3.3</title>
+      <title>Jomi 1.3.3</title>
       <pubDate>Mon, 07 Dec 2026 14:22:19 +0000</pubDate>
       <sparkle:version>14</sparkle:version>
       <sparkle:shortVersionString>1.3.3</sparkle:shortVersionString>

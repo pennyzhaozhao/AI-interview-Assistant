@@ -5,6 +5,8 @@ const MAX_ADMIN_BODY_BYTES = 16 * 1024;
 const MAX_LOG_CHARS = 200_000;
 const MAX_ISSUE_CHARS = 2_000;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_MESSAGE_CHARS = 2_000;
+const MAX_MESSAGES = 100;
 const RETENTION_SECONDS = 30 * 24 * 60 * 60;
 
 type ReportStatus = "new" | "review" | "resolved";
@@ -27,6 +29,13 @@ type StoredImage = {
   size: number;
 };
 
+type FeedbackMessage = {
+  id: string;
+  author: "user" | "developer";
+  body: string;
+  createdAt: string;
+};
+
 type StoredReport = {
   code: string;
   platform: string;
@@ -41,10 +50,11 @@ type StoredReport = {
   hasLogs: boolean;
   image?: StoredImage;
   hasImage: boolean;
+  messages: FeedbackMessage[];
   trackingTokenHash?: string;
 };
 
-type ReportSummary = Omit<StoredReport, "logs" | "trackingTokenHash" | "image">;
+type ReportSummary = Omit<StoredReport, "logs" | "trackingTokenHash" | "image" | "messages"> & { messageCount: number };
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -59,6 +69,10 @@ export default {
       const publicMatch = url.pathname.match(/^\/v1\/feedback\/([A-Fa-f0-9]{10})$/);
       if (request.method === "GET" && publicMatch) {
         return await feedbackStatus(request, publicMatch[1], env);
+      }
+      const publicMessageMatch = url.pathname.match(/^\/v1\/feedback\/([A-Fa-f0-9]{10})\/messages$/);
+      if (request.method === "POST" && publicMessageMatch) {
+        return await addUserMessage(request, publicMessageMatch[1], env);
       }
       if (url.pathname === "/admin" || url.pathname.startsWith("/admin/logs")) {
         if (!(await isAdmin(request, env.ADMIN_TOKEN))) return adminChallenge();
@@ -75,6 +89,11 @@ export default {
           if (request.method !== "GET") return methodNotAllowed("GET");
           return await getReportImage(imageMatch[1], url, env);
         }
+        const messageMatch = url.pathname.match(/^\/admin\/logs\/([A-Fa-f0-9]{10})\/messages$/);
+        if (messageMatch) {
+          if (request.method !== "POST") return methodNotAllowed("POST");
+          return await addDeveloperMessage(messageMatch[1], request, env);
+        }
         const code = url.pathname.slice("/admin/logs/".length);
         if (request.method === "GET") return await getReport(code, env);
         if (request.method === "PATCH") return await updateReport(code, request, env);
@@ -82,7 +101,7 @@ export default {
       }
       if (request.method === "GET" && url.pathname === "/health") return json({ ok: true });
       if (request.method === "GET" && url.pathname === "/v1/logs") {
-        return json({ error: "method_not_allowed", message: "Submit feedback from the Interview Assistant app." }, 405, { Allow: "POST" });
+        return json({ error: "method_not_allowed", message: "Submit feedback from the Jomi app." }, 405, { Allow: "POST" });
       }
       return json({ error: "not_found" }, 404);
     } catch (error) {
@@ -151,6 +170,7 @@ async function createFeedback(request: Request, env: Env, requireIssue: boolean)
     hasLogs: logs.length > 0,
     image,
     hasImage: image !== undefined,
+    messages: [],
     trackingTokenHash: await sha256Hex(trackingToken),
   };
   try {
@@ -173,7 +193,52 @@ async function feedbackStatus(request: Request, rawCode: string, env: Env): Prom
   if (!report.trackingTokenHash || !(await timingSafeEqual(await sha256Hex(suppliedToken), report.trackingTokenHash))) {
     return json({ error: "not_found" }, 404);
   }
-  return json({ code: report.code, issue: report.issue, status: report.status, createdAt: report.createdAt, updatedAt: report.updatedAt, hasLogs: report.hasLogs, hasImage: report.hasImage });
+  return json({ code: report.code, issue: report.issue, status: report.status, createdAt: report.createdAt, updatedAt: report.updatedAt, hasLogs: report.hasLogs, hasImage: report.hasImage, messages: report.messages });
+}
+
+async function addUserMessage(request: Request, rawCode: string, env: Env): Promise<Response> {
+  const code = normalizeCode(rawCode);
+  const report = await authorizedUserReport(request, code, env);
+  if (report instanceof Response) return report;
+  const rateLimit = await env.UPLOAD_RATE_LIMITER.limit({ key: request.headers.get("CF-Connecting-IP") ?? "unknown" });
+  if (!rateLimit.success) return json({ error: "rate_limited" }, 429, { "Retry-After": "60" });
+  return await appendMessage(report, request, "user", env);
+}
+
+async function addDeveloperMessage(rawCode: string, request: Request, env: Env): Promise<Response> {
+  const code = normalizeCode(rawCode);
+  if (!code) return json({ error: "invalid_code" }, 400);
+  const raw = await env.REPORTS.get(`report:${code}`, "json");
+  if (raw === null) return json({ error: "not_found" }, 404);
+  return await appendMessage(normalizeReport(raw, code), request, "developer", env);
+}
+
+async function authorizedUserReport(request: Request, code: string, env: Env): Promise<StoredReport | Response> {
+  if (!code) return json({ error: "not_found" }, 404);
+  const suppliedToken = request.headers.get("X-Feedback-Token") ?? "";
+  if (!suppliedToken) return json({ error: "tracking_token_required" }, 401);
+  const raw = await env.REPORTS.get(`report:${code}`, "json");
+  if (raw === null) return json({ error: "not_found" }, 404);
+  const report = normalizeReport(raw, code);
+  if (!report.trackingTokenHash || !(await timingSafeEqual(await sha256Hex(suppliedToken), report.trackingTokenHash))) {
+    return json({ error: "not_found" }, 404);
+  }
+  return report;
+}
+
+async function appendMessage(report: StoredReport, request: Request, author: FeedbackMessage["author"], env: Env): Promise<Response> {
+  const payload = await readJson<{ message?: unknown }>(request, MAX_ADMIN_BODY_BYTES);
+  if (payload instanceof Response) return payload;
+  const body = redact(shortText(payload.message, MAX_MESSAGE_CHARS));
+  if (!body) return json({ error: "message_required" }, 400);
+  if (report.messages.length >= MAX_MESSAGES) return json({ error: "conversation_limit_reached" }, 409);
+  const now = new Date().toISOString();
+  report.messages.push({ id: secureToken(8), author, body, createdAt: now });
+  report.status = author === "developer" ? (report.status === "resolved" ? "resolved" : "review") : "new";
+  report.updatedAt = now;
+  await putReport(env.REPORTS, report);
+  console.log(JSON.stringify({ event: "feedback_message_added", code: report.code, author, messageCount: report.messages.length }));
+  return json({ code: report.code, status: report.status, updatedAt: report.updatedAt, messages: report.messages }, 201);
 }
 
 async function uniqueCode(reports: KVNamespace): Promise<string> {
@@ -218,9 +283,9 @@ async function listReports(url: URL, env: Env): Promise<Response> {
   };
   const filtered = reports
     .filter(report => status === null || report.status === status)
-    .filter(report => !q || [report.code, report.issue, report.logs, report.platform, report.appVersion]
+    .filter(report => !q || [report.code, report.issue, report.logs, report.platform, report.appVersion, ...report.messages.map(message => message.body)]
       .some(value => value.toLowerCase().includes(q)))
-    .sort((left, right) => right.receivedAt.localeCompare(left.receivedAt))
+    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
     .map(toSummary);
   return json({ reports: filtered, counts, cursor: listed.list_complete ? null : listed.cursor });
 }
@@ -308,12 +373,30 @@ function normalizeReport(value: unknown, fallbackCode: string): StoredReport {
     image,
     hasImage: image !== undefined,
     trackingTokenHash: shortText(item.trackingTokenHash, 128) || undefined,
+    messages: normalizeMessages(item.messages),
   };
 }
 
+function normalizeMessages(value: unknown): FeedbackMessage[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(-MAX_MESSAGES).flatMap(item => {
+    if (typeof item !== "object" || item === null) return [];
+    const raw = item as Record<string, unknown>;
+    const author = raw.author === "developer" ? "developer" : raw.author === "user" ? "user" : null;
+    const body = shortText(raw.body, MAX_MESSAGE_CHARS);
+    if (!author || !body) return [];
+    return [{
+      id: shortText(raw.id, 64) || secureToken(8),
+      author,
+      body,
+      createdAt: shortText(raw.createdAt, 64) || new Date(0).toISOString(),
+    }];
+  });
+}
+
 function toSummary(report: StoredReport): ReportSummary {
-  const { logs: _logs, trackingTokenHash: _trackingTokenHash, image: _image, ...summary } = report;
-  return summary;
+  const { logs: _logs, trackingTokenHash: _trackingTokenHash, image: _image, messages, ...summary } = report;
+  return { ...summary, messageCount: messages.length };
 }
 
 function decodeImage(value: unknown): { bytes: Uint8Array; fileName: string; mimeType: string } | Response | null {
@@ -434,7 +517,7 @@ function adminConsole(): Response {
 function adminChallenge(): Response {
   return new Response("Authentication required", {
     status: 401,
-    headers: { "WWW-Authenticate": 'Basic realm="Interview Assistant Support", charset="UTF-8"' },
+    headers: { "WWW-Authenticate": 'Basic realm="Jomi Support", charset="UTF-8"' },
   });
 }
 

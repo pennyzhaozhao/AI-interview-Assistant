@@ -4,7 +4,7 @@
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:vm="clr-namespace:InterviewAssistant.ViewModels"
         xmlns:infra="clr-namespace:InterviewAssistant.Infrastructure"
-        Title="Interview AI"
+        Title="Jomi"
         Icon="/InterviewAssistant;component/Assets/InterviewAssistant.ico"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
@@ -32,7 +32,7 @@
                 </Grid.ColumnDefinitions>
                 <Border Grid.Column="0" Background="{DynamicResource SidebarBrush}" />
                 <Border Grid.Column="1" Background="{DynamicResource TitleBarBrush}" />
-                <TextBlock Text="Interview AI" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="18,0,0,0" />
+                <TextBlock Text="Jomi" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="18,0,0,0" />
                 <StackPanel Grid.ColumnSpan="3" Orientation="Horizontal" HorizontalAlignment="Right" shell:WindowChrome.IsHitTestVisibleInChrome="True">
                     <Button Width="46" Height="46" Content="—" Style="{StaticResource WindowButtonStyle}" Click="MinimizeButton_Click" />
                     <Button Width="46" Height="46" Content="□" Style="{StaticResource WindowButtonStyle}" Click="MaximizeButton_Click" />
@@ -59,8 +59,7 @@
                     <StackPanel Orientation="Horizontal" Margin="4,0">
                         <Border Width="42" Height="42" CornerRadius="10" ClipToBounds="True"><Image Source="/InterviewAssistant;component/Assets/AppLogo.png" Stretch="UniformToFill"/></Border>
                         <StackPanel Margin="10,0,0,0" VerticalAlignment="Center" Visibility="{Binding BrandVisibility}">
-                            <TextBlock Text="Interview AI" FontSize="15" FontWeight="SemiBold" />
-                            <TextBlock Text="AI-native prep" Style="{StaticResource CaptionStyle}" FontSize="12" />
+                            <TextBlock Text="Jomi" FontSize="15" FontWeight="SemiBold" />
                         </StackPanel>
                     </StackPanel>
 

@@ -15,9 +15,12 @@ struct SettingsView: View {
     @AppStorage(AppPreferenceKey.themeMode) private var themeMode = AppThemeMode.dark.rawValue
     @AppStorage(AppPreferenceKey.language) private var language = AppLanguage.english.rawValue
     @AppStorage(AppPreferenceKey.interviewerLanguage) private var interviewerLanguageRaw = MockInterviewLanguage.followApp.rawValue
+    @AppStorage(AppPreferenceKey.codeLanguage) private var codeLanguage = "python"
     @AppStorage(AppPreferenceKey.resumeAIProcessing) private var resumeAIProcessingRaw = ResumeAIMode.ask.rawValue
     @AppStorage(AppPreferenceKey.speechTurnEndPauseSeconds) private var speechTurnEndPauseSeconds = SpeechTurnPolicy.defaultEndOfTurnPause
     @AppStorage(AppPreferenceKey.captureCandidateAnswerContext) private var captureCandidateAnswerContext = false
+    @State private var speechTurnPauseText = ""
+    @FocusState private var speechTurnPauseFieldFocused: Bool
     @State private var showingStoragePicker = false
     @State private var showingClearDataConfirmation = false
     @State private var showingStorageMessage = false
@@ -120,6 +123,15 @@ struct SettingsView: View {
                         )
                     }
 
+                    preferenceCardRow(title: L.t("Programming Language"), icon: "chevron.left.forwardslash.chevron.right", tint: Color.appPrimary) {
+                        PremiumMenuPicker(
+                            selection: $codeLanguage,
+                            options: codeLanguageOptions,
+                            minWidth: preferencePickerWidth
+                        )
+                        .onAppear { normalizeCodeLanguage() }
+                    }
+
                     speechTurnPauseCard
 
                     candidateAnswerContextCard
@@ -211,6 +223,24 @@ struct SettingsView: View {
         }
     }
 
+    private func normalizeCodeLanguage() {
+        let normalized = codeLanguage.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if normalized == "cpp" { codeLanguage = "c++" }
+        else if normalized == "csharp" { codeLanguage = "c#" }
+        else if codeLanguageOptions.contains(where: { $0.value == normalized }) { codeLanguage = normalized }
+        else { codeLanguage = "python" }
+    }
+
+    private var codeLanguageOptions: [(value: String, label: String)] {
+        [
+            ("c++", "C++"), ("java", "Java"), ("python3", "Python3"), ("python", "Python"),
+            ("javascript", "JavaScript"), ("typescript", "TypeScript"), ("c#", "C#"), ("c", "C"),
+            ("go", "Go"), ("kotlin", "Kotlin"), ("swift", "Swift"), ("rust", "Rust"),
+            ("ruby", "Ruby"), ("php", "PHP"), ("dart", "Dart"), ("scala", "Scala"),
+            ("elixir", "Elixir"), ("erlang", "Erlang"), ("racket", "Racket")
+        ]
+    }
+
     private var dataStorageCard: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top, spacing: 14) {
@@ -254,7 +284,7 @@ struct SettingsView: View {
                 .buttonStyle(AppButtonStyle())
             }
 
-            Text(L.t("The selected folder is used directly. Existing InterviewAssistant data is loaded; otherwise, your current data is copied there. Restart the app after changing folders."))
+            Text(L.t("The selected folder is used directly. Existing Jomi data is loaded; otherwise, your current data is copied there. Restart the app after changing folders."))
                 .font(.system(size: 11))
                 .foregroundStyle(Color.appMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -270,9 +300,9 @@ struct SettingsView: View {
             storageRefreshID = UUID()
             switch selectionResult {
             case .copiedCurrentData:
-                storageMessage = L.t("Your data was copied successfully. Quit and reopen InterviewAssistant to use the new storage location.")
+                storageMessage = L.t("Your data was copied successfully. Quit and reopen Jomi to use the new storage location.")
             case .usingExistingData:
-                storageMessage = L.t("Existing InterviewAssistant data was found. Quit and reopen InterviewAssistant to load it.")
+                storageMessage = L.t("Existing Jomi data was found. Quit and reopen Jomi to load it.")
             }
         } catch {
             storageMessage = String(format: L.t("Could not change the storage location: %@"), error.localizedDescription)
@@ -335,21 +365,19 @@ struct SettingsView: View {
     }
 
     private var speechTurnPauseCard: some View {
-        let selection = Binding<String>(
-            get: { String(format: "%.1f", speechTurnEndPauseSeconds) },
-            set: { speechTurnEndPauseSeconds = Double($0) ?? SpeechTurnPolicy.defaultEndOfTurnPause }
-        )
-        var values = SpeechTurnPolicy.endOfTurnPauseOptions
-        if !values.contains(where: { abs($0 - speechTurnEndPauseSeconds) < 0.01 }) {
-            values = (values + [speechTurnEndPauseSeconds]).sorted()
-        }
-        return VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
             preferenceRow(title: L.t("Pause Before Answering"), icon: "timer", tint: Color.appPrimary) {
-                PremiumMenuPicker(
-                    selection: selection,
-                    options: values.map { (String(format: "%.1f", $0), String(format: L.t("%.1f s"), $0)) },
-                    minWidth: preferencePickerWidth
-                )
+                HStack(spacing: 8) {
+                    TextField("3.5", text: $speechTurnPauseText)
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.trailing)
+                        .focused($speechTurnPauseFieldFocused)
+                        .onSubmit { commitSpeechTurnPause() }
+                    Text("s")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.appMuted)
+                }
+                .frame(width: preferencePickerWidth)
             }
             Text(L.t("The interviewer's speech is treated as one question until they stay quiet this long. Use the manual trigger to answer right away."))
                 .font(.system(size: 12))
@@ -359,6 +387,30 @@ struct SettingsView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background(cardBackground(radius: 20))
+        .onAppear { syncSpeechTurnPauseText() }
+        .onChange(of: speechTurnPauseFieldFocused) { _, focused in
+            if !focused {
+                commitSpeechTurnPause()
+            }
+        }
+    }
+
+    private func commitSpeechTurnPause() {
+        let normalizedInput = speechTurnPauseText.replacingOccurrences(of: ",", with: ".")
+        guard let parsed = Double(normalizedInput), parsed.isFinite else {
+            syncSpeechTurnPauseText()
+            return
+        }
+        let clamped = min(max(parsed, 0.5), 30.0)
+        speechTurnEndPauseSeconds = (clamped * 10).rounded() / 10
+        syncSpeechTurnPauseText()
+    }
+
+    private func syncSpeechTurnPauseText() {
+        let value = min(max(speechTurnEndPauseSeconds, 0.5), 30.0)
+        speechTurnPauseText = value == value.rounded()
+            ? String(Int(value))
+            : String(format: "%.1f", value)
     }
 
     private var candidateAnswerContextCard: some View {
@@ -557,6 +609,7 @@ private struct FeedbackHistoryView: View {
     @State private var isRefreshing = false
     @State private var resultMessage = ""
     @State private var showingResult = false
+    @State private var selectedRecord: SupportFeedbackRecord?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -648,6 +701,8 @@ private struct FeedbackHistoryView: View {
                             }
                             .padding(15)
                             .background(cardBackground(radius: 16))
+                            .contentShape(Rectangle())
+                            .onTapGesture { selectedRecord = record }
                         }
                     }
                     .padding(20)
@@ -661,6 +716,14 @@ private struct FeedbackHistoryView: View {
                 records = SupportLogUploader.history()
                 resultMessage = String(format: L.t("Feedback submitted. Your tracking code is %@."), record.code)
                 showingResult = true
+            }
+        }
+        .sheet(item: $selectedRecord) { record in
+            FeedbackThreadView(record: record) { updated in
+                if let index = records.firstIndex(where: { $0.code == updated.code }) {
+                    records[index] = updated
+                }
+                selectedRecord = updated
             }
         }
         .alert(L.t("Feedback"), isPresented: $showingResult) {
@@ -687,6 +750,110 @@ private struct FeedbackHistoryView: View {
         case .review: return Color.appYellow
         case .resolved: return Color.appGreen
         }
+    }
+}
+
+private struct FeedbackThreadView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var record: SupportFeedbackRecord
+    @State private var reply = ""
+    @State private var isSending = false
+    @State private var errorMessage = ""
+    let onUpdated: (SupportFeedbackRecord) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L.t("Feedback Conversation"))
+                        .font(.system(size: 22, weight: .bold))
+                    Text(record.code)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Color.appMuted)
+                }
+                Spacer()
+                Button { dismiss() } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
+            }
+            .padding(20)
+            Divider().overlay(Color.appBorder)
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        messageBubble(author: "user", body: record.issue, createdAt: record.createdAt)
+                        ForEach(record.messages ?? []) { message in
+                            messageBubble(
+                                author: message.author,
+                                body: message.body,
+                                createdAt: ISO8601DateFormatter().date(from: message.createdAt) ?? record.updatedAt
+                            )
+                            .id(message.id)
+                        }
+                    }
+                    .padding(20)
+                }
+                .onChange(of: record.messages?.count ?? 0) { _, _ in
+                    if let id = record.messages?.last?.id { proxy.scrollTo(id, anchor: .bottom) }
+                }
+            }
+
+            Divider().overlay(Color.appBorder)
+            VStack(alignment: .leading, spacing: 8) {
+                TextEditor(text: $reply)
+                    .font(.system(size: 13))
+                    .frame(height: 72)
+                    .padding(8)
+                    .background(Color.appField, in: RoundedRectangle(cornerRadius: 10))
+                if !errorMessage.isEmpty {
+                    Text(errorMessage).font(.system(size: 11)).foregroundStyle(Color.appDanger)
+                }
+                HStack {
+                    Text(L.t("Developer replies will appear here after refreshing."))
+                        .font(.system(size: 11)).foregroundStyle(Color.appMuted)
+                    Spacer()
+                    Button {
+                        Task { await send() }
+                    } label: {
+                        if isSending { ProgressView().controlSize(.small) }
+                        else { Label(L.t("Send Reply"), systemImage: "paperplane.fill") }
+                    }
+                    .buttonStyle(AppButtonStyle(prominent: true))
+                    .disabled(isSending || reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .padding(16)
+        }
+        .frame(width: 620, height: 600)
+        .background(Color.appBG)
+    }
+
+    @ViewBuilder
+    private func messageBubble(author: String, body: String, createdAt: Date) -> some View {
+        HStack {
+            if author == "developer" { Spacer(minLength: 80) }
+            VStack(alignment: .leading, spacing: 5) {
+                Text(body).font(.system(size: 13)).textSelection(.enabled)
+                Text("\(author == "developer" ? L.t("Developer") : L.t("You")) · \(createdAt.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.system(size: 10)).foregroundStyle(Color.appMuted)
+            }
+            .padding(12)
+            .background(author == "developer" ? Color.appPrimary.opacity(0.16) : Color.appField, in: RoundedRectangle(cornerRadius: 12))
+            if author != "developer" { Spacer(minLength: 80) }
+        }
+    }
+
+    private func send() async {
+        guard !isSending else { return }
+        isSending = true
+        errorMessage = ""
+        do {
+            record = try await SupportLogUploader.sendMessage(code: record.code, message: reply)
+            reply = ""
+            onUpdated(record)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        isSending = false
     }
 }
 
@@ -1246,23 +1413,6 @@ struct AboutView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                 SettingsBackButton()
-                VStack(spacing: 16) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 40, weight: .bold))
-                        .foregroundStyle(Color.appPrimary)
-                    VStack(spacing: 5) {
-                        Text("Interview AI")
-                            .font(.system(size: 24, weight: .bold))
-                            .foregroundStyle(Color.appText)
-                        Text(L.t("Your calm interview copilot."))
-                            .font(.system(size: 14))
-                            .foregroundStyle(Color.appMuted)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 28)
-                .background(cardBackground(radius: 24))
-
                 VStack(spacing: 12) {
                     infoRow(L.t("Version"), value: appVersion)
                     infoRow(L.t("Build"), value: buildNumber)
@@ -1442,14 +1592,14 @@ struct SimplePolicyView: View {
     private var sections: [(heading: String, body: String)] {
         if title == "Privacy Policy" {
             return [
-                (L.t("Local storage"), L.t("Interview AI stores interview history, knowledge bases, API configuration, and preferences locally on your device.")),
+                (L.t("Local storage"), L.t("Jomi stores interview history, knowledge bases, API configuration, and preferences locally on your device.")),
                 (L.t("Credentials"), L.t("API keys and speech-service credentials are stored in Apple Keychain. They are used only to connect directly to the provider you configure. Voiceprints are encrypted in Keychain and never uploaded.")),
                 (L.t("Third-party services"), L.t("When you use an external AI or speech provider, the question, relevant context, screenshot, or audio required for that request may be sent directly to that provider under its own privacy terms.")),
                 (L.t("Your choices"), L.t("You can use Ollama and Apple on-device speech recognition for a more local workflow. You can delete locally stored interview and knowledge content from the app."))
             ]
         }
         return [
-            (L.t("Using the app"), L.t("Interview AI is a preparation and assistance tool. You are responsible for complying with interview rules, workplace or school policies, and local laws.")),
+            (L.t("Using the app"), L.t("Jomi is a preparation and assistance tool. You are responsible for complying with interview rules, workplace or school policies, and local laws.")),
             (L.t("AI output"), L.t("Generated responses can be incomplete or inaccurate. Review suggestions before relying on them.")),
             (L.t("Your content"), L.t("Do not send confidential or restricted content to an external model or speech provider unless you have permission.")),
             (L.t("Availability"), L.t("External model and speech features depend on the providers you configure. Fully local availability depends on your installed local models and Apple speech resources."))

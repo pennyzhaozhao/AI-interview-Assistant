@@ -221,6 +221,13 @@ public sealed class AppDataStore
 
     private void EnsureDefaults()
     {
+        // The hint was originally introduced as opt-out. Migrate that legacy implicit
+        // value once so upgrades also start with the helper closed.
+        if (!Data.Preferences.ShortcutHintDefaultOffMigrated)
+        {
+            Data.Preferences.ShowShortcutHintDuringInterview = false;
+            Data.Preferences.ShortcutHintDefaultOffMigrated = true;
+        }
         Data.Preferences.PrompterRecentBackgroundColors ??= [];
         Data.Preferences.PrompterRecentFontColors ??= [];
         if (string.IsNullOrWhiteSpace(Data.Preferences.PrompterFontColor))

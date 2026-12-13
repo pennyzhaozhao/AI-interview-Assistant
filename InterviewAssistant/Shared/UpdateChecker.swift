@@ -51,7 +51,7 @@ enum UpdateSuccessTracker {
         }
 
         return String(
-            format: L.t("Interview AI was updated from %@ to %@."),
+            format: L.t("Jomi was updated from %@ to %@."),
             previousVersion,
             currentVersion
         )
@@ -138,7 +138,7 @@ final class UpdateChecker {
             } else {
                 availableRelease = nil
                 alertTitle = L.t("You're up to date")
-                alertMessage = String(format: L.t("InterviewAssistant %@ is the latest version."), current)
+                alertMessage = String(format: L.t("Jomi %@ is the latest version."), current)
                 statusText = alertMessage
                 if manual { isPresentingResult = true }
             }

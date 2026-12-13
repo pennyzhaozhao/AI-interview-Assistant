@@ -23,7 +23,7 @@ public sealed class KnowledgeViewModel : PageViewModel
     private bool _isImportingSource;
     private static readonly HttpClient WebClient = new() { Timeout = TimeSpan.FromSeconds(20) };
 
-    public KnowledgeViewModel() : base("Knowledge Base", "Give Interview AI the context it needs to answer like you.")
+    public KnowledgeViewModel() : base("Knowledge Base", "Give Jomi the context it needs to answer like you.")
     {
         KnowledgeBases = new ObservableCollection<KnowledgeBaseItemViewModel>(
             _store.Data.KnowledgeBases

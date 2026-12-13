@@ -19,7 +19,7 @@
 
 ## About the Project
 
-InterviewAssistant, displayed as **Interview AI** inside the app, is a desktop app available for **macOS** and **Windows**. The macOS app is built with SwiftUI and the Windows app with WPF (.NET 10); both share the same interface, prompts, and core features. It helps you:
+InterviewAssistant, displayed as **Jomi** inside the app, is a desktop app available for **macOS** and **Windows**. The macOS app is built with SwiftUI and the Windows app with WPF (.NET 10); both share the same interface, prompts, and core features. It helps you:
 
 - Organize the target role, job description, company information, and personal experience before an interview;
 - Create multiple personal knowledge bases and decide which materials the AI may use in each interview;

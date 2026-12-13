@@ -44,14 +44,13 @@ public static class InterviewPromptBuilder
     public static string AnswerOnlyRules(string answerLanguageCode, string codeLanguage)
     {
         var chinese = IsChinese(answerLanguageCode);
-        var answerLabel = chinese ? "答案：" : "Answer: ";
         var explanation = chinese ? "解析" : "Explanation";
         return $"""
             ANSWER-ONLY MODE (the user turned off explanations; this overrides every other format instruction):
-            - Output only the final answer. No explanation, analysis, reasoning, steps, approach, complexity, notes or summary, and no "{explanation}" section.
-            - Multiple choice: you may work it out inside <analysis>…</analysis> first (hidden from the user). Then output exactly one line: {answerLabel}followed by the option exactly as marked in the screenshot (its label and text; never invent letters for unlabelled options; for picture options give the position). For several correct options, list them all on that line. Nothing after that line.
+            - Output only the final answer. Never add "答案：", "Answer:", or any other label. No explanation, analysis, reasoning, steps, approach, complexity, notes or summary, and no "{explanation}" section.
+            - Multiple choice with visible option labels: you may work it out inside <analysis>…</analysis> first (hidden from the user), then output only the exact label of the correct option, such as A. For several correct options, output only their labels. If the options have no visible labels, output only the full text of the correct option; for picture options output only its position. Nothing else.
             - Coding or algorithm problem: output only one fenced ```{codeLanguage} code block with complete runnable code, with no text before or after it.
-            - Fill-in, calculation, true/false or short-answer question: output only the result in one short line, starting with {answerLabel}
+            - Fill-in, calculation, true/false or short-answer question: output only the result in one short line, without a label.
             - Spoken interview question: answer in at most two natural sentences.
             """;
     }
@@ -467,7 +466,15 @@ public static class InterviewPromptBuilder
     public static string DisplayableAnswer(string rawText, string codeLanguage, bool answerOnly = false)
     {
         var text = StripHiddenReasoning(rawText ?? "").Replace("💡", "").Trim();
-        if (answerOnly) text = StripExplanation(text);
+        if (answerOnly)
+        {
+            text = StripExplanation(text);
+            text = System.Text.RegularExpressions.Regex.Replace(text,
+                @"^(?:答案|答|Answer|Final answer)\s*[:：]\s*", "",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
+            var labelledOption = System.Text.RegularExpressions.Regex.Match(text, @"^([A-Fa-f])(?:[.)：:]\s*.+)$");
+            if (labelledOption.Success) text = labelledOption.Groups[1].Value.ToUpperInvariant();
+        }
         if (text.Contains("<<<CODE_START>>>"))
         {
             var language = string.IsNullOrWhiteSpace(codeLanguage) ? "python" : codeLanguage;

@@ -11,13 +11,12 @@ enum KnowledgeContextBuilder {
     /// used to override the user's choice.
     static func answerOnlyRules(answerLanguage: String, codeLanguage: String) -> String {
         let chinese = answerLanguage == "zh-CN"
-        let answerLabel = chinese ? "答案：" : "Answer: "
         return """
         ANSWER-ONLY MODE (the user turned off explanations; this overrides every other format instruction):
-        - Output only the final answer. No explanation, analysis, reasoning, steps, approach, complexity, notes or summary, and no "\(chinese ? "解析" : "Explanation")" section.
-        - Multiple choice: you may work it out inside <analysis>…</analysis> first (hidden from the user). Then output exactly one line: \(answerLabel)followed by the option exactly as marked in the screenshot (its label and text; never invent letters for unlabelled options; for picture options give the position). For several correct options, list them all on that line. Nothing after that line.
+        - Output only the final answer. Never add "答案：", "Answer:", or any other label. No explanation, analysis, reasoning, steps, approach, complexity, notes or summary, and no "\(chinese ? "解析" : "Explanation")" section.
+        - Multiple choice with visible option labels: you may work it out inside <analysis>…</analysis> first (hidden from the user), then output only the exact label of the correct option, such as A. For several correct options, output only their labels. If the options have no visible labels, output only the full text of the correct option; for picture options output only its position. Nothing else.
         - Coding or algorithm problem: output only one fenced ```\(codeLanguage) code block with complete runnable code, with no text before or after it.
-        - Fill-in, calculation, true/false or short-answer question: output only the result in one short line, starting with \(answerLabel)
+        - Fill-in, calculation, true/false or short-answer question: output only the result in one short line, without a label.
         - Spoken interview question: answer in at most two natural sentences.
         """
     }

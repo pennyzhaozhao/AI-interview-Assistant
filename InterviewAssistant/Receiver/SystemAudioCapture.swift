@@ -104,7 +104,7 @@ final class SystemAudioCapture: NSObject, @unchecked Sendable {
             switch self {
             case .noDisplay: return L.t("No display was found, so system audio cannot be captured.")
             case .screenRecordingPermissionDenied(let underlying):
-                return String(format: L.t("InterviewAssistant does not have Screen & System Audio Recording access, or macOS denied the request: %@. Enable the current version in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen the app."), underlying.localizedDescription)
+                return String(format: L.t("Jomi does not have Screen & System Audio Recording access, or macOS denied the request: %@. Enable the current version in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen the app."), underlying.localizedDescription)
             }
         }
     }

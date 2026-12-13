@@ -1,8 +1,8 @@
-# Interview AI Design System
+# Jomi Design System
 
 ## Product Direction
 
-Interview AI is a dark-mode-first, AI-native interview preparation product inspired by Linear, Cursor, Raycast, Claude Desktop, and Arc Browser. The product should feel calm, premium, fast, and spacious rather than like an internal developer utility.
+Jomi is a dark-mode-first, AI-native interview preparation product inspired by Linear, Cursor, Raycast, Claude Desktop, and Arc Browser. The product should feel calm, premium, fast, and spacious rather than like an internal developer utility.
 
 ## Color Tokens
 
@@ -89,7 +89,7 @@ Item: `h-10 rounded-xl px-4 text-sm font-medium text-[#94A3B8] data-[active=true
 ## Screen Specifications
 
 Home / Interview:
-Hero title is `Interview AI`; subtitle is `Practice smarter. Ace your next interview.` Primary CTA is `Start Interview`; secondary CTA is `Knowledge Base`. Setup uses cards for Role, AI Model, Candidate Context, and Knowledge.
+Hero title is `Jomi`; subtitle is `Practice smarter. Ace your next interview.` Primary CTA is `Start Interview`; secondary CTA is `Knowledge Base`. Setup uses cards for Role, AI Model, Candidate Context, and Knowledge.
 
 Knowledge Base:
 Use asset cards with Title, Description, File count, Last updated, and Enabled status. Detail editing sits beside cards on desktop and stacks below cards on mobile.

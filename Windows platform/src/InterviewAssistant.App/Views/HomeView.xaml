@@ -39,7 +39,7 @@
                                 </Button.Template>
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="&#xE8D5;" Style="{StaticResource FluentIconStyle}" FontSize="17" Foreground="{DynamicResource PrimaryBrush}" VerticalAlignment="Center"/>
+                                    <infra:MacStyleIcon Kind="library" Width="19" Height="19" Foreground="{DynamicResource PrimaryBrush}" VerticalAlignment="Center"/>
                                     <StackPanel Grid.Column="2" VerticalAlignment="Center">
                                         <TextBlock Text="{Binding KnowledgePickerTitle}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
                                         <TextBlock Text="{Binding KnowledgePickerSubtitle}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>

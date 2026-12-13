@@ -426,6 +426,8 @@ extension Notification.Name {
 enum PrompterHotkey: String, CaseIterable, Identifiable {
     case scrollUp
     case scrollDown
+    case previousQuestion
+    case nextQuestion
     case answerNewQuestion
     case screenshot
     case deleteLastScreenshot
@@ -446,6 +448,8 @@ enum PrompterHotkey: String, CaseIterable, Identifiable {
         case .screenshot: HotkeyManager.screenshotID
         case .scrollUp: 3
         case .scrollDown: 4
+        case .previousQuestion: 12
+        case .nextQuestion: 13
         case .answerNewQuestion: 5
         case .deleteLastScreenshot: 6
         case .submitScreenshots: 7
@@ -464,13 +468,15 @@ enum PrompterHotkey: String, CaseIterable, Identifiable {
         switch self {
         case .scrollUp: "Cmd+Up"
         case .scrollDown: "Cmd+Down"
+        case .previousQuestion: "Cmd+Left"
+        case .nextQuestion: "Cmd+Right"
         case .answerNewQuestion: "Cmd+N"
         case .screenshot: HotkeyManager.screenshotDefaultHotkey
         case .deleteLastScreenshot: "Cmd+Delete"
         case .submitScreenshots: "Cmd+Return"
         case .cycleAudioMode: "Cmd+Shift+A"
-        case .floatingTextLighter: "Cmd+Shift+]"
-        case .floatingTextDarker: "Cmd+Shift+["
+        case .floatingTextLighter: "Cmd+Shift+["
+        case .floatingTextDarker: "Cmd+Shift+]"
         // ⌃⌥⌘X: not used by macOS. The previous ⌥⌘Q sits next to the system's ⇧⌘Q / ⌥⇧⌘Q
         // log-out shortcuts, and when it was not held by the app the key press reached macOS.
         case .exitDualDeviceMode: PrompterHotkey.exitDualDeviceDefaultKey
@@ -481,6 +487,8 @@ enum PrompterHotkey: String, CaseIterable, Identifiable {
         switch self {
         case .scrollUp: L.t("Scroll Text Up")
         case .scrollDown: L.t("Scroll Text Down")
+        case .previousQuestion: L.t("Previous Question")
+        case .nextQuestion: L.t("Next Question")
         case .answerNewQuestion: L.t("Answer New Question")
         case .screenshot: L.t("Screenshot Shortcut")
         case .deleteLastScreenshot: L.t("Delete Previous Screenshot")
@@ -496,6 +504,8 @@ enum PrompterHotkey: String, CaseIterable, Identifiable {
         switch self {
         case .scrollUp: "arrow.up"
         case .scrollDown: "arrow.down"
+        case .previousQuestion: "chevron.left"
+        case .nextQuestion: "chevron.right"
         case .answerNewQuestion: "arrow.left.arrow.right"
         case .screenshot: "camera.viewfinder"
         case .deleteLastScreenshot: "trash"
@@ -516,6 +526,9 @@ enum PrompterHotkey: String, CaseIterable, Identifiable {
     var currentKey: String {
         let stored = UserDefaults.standard.string(forKey: preferenceKey)?.trimmingCharacters(in: .whitespacesAndNewlines)
         if self == .exitDualDeviceMode, stored == "Cmd+Shift+Escape" || stored == "Cmd+Option+Q" { return defaultKey }
+        // Migrate the original reversed bracket defaults. Custom shortcuts are left untouched.
+        if self == .floatingTextLighter, stored == "Cmd+Shift+]" { return defaultKey }
+        if self == .floatingTextDarker, stored == "Cmd+Shift+[" { return defaultKey }
         guard let stored, !stored.isEmpty else { return defaultKey }
         // A stored macOS system shortcut (e.g. ⇧⌘Q) falls back to the safe default.
         if HotkeyManager.reservedReason(stored) != nil { return defaultKey }

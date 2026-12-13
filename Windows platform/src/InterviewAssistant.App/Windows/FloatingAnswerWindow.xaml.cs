@@ -67,8 +67,6 @@ public partial class FloatingAnswerWindow : Window
         if (dc == nint.Zero) return;
         try
         {
-            // Sample an empty padded corner of the transparent window, then stay close to that
-            // background color so the text remains readable nearby without becoming high contrast.
             var pixel = GetPixel(dc, (int)Left + 6, (int)Top + 6);
             if (pixel == uint.MaxValue) return;
             var red = (byte)(pixel & 0xff);

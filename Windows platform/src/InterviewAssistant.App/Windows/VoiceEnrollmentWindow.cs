@@ -120,7 +120,7 @@ public sealed class VoiceEnrollmentWindow : Window
         {
             Text = Chinese
                 ? "我正在为面试助手注册自己的声音。清晰的表达来自充分准备，也来自对经历的真实总结。我会保持自然语速，使用平时面试时的音量，完整读完这段文字。"
-                : "I am registering my voice with InterviewAssistant. Clear answers come from careful preparation and an honest account of my experience. I will use my normal interview pace and volume while reading this passage to the end.",
+                : "I am registering my voice with Jomi. Clear answers come from careful preparation and an honest account of my experience. I will use my normal interview pace and volume while reading this passage to the end.",
             FontSize = 14,
             LineHeight = 22,
             TextWrapping = TextWrapping.Wrap,

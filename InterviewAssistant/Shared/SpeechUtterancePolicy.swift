@@ -115,12 +115,11 @@ enum SpeechProtectionPolicy {
 /// so fragments are merged until the speaker has been quiet for `endOfTurnPause`.
 enum SpeechTurnPolicy {
     static let defaultEndOfTurnPause: TimeInterval = 3.5
-    static let endOfTurnPauseOptions: [TimeInterval] = [1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 5.0]
 
     /// Quiet time (no new transcript and no detected voice) that ends a turn. User setting.
     static var endOfTurnPause: TimeInterval {
         let stored = UserDefaults.standard.object(forKey: AppPreferenceKey.speechTurnEndPauseSeconds) as? Double
-        return min(max(stored ?? defaultEndOfTurnPause, 1.0), 8.0)
+        return min(max(stored ?? defaultEndOfTurnPause, 0.5), 30.0)
     }
 
     /// Safety cap so constant background noise cannot hold a turn open forever.
