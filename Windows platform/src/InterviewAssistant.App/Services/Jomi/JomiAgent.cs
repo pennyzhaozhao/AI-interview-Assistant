@@ -24,12 +24,22 @@ public sealed class JomiCard
     public string? ResultCode { get; set; }
     public string? InterviewId { get; set; }
     public string? InterviewTitle { get; set; }
+    public JomiInterviewDraft? InterviewDraft { get; set; }
+    public bool CalendarSync { get; set; } = true;
+    public bool HasConflict { get; set; }
+    public List<JomiImportFilePreview>? ImportFiles { get; set; }
+    public JomiImportPlan? ImportPlan { get; set; }
+    public string? CompanyInfoMarkdown { get; set; }
+    public string? SourceURL { get; set; }
 }
 
 public static class JomiCardKinds
 {
     public const string Feedback = "feedback";
     public const string Prepare = "prepare";
+    public const string Interview = "interview";
+    public const string KbImport = "kbImport";
+    public const string CompanyInfo = "companyInfo";
 }
 
 public static class JomiCardStates

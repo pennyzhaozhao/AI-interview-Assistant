@@ -146,6 +146,10 @@ private struct JomiChatPanel: View {
     let context: @MainActor () -> JomiContext
 
     @FocusState private var inputFocused: Bool
+    @Environment(\.modelContext) private var modelContext
+    @State private var selectingFiles = false
+    @State private var showFilePrivacy = false
+    @State private var pendingFiles: [URL] = []
     private var center: JomiCenter { JomiCenter.shared }
 
     var body: some View {
@@ -163,6 +167,19 @@ private struct JomiChatPanel: View {
         .shadow(color: .black.opacity(0.28), radius: 24, y: 10)
         .onExitCommand { center.close() }
         .onAppear { inputFocused = true }
+        .fileImporter(isPresented: $selectingFiles, allowedContentTypes: [.pdf, .plainText, .rtf, .html, .data], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result, !urls.isEmpty else { return }
+            if UserDefaults.standard.bool(forKey: "jomi_ai_file_privacy_shown") { Task { await center.planKnowledgeImport(urls, modelContext: modelContext) } }
+            else { pendingFiles = urls; showFilePrivacy = true }
+        }
+        .alert(center.t("mode.ai"), isPresented: $showFilePrivacy) {
+            Button(center.t("privacy.continue")) {
+                UserDefaults.standard.set(true, forKey: "jomi_ai_file_privacy_shown")
+                let files = pendingFiles; pendingFiles = []
+                Task { await center.planKnowledgeImport(files, modelContext: modelContext) }
+            }
+            Button(center.t("privacy.cancel"), role: .cancel) { pendingFiles = [] }
+        } message: { Text(center.t("privacy.files")) }
     }
 
     private var header: some View {
@@ -270,6 +287,10 @@ private struct JomiChatPanel: View {
         let input = Binding<String>(get: { center.inputText }, set: { center.inputText = $0 })
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .bottom, spacing: 8) {
+                if center.hasAI {
+                    Button { selectingFiles = true } label: { Image(systemName: "paperclip").frame(width: 28, height: 34) }
+                        .buttonStyle(.plain).help(center.t("kb.planTitle"))
+                }
                 TextField(center.t("input.placeholder"), text: input, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.appCaption)
@@ -311,7 +332,7 @@ private struct JomiChatPanel: View {
 
     private func send() {
         guard canSend else { return }
-        center.send(center.inputText, context())
+        center.send(center.inputText, modelContext: modelContext, context())
     }
 }
 
@@ -323,6 +344,7 @@ private struct JomiMessageRow: View {
     let context: @MainActor () -> JomiContext
 
     private var center: JomiCenter { JomiCenter.shared }
+    @Environment(\.modelContext) private var modelContext
 
     var body: some View {
         if message.isUser {
@@ -353,7 +375,7 @@ private struct JomiMessageRow: View {
                         .foregroundStyle(Color.appMuted)
                 }
                 if let card = message.card {
-                    JomiCardView(messageID: message.id, card: card, interviews: interviews)
+                    JomiCardView(messageID: message.id, card: card, interviews: interviews, modelContext: modelContext)
                 }
                 if !message.actions.isEmpty {
                     JomiFlowLayout(spacing: 6) {
@@ -400,22 +422,101 @@ private struct JomiCardView: View {
     let messageID: String
     let card: JomiCard
     let interviews: [ScheduledInterview]
+    let modelContext: ModelContext
 
     private var center: JomiCenter { JomiCenter.shared }
     private var editable: Bool { card.state == .draft || card.state == .failed }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(card.kind == .feedback ? center.t("feedback.title") : center.t("prepare.title"))
+            Text(title)
                 .font(.appSmall.weight(.semibold))
                 .foregroundStyle(Color.appMuted)
-            if card.kind == .feedback { feedback } else { prepare }
+            switch card.kind {
+            case .feedback: feedback
+            case .prepare: prepare
+            case .interview: interview
+            case .kbImport: knowledgeImport
+            case .companyInfo: companyInfo
+            }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.appBorder))
+    }
+
+    private var title: String {
+        switch card.kind {
+        case .feedback: center.t("feedback.title")
+        case .prepare: center.t("prepare.title")
+        case .interview: center.t("interview.draftTitle")
+        case .kbImport: center.t("kb.planTitle")
+        case .companyInfo: center.t("company.confirm")
+        }
+    }
+
+    @ViewBuilder
+    private var interview: some View {
+        if let draft = card.interviewDraft {
+            let field: (WritableKeyPath<JomiInterviewDraft, String>) -> Binding<String> = { keyPath in
+                Binding(get: { draft[keyPath: keyPath] }, set: { value in
+                    center.updateCard(messageID) { $0.interviewDraft?[keyPath: keyPath] = value }
+                })
+            }
+            if editable {
+                TextField(L.t("Company Name"), text: field(\.company)).textFieldStyle(.roundedBorder)
+                TextField(L.t("Target Role"), text: field(\.role)).textFieldStyle(.roundedBorder)
+                TextField(L.t("First Round"), text: field(\.round)).textFieldStyle(.roundedBorder)
+                TextField("2027-01-15T09:30:00+01:00", text: field(\.startAt)).textFieldStyle(.roundedBorder)
+                TextField(L.t("Meeting Link"), text: field(\.location)).textFieldStyle(.roundedBorder)
+                if card.hasConflict { Text("⚠️ " + center.t("interview.conflict")).font(.appSmall).foregroundStyle(Color.appYellow) }
+                if !draft.canCreate { Text(center.t("interview.invalid")).font(.appSmall).foregroundStyle(Color.appDanger) }
+                Toggle(L.t("Sync to System Calendar"), isOn: Binding(get: { card.calendarSync }, set: { value in center.updateCard(messageID) { $0.calendarSync = value } }))
+                    .font(.appSmall)
+                HStack {
+                    Button(center.t("interview.confirm")) { center.confirmInterview(messageID, modelContext: modelContext) }
+                        .buttonStyle(.borderedProminent).disabled(!draft.canCreate)
+                    Button(center.t("feedback.cancel")) { center.cancelCard(messageID) }.buttonStyle(.bordered)
+                }.controlSize(.small)
+            } else { status }
+        }
+    }
+
+    @ViewBuilder
+    private var companyInfo: some View {
+        if let markdown = card.companyInfoMarkdown {
+            ScrollView { Text(JomiMarkdown.render(markdown)).font(.appSmall).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                .frame(maxHeight: 180)
+            if let source = card.sourceURL { Text(center.t("company.source", source)).font(.system(size: 10)).foregroundStyle(Color.appMuted) }
+            if card.state == .draft {
+                HStack {
+                    Button(center.t("company.confirm")) { center.confirmCompanyInfo(messageID, modelContext: modelContext) }.buttonStyle(.borderedProminent)
+                    Button(center.t("feedback.cancel")) { center.cancelCard(messageID) }.buttonStyle(.bordered)
+                }.controlSize(.small)
+            } else { status }
+        }
+    }
+
+    @ViewBuilder
+    private var knowledgeImport: some View {
+        if let plan = card.importPlan {
+            ForEach(plan.assignments, id: \.fileID) { item in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(card.importFiles?.first(where: { $0.id == item.fileID })?.fileName ?? item.fileID).font(.appSmall.weight(.semibold))
+                    Text(item.newKnowledgeBaseName ?? item.targetKnowledgeBaseID ?? "").font(.system(size: 10)).foregroundStyle(Color.appMuted)
+                }
+            }
+            Toggle(L.t("Bind to Current Interview"), isOn: Binding(get: { plan.bindToCurrentInterview }, set: { value in center.updateCard(messageID) { $0.importPlan?.bindToCurrentInterview = value } }))
+                .font(.appSmall)
+            if card.state == .draft {
+                HStack {
+                    Button(center.t("kb.confirmImport")) { center.confirmKnowledgeImport(messageID, modelContext: modelContext) }.buttonStyle(.borderedProminent)
+                    Button(center.t("feedback.cancel")) { center.cancelCard(messageID) }.buttonStyle(.bordered)
+                }.controlSize(.small)
+            } else { status }
+        }
     }
 
     @ViewBuilder

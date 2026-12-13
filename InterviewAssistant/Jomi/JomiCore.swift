@@ -633,7 +633,7 @@ struct JomiSuggestion: Codable, Hashable, Sendable {
     var query: String?
 }
 
-enum JomiCardKind: String, Codable, Sendable { case feedback, prepare }
+enum JomiCardKind: String, Codable, Sendable { case feedback, prepare, interview, kbImport, companyInfo }
 
 enum JomiCardState: String, Codable, Sendable { case draft, sending, sent, failed, cancelled, done }
 
@@ -646,6 +646,48 @@ struct JomiCard: Codable, Hashable, Sendable {
     var resultCode: String?
     var interviewId: String?
     var interviewTitle: String?
+    var interviewDraft: JomiInterviewDraft?
+    var calendarSync = true
+    var hasConflict = false
+    var importFiles: [JomiImportFilePreview]?
+    var importPlan: JomiImportPlan?
+    var companyInfoMarkdown: String?
+    var sourceURL: String?
+
+    init(kind: JomiCardKind = .feedback, state: JomiCardState = .draft, issue: String = "", includeLogs: Bool = true,
+         resultCode: String? = nil, interviewId: String? = nil, interviewTitle: String? = nil,
+         interviewDraft: JomiInterviewDraft? = nil, calendarSync: Bool = true, hasConflict: Bool = false,
+         importFiles: [JomiImportFilePreview]? = nil, importPlan: JomiImportPlan? = nil,
+         companyInfoMarkdown: String? = nil, sourceURL: String? = nil) {
+        self.kind = kind; self.state = state; self.issue = issue; self.includeLogs = includeLogs
+        self.resultCode = resultCode; self.interviewId = interviewId; self.interviewTitle = interviewTitle
+        self.interviewDraft = interviewDraft; self.calendarSync = calendarSync; self.hasConflict = hasConflict
+        self.importFiles = importFiles; self.importPlan = importPlan
+        self.companyInfoMarkdown = companyInfoMarkdown; self.sourceURL = sourceURL
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, state, issue, includeLogs, resultCode, interviewId, interviewTitle, interviewDraft,
+             calendarSync, hasConflict, importFiles, importPlan, companyInfoMarkdown, sourceURL
+    }
+
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try box.decodeIfPresent(JomiCardKind.self, forKey: .kind) ?? .feedback
+        state = try box.decodeIfPresent(JomiCardState.self, forKey: .state) ?? .draft
+        issue = try box.decodeIfPresent(String.self, forKey: .issue) ?? ""
+        includeLogs = try box.decodeIfPresent(Bool.self, forKey: .includeLogs) ?? true
+        resultCode = try box.decodeIfPresent(String.self, forKey: .resultCode)
+        interviewId = try box.decodeIfPresent(String.self, forKey: .interviewId)
+        interviewTitle = try box.decodeIfPresent(String.self, forKey: .interviewTitle)
+        interviewDraft = try box.decodeIfPresent(JomiInterviewDraft.self, forKey: .interviewDraft)
+        calendarSync = try box.decodeIfPresent(Bool.self, forKey: .calendarSync) ?? true
+        hasConflict = try box.decodeIfPresent(Bool.self, forKey: .hasConflict) ?? false
+        importFiles = try box.decodeIfPresent([JomiImportFilePreview].self, forKey: .importFiles)
+        importPlan = try box.decodeIfPresent(JomiImportPlan.self, forKey: .importPlan)
+        companyInfoMarkdown = try box.decodeIfPresent(String.self, forKey: .companyInfoMarkdown)
+        sourceURL = try box.decodeIfPresent(String.self, forKey: .sourceURL)
+    }
 }
 
 enum JomiMood: String, Sendable { case idle, listen, think, speak, success, oops }

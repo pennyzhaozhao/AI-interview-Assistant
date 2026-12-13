@@ -212,6 +212,35 @@
                                                         <Button Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" Style="{StaticResource JomiCardButton}" />
                                                     </StackPanel>
                                                 </StackPanel>
+                                                <!-- Parsed invitation/JD. Editing the draft is local; the write happens only on Confirm. -->
+                                                <StackPanel Visibility="{Binding IsInterview, Converter={StaticResource JomiShow}}" Margin="0,6,0,0">
+                                                    <TextBox Text="{Binding Company, UpdateSourceTrigger=PropertyChanged}" Margin="0,3" Padding="8,5" />
+                                                    <TextBox Text="{Binding Role, UpdateSourceTrigger=PropertyChanged}" Margin="0,3" Padding="8,5" />
+                                                    <TextBox Text="{Binding Round, UpdateSourceTrigger=PropertyChanged}" Margin="0,3" Padding="8,5" />
+                                                    <TextBox Text="{Binding StartAt, UpdateSourceTrigger=PropertyChanged}" Margin="0,3" Padding="8,5" />
+                                                    <TextBox Text="{Binding Location, UpdateSourceTrigger=PropertyChanged}" Margin="0,3" Padding="8,5" />
+                                                    <TextBlock Text="{Binding ConflictText}" Visibility="{Binding HasConflict, Converter={StaticResource JomiShow}}" Foreground="#D97706" TextWrapping="Wrap" Margin="0,5" />
+                                                    <CheckBox IsChecked="{Binding CalendarSync}" Content="{Binding SyncCalendarText}" Margin="0,5" />
+                                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0" Visibility="{Binding IsDraft, Converter={StaticResource JomiShow}}">
+                                                        <Button Content="{Binding CancelText}" Command="{Binding CancelCommand}" Style="{StaticResource JomiCardSecondaryButton}" Margin="0,0,8,0" />
+                                                        <Button Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" Style="{StaticResource JomiCardButton}" />
+                                                    </StackPanel>
+                                                </StackPanel>
+                                                <StackPanel Visibility="{Binding IsCompanyInfo, Converter={StaticResource JomiShow}}" Margin="0,6,0,0">
+                                                    <TextBlock Text="{Binding CompanyInfoMarkdown}" FontSize="12.5" TextWrapping="Wrap" MaxHeight="180" />
+                                                    <TextBlock Text="{Binding CompanySource}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,6" />
+                                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0" Visibility="{Binding IsDraft, Converter={StaticResource JomiShow}}">
+                                                        <Button Content="{Binding CancelText}" Command="{Binding CancelCommand}" Style="{StaticResource JomiCardSecondaryButton}" Margin="0,0,8,0" />
+                                                        <Button Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" Style="{StaticResource JomiCardButton}" />
+                                                    </StackPanel>
+                                                </StackPanel>
+                                                <StackPanel Visibility="{Binding IsKnowledgeImport, Converter={StaticResource JomiShow}}" Margin="0,6,0,0">
+                                                    <TextBlock Text="{Binding ImportSummary}" FontSize="12.5" TextWrapping="Wrap" />
+                                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0" Visibility="{Binding IsDraft, Converter={StaticResource JomiShow}}">
+                                                        <Button Content="{Binding CancelText}" Command="{Binding CancelCommand}" Style="{StaticResource JomiCardSecondaryButton}" Margin="0,0,8,0" />
+                                                        <Button Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" Style="{StaticResource JomiCardButton}" />
+                                                    </StackPanel>
+                                                </StackPanel>
                                             </StackPanel>
                                         </Border>
                                     </StackPanel>
@@ -233,6 +262,8 @@
                                  Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource TextPrimaryBrush}" PreviewKeyDown="InputBox_PreviewKeyDown" />
                         <TextBlock Text="{Binding Placeholder}" IsHitTestVisible="False" Margin="15,0,0,0" VerticalAlignment="Center" FontSize="13.5"
                                    Foreground="{DynamicResource TextSecondaryBrush}" Visibility="{Binding InputText, Converter={StaticResource JomiHide}}" />
+                        <Button Grid.Column="1" Command="{Binding SelectFilesCommand}" ToolTip="{Binding LinkLabel}" Width="28" Height="34" Margin="0,0,42,0" VerticalAlignment="Bottom"
+                                Style="{StaticResource JomiHeaderButton}"><TextBlock Text="&#xE723;" Style="{StaticResource FluentIconStyle}" FontSize="14" /></Button>
                         <Button Grid.Column="1" Command="{Binding SendCommand}" ToolTip="{Binding SendText}" Width="34" Height="34" Margin="0,0,6,0" VerticalAlignment="Bottom"
                                 Style="{StaticResource JomiHeaderButton}" Foreground="{DynamicResource PrimaryBrush}">
                             <TextBlock Text="&#xE724;" Style="{StaticResource FluentIconStyle}" FontSize="15" />

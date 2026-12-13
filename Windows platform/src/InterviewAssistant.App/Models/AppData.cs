@@ -28,6 +28,7 @@ public sealed class AppPreferences
     public string JomiSide { get; set; } = "right";
     public double JomiVerticalRatio { get; set; } = 1;
     public bool JomiExpanded { get; set; }
+    public bool JomiAIFilePrivacyShown { get; set; }
     public string Language { get; set; } = "en";
     public string Theme { get; set; } = "dark";
     public string Provider { get; set; } = AIProvider.DeepSeek.ToString();
