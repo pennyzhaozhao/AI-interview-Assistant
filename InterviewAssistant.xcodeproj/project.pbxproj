@@ -69,6 +69,7 @@
 		AA0000000000000000000037 /* ICalendarExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000137 /* ICalendarExporter.swift */; };
 		BB0000000000000000000004 /* ScheduleLogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000104 /* ScheduleLogicTests.swift */; };
 		AA00000000000000000000A0 /* JomiCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000001A0 /* JomiCore.swift */; };
+		A30000000000000000000001 /* JomiPhase3.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000002 /* JomiPhase3.swift */; };
 		AA00000000000000000000A1 /* JomiCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000001A1 /* JomiCenter.swift */; };
 		AA00000000000000000000A2 /* JomiOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000001A2 /* JomiOverlay.swift */; };
 		AA00000000000000000000A3 /* help in Resources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000001A3 /* help */; };
@@ -153,6 +154,7 @@
 		AA0000000000000000000137 /* ICalendarExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ICalendarExporter.swift; sourceTree = "<group>"; };
 		BB0000000000000000000104 /* ScheduleLogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleLogicTests.swift; sourceTree = "<group>"; };
 		AA00000000000000000001A0 /* JomiCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JomiCore.swift; sourceTree = "<group>"; };
+		A30000000000000000000002 /* JomiPhase3.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JomiPhase3.swift; sourceTree = "<group>"; };
 		AA00000000000000000001A1 /* JomiCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JomiCenter.swift; sourceTree = "<group>"; };
 		AA00000000000000000001A2 /* JomiOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JomiOverlay.swift; sourceTree = "<group>"; };
 		AA00000000000000000001A3 /* help */ = {isa = PBXFileReference; lastKnownFileType = folder; name = help; path = shared/help; sourceTree = SOURCE_ROOT; };
@@ -348,6 +350,7 @@
 			isa = PBXGroup;
 			children = (
 				AA00000000000000000001A0 /* JomiCore.swift */,
+				A30000000000000000000002 /* JomiPhase3.swift */,
 				AA00000000000000000001A1 /* JomiCenter.swift */,
 				AA00000000000000000001A2 /* JomiOverlay.swift */,
 				AA00000000000000000001A3 /* help */,
@@ -580,6 +583,7 @@
 				AA0000000000000000000037 /* ICalendarExporter.swift in Sources */,
 				AA0000000000000000000038 /* ScheduleView.swift in Sources */,
 				AA00000000000000000000A0 /* JomiCore.swift in Sources */,
+				A30000000000000000000001 /* JomiPhase3.swift in Sources */,
 				AA00000000000000000000A1 /* JomiCenter.swift in Sources */,
 				AA00000000000000000000A2 /* JomiOverlay.swift in Sources */,
 				AA0000000000000000000039 /* CalendarSyncService.swift in Sources */,

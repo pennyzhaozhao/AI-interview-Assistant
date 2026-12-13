@@ -342,3 +342,49 @@ public sealed class JomiTests
         Assert.True(small.Y >= 16 && small.Bottom <= 384 && small.X >= bottom.Right);
     }
 }
+
+public sealed class JomiPhase3Tests
+{
+    [Fact]
+    public void Interview_parser_keeps_unknowns_empty_and_filters_ids()
+    {
+        var valid = Guid.NewGuid().ToString();
+        var raw = $$"""```json
+            {"company":"Acme","role":"Engineer","round":"","startAt":"","mode":"remote","location":"","jobDescription":"Build APIs","websiteURL":"acme.example","recommendedKnowledgeBaseIDs":["{{valid}}","made-up"]}
+            ```""";
+        var draft = JomiPhase3.ParseInterview(raw, new HashSet<string> { valid });
+        Assert.Equal("", draft.StartAt);
+        Assert.Equal("", draft.Mode);
+        Assert.Equal("", draft.WebsiteURL);
+        Assert.Equal([valid], draft.RecommendedKnowledgeBaseIDs);
+        Assert.False(draft.CanCreate);
+    }
+
+    [Fact]
+    public void Interview_parser_accepts_only_explicit_offset_and_url()
+    {
+        const string raw = """{"company":"Acme","role":"Engineer","round":"Final","startAt":"2027-01-15T09:30:00+01:00","mode":"online","location":"https://meet.example/1","jobDescription":"JD","websiteURL":"https://www.acme.example/jobs","recommendedKnowledgeBaseIDs":[]}""";
+        var draft = JomiPhase3.ParseInterview(raw, new HashSet<string>());
+        Assert.True(draft.CanCreate);
+        Assert.Equal("online", draft.Mode);
+        Assert.Equal("https://www.acme.example/jobs", draft.WebsiteURL);
+    }
+
+    [Fact]
+    public void File_prompt_omits_path_and_limits_excerpt()
+    {
+        var prompt = JomiPhase3.FilePrompt([new("1", "resume.pdf", new string('a', 2000), @"C:\secret\resume.pdf")]);
+        Assert.DoesNotContain("secret", prompt);
+        Assert.DoesNotContain(new string('a', 1501), prompt);
+    }
+
+    [Fact]
+    public void Write_tools_require_confirmation_and_unknown_tools_fail()
+    {
+        Assert.True(JomiPhase3.RequiresConfirmation("create_interview"));
+        Assert.True(JomiPhase3.RequiresConfirmation("import_files"));
+        Assert.True(JomiPhase3.RequiresConfirmation("save_company_info"));
+        Assert.False(JomiPhase3.RequiresConfirmation("fetch_company_info"));
+        Assert.Throws<InvalidDataException>(() => JomiPhase3.ParseToolCall("{\"name\":\"delete_everything\",\"arguments\":{}}"));
+    }
+}

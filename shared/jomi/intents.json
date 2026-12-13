@@ -10,6 +10,7 @@
     { "id": "schedule_list", "patterns": ["接下来", "有什么面试", "有哪些面试", "面试安排", "下一场", "最近的面试", "upcoming interview", "next interview", "my interviews"] },
     { "id": "prepare", "patterns": ["帮我准备", "准备一下", "开始准备", "help me prepare", "prepare for"], "skipWhenHowQuestion": true },
     { "id": "ai_import", "needsAI": true, "patterns": ["帮我整理资料", "帮我整理", "帮我导入", "帮我建知识库", "organize my files", "import these for me"], "fallbackActions": ["open_page:knowledge"] },
-    { "id": "ai_add_interview", "needsAI": true, "patterns": ["帮我添加面试", "帮我加一场", "帮我记一下", "这是面试邀请", "add this interview", "here is an interview invitation"], "fallbackActions": ["open_page:schedule"] }
+    { "id": "ai_add_interview", "needsAI": true, "patterns": ["帮我添加面试", "帮我加一场", "帮我记一下", "这是面试邀请", "面试邀请", "职位描述", "岗位描述", "add this interview", "here is an interview invitation", "job description"], "fallbackActions": ["open_page:schedule"] },
+    { "id": "ai_company_info", "needsAI": true, "patterns": ["公司介绍", "研究这家公司", "了解这家公司", "company research", "company information"], "fallbackActions": ["open_page:interview"] }
   ]
 }
