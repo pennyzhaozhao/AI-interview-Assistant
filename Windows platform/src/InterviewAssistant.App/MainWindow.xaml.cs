@@ -46,6 +46,11 @@ public partial class MainWindow : Window
         PrompterHotkeys.Pressed += PrompterHotkeys_Pressed;
     }
 
+    private void NextInterview_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is ViewModels.MainViewModel viewModel) viewModel.OpenSchedule();
+    }
+
     private async void OpenFormalInterviewOptions(Models.InterviewSessionModel session)
     {
         // Start the companion page before showing the QR code. Previously the listener
@@ -204,14 +209,18 @@ public partial class MainWindow : Window
     {
         var store = Services.AppServices.Current.DataStore;
         var draft = store.Data.Workspace;
-        var role = string.IsNullOrWhiteSpace(draft.Role) ? (Services.LocalizationManager.Instance.IsChinese ? "通用面试" : "General Interview") : draft.Role.Trim();
+        var scheduled = store.Data.Preferences.CurrentScheduledInterviewId is { } current
+            ? store.Data.ScheduledInterviews.FirstOrDefault(x => x.Id == current) : null;
+        var effectiveRole = scheduled?.Role ?? draft.Role;
+        var role = string.IsNullOrWhiteSpace(effectiveRole) ? (Services.LocalizationManager.Instance.IsChinese ? "通用面试" : "General Interview") : effectiveRole.Trim();
         var session = new Models.InterviewSessionModel
         {
             Title = $"{Services.LocalizationManager.Text("Mock Interview")} · {Services.LocalizationManager.Text("Interviewer Perspective")} - {role}",
             Role = role,
-            Context = draft.JobDescription,
-            ActiveKnowledgeBaseIds = draft.ActiveKnowledgeBaseIds.ToList(),
-            Kind = "formal"
+            Context = scheduled?.JobDescription ?? draft.JobDescription,
+            ActiveKnowledgeBaseIds = scheduled?.KnowledgeBaseIds.ToList() ?? draft.ActiveKnowledgeBaseIds.ToList(),
+            Kind = "formal",
+            ScheduledInterviewId = scheduled?.Id
         };
         store.Data.Sessions.Add(session);
         store.ScheduleSave();

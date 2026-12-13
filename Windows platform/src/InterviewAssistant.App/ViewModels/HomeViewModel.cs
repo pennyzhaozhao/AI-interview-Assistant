@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http;
+using System.Collections.ObjectModel;
 using System.Text.RegularExpressions;
 using System.Windows.Input;
 using InterviewAssistant.Infrastructure;
@@ -17,6 +18,7 @@ public sealed class HomeViewModel : PageViewModel
     private string _companyNotes = "";
     private string _statusMessage = "Ready when you are.";
     private readonly AppDataStore _store;
+    private HomeInterviewOption? _currentInterviewOption;
 
     public HomeViewModel() : base("Jomi", "")
     {
@@ -27,13 +29,16 @@ public sealed class HomeViewModel : PageViewModel
         _company = draft.CompanyName;
         _companyWebsite = draft.CompanyWebsite;
         _companyNotes = draft.CompanyNotes;
-        _store.Changed += RefreshKnowledgeSummary;
+        _store.Changed += RefreshFromStore;
         _store.DataReset += ReloadWorkspace;
         LocalizationManager.Instance.LanguageChanged += RefreshKnowledgeSummary;
         StartInterviewCommand = new RelayCommand(StartInterview);
         MockInterviewCommand = new RelayCommand(() => MockInterviewOptionsRequested?.Invoke());
         ParseWebsiteCommand = new AsyncRelayCommand(ParseWebsiteAsync, () => !IsParsingWebsite);
         ChooseKnowledgeCommand = new RelayCommand(() => KnowledgeSelectionRequested?.Invoke());
+        NewInterviewCommand = new RelayCommand(() => NewInterviewRequested?.Invoke());
+        RefreshFromStore();
+        ReloadWorkspace();
     }
 
     public string Role
@@ -42,7 +47,8 @@ public sealed class HomeViewModel : PageViewModel
         set
         {
             if (!SetProperty(ref _role, value)) return;
-            _store.Data.Workspace.Role = value;
+            if (CurrentInterview is { } interview) { interview.Role = value; interview.UpdatedAt = DateTimeOffset.Now; }
+            else _store.Data.Workspace.Role = value;
             _store.ScheduleSave();
         }
     }
@@ -53,7 +59,8 @@ public sealed class HomeViewModel : PageViewModel
         set
         {
             if (!SetProperty(ref _jobDescription, value)) return;
-            _store.Data.Workspace.JobDescription = value;
+            if (CurrentInterview is { } interview) { interview.JobDescription = value; interview.UpdatedAt = DateTimeOffset.Now; }
+            else _store.Data.Workspace.JobDescription = value;
             _store.ScheduleSave();
         }
     }
@@ -64,7 +71,8 @@ public sealed class HomeViewModel : PageViewModel
         set
         {
             if (!SetProperty(ref _company, value)) return;
-            _store.Data.Workspace.CompanyName = value;
+            if (CurrentInterview is { } interview) { interview.Company = value; interview.UpdatedAt = DateTimeOffset.Now; }
+            else _store.Data.Workspace.CompanyName = value;
             _store.ScheduleSave();
         }
     }
@@ -86,19 +94,23 @@ public sealed class HomeViewModel : PageViewModel
         set
         {
             if (!SetProperty(ref _companyNotes, value)) return;
-            _store.Data.Workspace.CompanyNotes = value;
+            if (CurrentInterview is { } interview) { interview.CompanyInfo = value; interview.UpdatedAt = DateTimeOffset.Now; }
+            else _store.Data.Workspace.CompanyNotes = value;
             _store.ScheduleSave();
         }
     }
 
-    public int ActiveKnowledgeBaseCount => _store.Data.Workspace.ActiveKnowledgeBaseIds.Count;
+    private ScheduledInterviewModel? CurrentInterview => _store.Data.Preferences.CurrentScheduledInterviewId is { } id
+        ? _store.Data.ScheduledInterviews.FirstOrDefault(x => x.Id == id) : null;
+    private IReadOnlyCollection<Guid> ActiveKnowledgeIds => CurrentInterview?.KnowledgeBaseIds ?? _store.Data.Workspace.ActiveKnowledgeBaseIds;
+    public int ActiveKnowledgeBaseCount => ActiveKnowledgeIds.Count;
     public Guid? PreferredKnowledgeBaseId => _store.Data.KnowledgeBases
-        .FirstOrDefault(item => _store.Data.Workspace.ActiveKnowledgeBaseIds.Contains(item.Id))?.Id;
+        .FirstOrDefault(item => ActiveKnowledgeIds.Contains(item.Id))?.Id;
     public string KnowledgeCountText => LocalizationManager.Instance.IsChinese
         ? $"{ActiveKnowledgeBaseCount} 个知识库"
         : $"{ActiveKnowledgeBaseCount} {(ActiveKnowledgeBaseCount == 1 ? "knowledge base" : "knowledge bases")}";
     private List<KnowledgeBaseModel> ActiveKnowledgeBases => _store.Data.KnowledgeBases
-        .Where(item => _store.Data.Workspace.ActiveKnowledgeBaseIds.Contains(item.Id)).ToList();
+        .Where(item => ActiveKnowledgeIds.Contains(item.Id)).ToList();
     // Same wording as the macOS home screen: no selection → "Choose Knowledge", one → its name,
     // several → the count; the subtitle counts the enabled sources.
     public string KnowledgePickerTitle => ActiveKnowledgeBases switch
@@ -129,10 +141,26 @@ public sealed class HomeViewModel : PageViewModel
     public ICommand MockInterviewCommand { get; }
     public ICommand ParseWebsiteCommand { get; }
     public ICommand ChooseKnowledgeCommand { get; }
+    public ICommand NewInterviewCommand { get; }
     public event Action<InterviewSessionModel>? InterviewStarted;
     public event Action<MockInterviewLaunchConfig>? MockInterviewRequested;
     public event Action? MockInterviewOptionsRequested;
     public event Action? KnowledgeSelectionRequested;
+    public event Action? NewInterviewRequested;
+    public ObservableCollection<HomeInterviewOption> InterviewOptions { get; } = [];
+    public ObservableCollection<HomeKnowledgeChoiceViewModel> KnowledgeChoices { get; } = [];
+    public HomeInterviewOption? CurrentInterviewOption
+    {
+        get => _currentInterviewOption;
+        set
+        {
+            if (!SetProperty(ref _currentInterviewOption, value) || value is null) return;
+            _store.Data.Preferences.CurrentScheduledInterviewId = value.Id;
+            _store.ScheduleSave();
+            ReloadWorkspace();
+        }
+    }
+    public string AutoSaveText => CurrentInterview is null ? "" : LocalizationManager.Text("Changes save automatically to this interview");
 
     private void RefreshKnowledgeSummary()
     {
@@ -141,22 +169,67 @@ public sealed class HomeViewModel : PageViewModel
         OnPropertyChanged(nameof(KnowledgePickerTitle));
         OnPropertyChanged(nameof(KnowledgePickerSubtitle));
         OnPropertyChanged(nameof(KnowledgeActionText));
+        LoadKnowledgeChoices();
+    }
+
+    private void RefreshFromStore()
+    {
+        RefreshInterviewOptions();
+        RefreshKnowledgeSummary();
+    }
+
+    private void RefreshInterviewOptions()
+    {
+        var selected = _store.Data.Preferences.CurrentScheduledInterviewId;
+        InterviewOptions.Clear();
+        InterviewOptions.Add(new(null, LocalizationManager.Text("No Interview (Free Draft)")));
+        foreach (var item in _store.Data.ScheduledInterviews.Where(x => x.StartAt >= DateTimeOffset.Now && x.Status == ScheduledInterviewStatus.Pending).OrderBy(x => x.StartAt))
+            InterviewOptions.Add(new(item.Id, $"{item.Company} · {item.Role} · {item.Round}"));
+        _currentInterviewOption = InterviewOptions.FirstOrDefault(x => x.Id == selected) ?? InterviewOptions[0];
+        OnPropertyChanged(nameof(CurrentInterviewOption));
+        OnPropertyChanged(nameof(AutoSaveText));
+    }
+
+    private void LoadKnowledgeChoices()
+    {
+        KnowledgeChoices.Clear();
+        var selected = ActiveKnowledgeIds.ToHashSet();
+        foreach (var item in _store.Data.KnowledgeBases)
+            KnowledgeChoices.Add(new(item.Id, item.Name, selected.Contains(item.Id), ToggleKnowledge));
+    }
+
+    private void ToggleKnowledge(Guid id, bool enabled)
+    {
+        if (CurrentInterview is { } interview)
+        {
+            if (enabled && !interview.KnowledgeBaseIds.Contains(id)) interview.KnowledgeBaseIds.Add(id);
+            if (!enabled) interview.KnowledgeBaseIds.Remove(id);
+            interview.UpdatedAt = DateTimeOffset.Now;
+        }
+        else
+        {
+            if (enabled) _store.Data.Workspace.ActiveKnowledgeBaseIds.Add(id);
+            else _store.Data.Workspace.ActiveKnowledgeBaseIds.Remove(id);
+        }
+        _store.ScheduleSave();
     }
 
     private void ReloadWorkspace()
     {
         var draft = _store.Data.Workspace;
-        _role = draft.Role;
-        _jobDescription = draft.JobDescription;
-        _company = draft.CompanyName;
+        var interview = CurrentInterview;
+        _role = interview?.Role ?? draft.Role;
+        _jobDescription = interview?.JobDescription ?? draft.JobDescription;
+        _company = interview?.Company ?? draft.CompanyName;
         _companyWebsite = draft.CompanyWebsite;
-        _companyNotes = draft.CompanyNotes;
+        _companyNotes = interview?.CompanyInfo ?? draft.CompanyNotes;
         OnPropertyChanged(nameof(Role));
         OnPropertyChanged(nameof(JobDescription));
         OnPropertyChanged(nameof(Company));
         OnPropertyChanged(nameof(CompanyWebsite));
         OnPropertyChanged(nameof(CompanyNotes));
         RefreshKnowledgeSummary();
+        OnPropertyChanged(nameof(AutoSaveText));
     }
 
     public void PrepareMockInterview(int questionCount)
@@ -166,9 +239,10 @@ public sealed class HomeViewModel : PageViewModel
                 ? (LocalizationManager.Instance.IsChinese ? "通用面试" : "General Interview")
                 : Role.Trim(),
             JobDescription.Trim(),
-            _store.Data.Workspace.ActiveKnowledgeBaseIds.ToArray(),
+            ActiveKnowledgeIds.ToArray(),
             _store.Data.Preferences.InterviewerLanguage,
-            Math.Clamp(questionCount, 3, 10)));
+            Math.Clamp(questionCount, 3, 10),
+            CurrentInterview?.Id));
     }
 
     private bool _isParsingWebsite;
@@ -227,4 +301,26 @@ public sealed class HomeViewModel : PageViewModel
             : string.Format(LocalizationManager.Text("Interview workspace for {0} is ready."), Role.Trim());
         InterviewStarted?.Invoke(session);
     }
+
+    public void SetCurrentInterview(ScheduledInterviewModel interview)
+    {
+        _store.Data.Preferences.CurrentScheduledInterviewId = interview.Id;
+        _store.ScheduleSave();
+        RefreshInterviewOptions();
+        ReloadWorkspace();
+        StatusMessage = string.Format(LocalizationManager.Text("Loaded “{0} · {1}”. Good luck!"), interview.Company, interview.Round);
+    }
+}
+
+public sealed record HomeInterviewOption(Guid? Id, string Title);
+
+public sealed class HomeKnowledgeChoiceViewModel : ObservableObject
+{
+    private readonly Action<Guid, bool> _changed;
+    private bool _isSelected;
+    public HomeKnowledgeChoiceViewModel(Guid id, string name, bool selected, Action<Guid, bool> changed)
+    { Id = id; Name = name; _isSelected = selected; _changed = changed; }
+    public Guid Id { get; }
+    public string Name { get; }
+    public bool IsSelected { get => _isSelected; set { if (SetProperty(ref _isSelected, value)) _changed(Id, value); } }
 }

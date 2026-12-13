@@ -4,6 +4,7 @@
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:vm="clr-namespace:InterviewAssistant.ViewModels"
         xmlns:infra="clr-namespace:InterviewAssistant.Infrastructure"
+        xmlns:loc="clr-namespace:InterviewAssistant.Services"
         Title="Jomi"
         Icon="/InterviewAssistant;component/Assets/InterviewAssistant.ico"
         WindowStartupLocation="CenterScreen"
@@ -54,6 +55,7 @@
                         <RowDefinition Height="24" />
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <StackPanel Orientation="Horizontal" Margin="4,0">
@@ -74,16 +76,21 @@
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="34" />
                                             <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <infra:MacStyleIcon Kind="{Binding Icon}" Width="19" Height="19" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                                         <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Visibility="{Binding DataContext.BrandVisibility, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                        <Border Grid.Column="2" Background="{DynamicResource PrimaryBrush}" CornerRadius="9" Padding="6,2" Visibility="{Binding BadgeText, Converter={StaticResource Show}}"><TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="10"/></Border>
                                     </Grid>
                                 </Button>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
 
-                    <Button Grid.Row="3" Command="{Binding ToggleSidebarCommand}" Style="{StaticResource NavigationButtonStyle}" ToolTip="Collapse sidebar">
+                    <Button Grid.Row="3" Visibility="{Binding NextInterviewVisibility}" Click="NextInterview_Click" Style="{StaticResource NavigationButtonStyle}" Margin="0,0,0,8">
+                        <StackPanel HorizontalAlignment="Left"><TextBlock Text="{loc:Loc Key=Next Interview}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/><TextBlock Text="{Binding NextInterviewTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="220"/><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding NextInterviewTime}" FontSize="11" Foreground="{DynamicResource PrimaryBrush}"/><TextBlock Text=" · " FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/><TextBlock Text="{Binding NextInterviewCountdown}" FontSize="11" Foreground="{DynamicResource PrimaryBrush}"/></StackPanel></StackPanel>
+                    </Button>
+                    <Button Grid.Row="4" Command="{Binding ToggleSidebarCommand}" Style="{StaticResource NavigationButtonStyle}" ToolTip="Collapse sidebar">
                         <TextBlock Text="&#xE700;" Style="{StaticResource FluentIconStyle}" FontSize="17" />
                     </Button>
                 </Grid>

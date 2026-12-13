@@ -190,7 +190,8 @@ public partial class MockInterviewWindow : UserControl
                 Role = RoleValue,
                 Context = context,
                 ActiveKnowledgeBaseIds = _selectedKnowledgeBaseIds.ToList(),
-                Kind = "mock"
+                Kind = "mock",
+                ScheduledInterviewId = _config.ScheduledInterviewId
             };
             _store.Data.Sessions.Add(_session);
             _store.ScheduleSave();

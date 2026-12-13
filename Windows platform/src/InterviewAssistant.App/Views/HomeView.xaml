@@ -5,6 +5,13 @@
              xmlns:loc="clr-namespace:InterviewAssistant.Services">
     <ScrollViewer VerticalScrollBarVisibility="Auto" infra:SmoothScrollBehavior.IsEnabled="True">
         <StackPanel Margin="32" HorizontalAlignment="Stretch">
+            <Border Style="{StaticResource CardStyle}" Padding="16" Margin="0,0,0,16">
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="{loc:Loc Key=Current Interview}" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <ComboBox Grid.Column="2" ItemsSource="{Binding InterviewOptions}" SelectedItem="{Binding CurrentInterviewOption}" DisplayMemberPath="Title" MinWidth="360"/>
+                    <Button Grid.Column="3" Content="{loc:Loc Key=New Interview}" Command="{Binding NewInterviewCommand}" Style="{StaticResource SecondaryButtonStyle}" Margin="12,0,0,0"/>
+                </Grid>
+            </Border>
             <Border Style="{StaticResource CardStyle}" Padding="28" Margin="0,0,0,24">
                 <Grid>
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="24"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -75,6 +82,10 @@
 
                     <TextBlock Text="{loc:Loc Key=Job description}" Style="{StaticResource CaptionStyle}" FontWeight="SemiBold" Margin="2,18,0,8"/>
                     <TextBox Text="{Binding JobDescription, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource InputStyle}" VerticalScrollBarVisibility="Auto" SpellCheck.IsEnabled="False" Height="170" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" infra:PlaceholderBehavior.Placeholder="{loc:Loc Key=JobDescriptionPlaceholder}"/>
+
+                    <TextBlock Text="{Binding AutoSaveText}" Foreground="#22C55E" FontSize="12" Margin="2,10,0,0"/>
+                    <TextBlock Text="{loc:Loc Key=Linked Knowledge Bases}" Style="{StaticResource CaptionStyle}" FontWeight="SemiBold" Margin="2,18,0,8"/>
+                    <ItemsControl ItemsSource="{Binding KnowledgeChoices}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel><ItemsControl.ItemTemplate><DataTemplate><CheckBox Content="{Binding Name}" IsChecked="{Binding IsSelected}" Margin="0,0,16,8"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
 
                     <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,22,0,22"/>
 

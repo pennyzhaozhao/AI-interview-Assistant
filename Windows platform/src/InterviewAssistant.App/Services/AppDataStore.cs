@@ -142,17 +142,21 @@ public sealed class AppDataStore
     public InterviewSessionModel CreateFormalSession()
     {
         var draft = Data.Workspace;
-        var title = string.IsNullOrWhiteSpace(draft.Role)
+        var scheduled = Data.Preferences.CurrentScheduledInterviewId is { } current
+            ? Data.ScheduledInterviews.FirstOrDefault(x => x.Id == current) : null;
+        var role = scheduled?.Role ?? draft.Role;
+        var title = string.IsNullOrWhiteSpace(role)
             ? $"Interview {DateTime.Now:g}"
-            : draft.Role.Trim();
+            : role.Trim();
 
         var session = new InterviewSessionModel
         {
             Title = title,
-            Role = draft.Role,
-            Context = draft.JobDescription,
-            ActiveKnowledgeBaseIds = draft.ActiveKnowledgeBaseIds.ToList(),
-            Kind = "formal"
+            Role = role,
+            Context = scheduled?.JobDescription ?? draft.JobDescription,
+            ActiveKnowledgeBaseIds = scheduled?.KnowledgeBaseIds.ToList() ?? draft.ActiveKnowledgeBaseIds.ToList(),
+            Kind = "formal",
+            ScheduledInterviewId = scheduled?.Id
         };
         Data.Sessions.Insert(0, session);
         ScheduleSave();

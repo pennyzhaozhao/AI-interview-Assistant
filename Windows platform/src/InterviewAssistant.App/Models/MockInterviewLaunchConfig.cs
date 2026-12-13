@@ -5,4 +5,5 @@ public sealed record MockInterviewLaunchConfig(
     string JobDescription,
     IReadOnlyCollection<Guid> ActiveKnowledgeBaseIds,
     string Language,
-    int QuestionCount = 6);
+    int QuestionCount = 6,
+    Guid? ScheduledInterviewId = null);

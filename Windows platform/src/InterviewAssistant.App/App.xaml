@@ -16,6 +16,9 @@
             <DataTemplate DataType="{x:Type vm:DirectorViewModel}">
                 <views:DirectorView />
             </DataTemplate>
+            <DataTemplate DataType="{x:Type vm:ScheduleViewModel}">
+                <views:ScheduleView />
+            </DataTemplate>
             <DataTemplate DataType="{x:Type vm:KnowledgeViewModel}">
                 <views:KnowledgeView />
             </DataTemplate>
