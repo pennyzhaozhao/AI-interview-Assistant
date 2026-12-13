@@ -21,7 +21,7 @@ public sealed class JomiCenter : ObservableObject
 
     private JomiCenter()
     {
-        _agent = new Lazy<JomiAgent>(() => new JomiAgent(LoadBundle(), EmbedForHelp));
+        _agent = new Lazy<JomiAgent>(CreateAgent);
         AIService.RequestFailed += (error, cancelled) =>
         {
             if (JomiErrorCatalog.CodeForAIException(error, cancelled) is { } code) Report(code, error.Message);
@@ -32,6 +32,35 @@ public sealed class JomiCenter : ObservableObject
 
     public JomiAgent Agent => _agent.Value;
 
+    /// <summary>False when the bundled help/spec files could not be loaded: Jomi then stays hidden.</summary>
+    public bool IsAvailable
+    {
+        get
+        {
+            _ = _agent.Value;   // loading decides it
+            return _available;
+        }
+    }
+
+    private bool _available = true;
+
+    /// <summary>Never throws: a broken or missing bundle hides Jomi instead of stopping the app from starting.</summary>
+    private JomiAgent CreateAgent()
+    {
+        try
+        {
+            var bundle = LoadBundle();
+            if (bundle.HelpZh.Count == 0 || bundle.HelpEn.Count == 0) throw new InvalidDataException("No help articles are embedded (shared/help was missing at build time).");
+            return new JomiAgent(bundle, EmbedForHelp);
+        }
+        catch (Exception error)
+        {
+            _available = false;
+            App.WriteLog($"Jomi disabled: could not load its help bundle:{Environment.NewLine}{error}");
+            return new JomiAgent(JomiBundle.Empty());
+        }
+    }
+
     public string? UnreadErrorCode { get => _unreadErrorCode; private set => SetProperty(ref _unreadErrorCode, value); }
     public string? UnreadErrorDetail => _unreadErrorDetail;
 
@@ -41,7 +70,7 @@ public sealed class JomiCenter : ObservableObject
     /// <summary>The embedded mock interview is open.</summary>
     public bool MockInterviewActive { get => _mockInterviewActive; set => OnUi(() => { if (SetProperty(ref _mockInterviewActive, value)) OnPropertyChanged(nameof(IsHidden)); }); }
 
-    public bool IsHidden => _interviewActive || _mockInterviewActive;
+    public bool IsHidden => _interviewActive || _mockInterviewActive || !IsAvailable;
 
     /// <summary>A feedback record changed status since the user last looked (text for the chat), or null.</summary>
     public string? FeedbackUpdate { get => _feedbackUpdate; private set => SetProperty(ref _feedbackUpdate, value); }

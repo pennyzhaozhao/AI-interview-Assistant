@@ -213,6 +213,16 @@ public sealed class JomiBundle
         Intents = new JomiIntentRouter(spec("intents.json")),
     };
 
+    /// <summary>No help, strings or rules: used when the bundled files cannot be read, so Jomi stays hidden instead of breaking the app.</summary>
+    public static JomiBundle Empty() => Load(
+        name => name switch
+        {
+            "errors.json" => """{"errors":[]}""",
+            "intents.json" => """{"howWords":[],"intents":[]}""",
+            _ => "{}",
+        },
+        _ => []);
+
     /// <summary>Loads from a checkout's shared/ folder (tests and development).</summary>
     public static JomiBundle LoadFromDirectory(string sharedDirectory) => Load(
         name => File.ReadAllText(Path.Combine(sharedDirectory, "jomi", name)),

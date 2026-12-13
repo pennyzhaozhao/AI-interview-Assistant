@@ -124,7 +124,7 @@ public partial class App : Application
             MessageBoxImage.Error);
     }
 
-    private static void WriteLog(string message)
+    internal static void WriteLog(string message)
     {
         try
         {

@@ -40,6 +40,10 @@
     <EmbeddedResource Include="..\..\..\shared\help\en\*.md" LogicalName="JomiHelp.en.%(Filename)%(Extension)" Link="Jomi\help\en\%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\..\shared\jomi\*.json" LogicalName="JomiSpec.%(Filename)%(Extension)" Link="Jomi\spec\%(Filename)%(Extension)" />
   </ItemGroup>
+  <Target Name="CheckJomiShared" BeforeTargets="BeforeBuild">
+    <Warning Condition="!Exists('$(MSBuildThisFileDirectory)..\..\..\shared\jomi\strings.json')"
+             Text="Jomi: shared/help and shared/jomi were not found next to 'Windows platform'. Build from the full repository checkout; otherwise Jomi is hidden." />
+  </Target>
   <!--
     sherpa-onnx (speaker verification) and Microsoft.ML.OnnxRuntime (local RAG embeddings) both ship onnxruntime.dll.
     Keep exactly one copy — Microsoft's official build of the same 1.28 line — so both features load the same runtime
