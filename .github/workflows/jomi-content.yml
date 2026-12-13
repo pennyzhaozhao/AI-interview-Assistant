@@ -1,0 +1,47 @@
+name: Jomi help content
+
+# Publishes Jomi's help (shared/help, shared/jomi) through the support Worker, so the apps
+# pick up edited answers without a new release. Does nothing until the repository has the
+# CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "shared/help/**"
+      - "shared/jomi/**"
+      - "support-log-worker/**"
+  workflow_dispatch:
+
+concurrency:
+  group: jomi-content
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    defaults:
+      run:
+        working-directory: support-log-worker
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip without Cloudflare secrets
+        if: env.CLOUDFLARE_API_TOKEN == ''
+        run: echo "::notice::CLOUDFLARE_API_TOKEN is not set; skipping the Worker deploy."
+      - uses: actions/setup-node@v4
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: support-log-worker/package-lock.json
+      - name: Install
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        run: npm ci
+      - name: Check
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        run: npm run check
+      - name: Deploy
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        run: npm run deploy

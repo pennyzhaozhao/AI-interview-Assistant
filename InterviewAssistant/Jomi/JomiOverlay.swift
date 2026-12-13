@@ -53,6 +53,11 @@ struct JomiOverlay: View {
             refreshMode()
         }
         .onChange(of: currentInterviewID) { _, value in center.followCurrentInterview(value) }
+        .task {
+            // Newer help from the server, a little after start-up (also checked each time the chat opens).
+            try? await Task.sleep(for: .seconds(8))
+            center.checkContentUpdate()
+        }
     }
 
     private func context() -> JomiContext {

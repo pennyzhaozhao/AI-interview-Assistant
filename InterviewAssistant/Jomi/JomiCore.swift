@@ -470,6 +470,159 @@ struct JomiBundle {
             errors: try JomiErrorCatalog(json: spec("errors.json")),
             intents: try JomiIntentRouter(json: spec("intents.json")))
     }
+
+    /// - Parameter files: relative paths such as `help/zh/ai-model.md` and `jomi/strings.json` (an online content package).
+    static func load(files: [String: String]) throws -> JomiBundle {
+        func articles(_ language: String) -> [HelpArticle] {
+            files.filter { $0.key.hasPrefix("help/\(language)/") && $0.key.hasSuffix(".md") }
+                .compactMap { HelpArticleParser.parse($0.value) }
+                .sorted { $0.id < $1.id }
+        }
+        func spec(_ name: String) throws -> Data {
+            guard let text = files["jomi/" + name] else { throw JomiContentError.invalid("Missing jomi/" + name) }
+            return Data(text.utf8)
+        }
+        return JomiBundle(
+            helpZh: articles("zh"),
+            helpEn: articles("en"),
+            strings: try JomiStrings(json: spec("strings.json")),
+            errors: try JomiErrorCatalog(json: spec("errors.json")),
+            intents: try JomiIntentRouter(json: spec("intents.json")))
+    }
+}
+
+/// Immutable after loading; NSRegularExpression is safe to share for matching.
+extension JomiBundle: @unchecked Sendable {}
+
+// MARK: - Online content
+
+enum JomiContentError: Error, LocalizedError {
+    case invalid(String)
+    var errorDescription: String? {
+        switch self { case .invalid(let message): return message }
+    }
+}
+
+/// Jomi's help and spec as served by the support Worker (GET /v1/jomi/content), so answers can change without
+/// a new release. Same format as the Windows `JomiContentPackage`. The bundled copy is always the fallback.
+struct JomiContentPackage: Sendable {
+    /// The package layout this app understands; the Worker answers 404 for other formats.
+    static let format = 1
+    static let maxBytes = 4 * 1024 * 1024
+    private static let specFiles: Set<String> = ["jomi/strings.json", "jomi/errors.json", "jomi/intents.json"]
+
+    let version: String
+    let files: [String: String]
+    /// The original bytes, stored as the local cache.
+    let data: Data
+
+    static func parse(_ data: Data) throws -> JomiContentPackage {
+        guard data.count <= maxBytes else { throw JomiContentError.invalid("Jomi content is too large.") }
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw JomiContentError.invalid("Jomi content is not an object.")
+        }
+        guard (root["format"] as? NSNumber)?.intValue == format else { throw JomiContentError.invalid("Unsupported Jomi content format.") }
+        let version = root["version"] as? String ?? ""
+        guard version.range(of: "^[A-Za-z0-9._-]{1,64}$", options: .regularExpression) != nil else {
+            throw JomiContentError.invalid("Invalid Jomi content version.")
+        }
+        guard let list = root["files"] as? [String: Any] else { throw JomiContentError.invalid("Jomi content has no files.") }
+        var files: [String: String] = [:]
+        for (path, value) in list {
+            // Only the paths the app reads; anything else is ignored.
+            guard let text = value as? String else { continue }
+            let isHelp = path.range(of: "^help/(zh|en)/[A-Za-z0-9._-]+\\.md$", options: .regularExpression) != nil
+            if isHelp || specFiles.contains(path) { files[path] = text }
+        }
+        return JomiContentPackage(version: version, files: files, data: data)
+    }
+
+    /// Builds the bundle and checks it can replace `bundled`; throws when it cannot.
+    func bundle(replacing bundled: JomiBundle) throws -> JomiBundle {
+        let bundle = try JomiBundle.load(files: files)
+        guard !bundle.helpZh.isEmpty, !bundle.helpEn.isEmpty else { throw JomiContentError.invalid("Jomi content has no help articles.") }
+        // Every text this app version shows must still exist, in both languages.
+        for chinese in [true, false] {
+            let keys = Set(bundle.strings.keys(chinese: chinese))
+            if let missing = bundled.strings.keys(chinese: chinese).first(where: { !keys.contains($0) }) {
+                throw JomiContentError.invalid("Jomi content is missing the text \"\(missing)\".")
+            }
+        }
+        return bundle
+    }
+}
+
+/// Downloads newer Jomi content and keeps the last good copy on this device. Sends nothing about the user:
+/// a plain GET with If-None-Match. Every failure leaves the current content in place.
+final class JomiContentUpdater: @unchecked Sendable {
+    static let minInterval: TimeInterval = 10 * 60
+
+    private let endpoint: URL
+    private let cacheURL: URL
+    private let bundled: JomiBundle
+    private let session: URLSession
+    private let lock = NSLock()
+    private var lastCheck = Date.distantPast
+    private var running = false
+    private var version: String?
+
+    init(endpoint: URL, cacheDirectory: URL, bundled: JomiBundle, session: URLSession = .shared) {
+        self.endpoint = endpoint
+        cacheURL = cacheDirectory.appendingPathComponent("jomi-content.json")
+        self.bundled = bundled
+        self.session = session
+    }
+
+    /// Version of the downloaded content in use, or nil while the bundled copy is used.
+    var currentVersion: String? { lock.withLock { version } }
+
+    /// The content downloaded earlier, if it is still usable with this app; nil otherwise.
+    func loadCached() -> JomiBundle? {
+        guard let data = try? Data(contentsOf: cacheURL) else { return nil }
+        do {
+            let package = try JomiContentPackage.parse(data)
+            let bundle = try package.bundle(replacing: bundled)
+            lock.withLock { version = package.version }
+            return bundle
+        } catch {
+            NSLog("[Jomi] content cache ignored: %@", error.localizedDescription)
+            return nil
+        }
+    }
+
+    /// Asks the Worker for newer content (at most every `minInterval` unless forced).
+    /// Returns the new bundle, or nil when nothing changed or anything failed.
+    func check(force: Bool = false) async -> JomiBundle? {
+        let now = Date()
+        let start: (go: Bool, known: String?) = lock.withLock {
+            guard !running, force || now.timeIntervalSince(lastCheck) >= Self.minInterval else { return (false, nil) }
+            running = true
+            lastCheck = now
+            return (true, version)
+        }
+        guard start.go else { return nil }
+        let known = start.known
+        defer { lock.withLock { running = false } }
+
+        var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.setValue("Jomi", forHTTPHeaderField: "User-Agent")
+        if let known { request.setValue("\"\(known)\"", forHTTPHeaderField: "If-None-Match") }
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200, data.count <= JomiContentPackage.maxBytes else { return nil }
+            let package = try JomiContentPackage.parse(data)
+            guard package.version != known else { return nil }
+            let bundle = try package.bundle(replacing: bundled)
+            try FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try package.data.write(to: cacheURL, options: .atomic)
+            lock.withLock { version = package.version }
+            NSLog("[Jomi] content updated to %@", package.version)
+            return bundle
+        } catch {
+            NSLog("[Jomi] content check failed: %@", error.localizedDescription)
+            return nil
+        }
+    }
 }
 
 // MARK: - Messages

@@ -10,6 +10,9 @@ final class JomiCenter {
     static let shared = JomiCenter()
 
     @ObservationIgnored private var cachedAgent: JomiAgent?
+    @ObservationIgnored private var updater: JomiContentUpdater?
+    /// Newer help downloaded while the app runs (observed, so open views pick it up).
+    private var updatedAgent: JomiAgent?
     @ObservationIgnored private var loadAttempted = false
     @ObservationIgnored private var moodTask: Task<Void, Never>?
     @ObservationIgnored private var historyLoaded = false
@@ -51,9 +54,34 @@ final class JomiCenter {
     var agent: JomiAgent? {
         if !loadAttempted {
             loadAttempted = true
-            cachedAgent = Self.loadAgent()
+            if let loaded = Self.loadAgent() {
+                cachedAgent = loaded.agent
+                updater = loaded.updater
+            }
         }
-        return cachedAgent
+        return updatedAgent ?? cachedAgent
+    }
+
+    /// Version of the downloaded help in use, or nil for the copy bundled with the app.
+    var contentVersion: String? { updater?.currentVersion }
+
+    /// Fetches newer help from the support Worker (at most every 10 minutes unless forced) and switches to it.
+    /// Only downloads; nothing about the user is sent. Offline or on any error the current help stays.
+    func checkContentUpdate(force: Bool = false) {
+        guard agent != nil, let updater else { return }
+        Task {
+            guard let bundle = await updater.check(force: force) else { return }
+            updatedAgent = Self.makeAgent(bundle)
+        }
+    }
+
+    /// Same host as SupportLogUploader's feedback endpoint; keep them in sync.
+    private static let contentEndpoint = URL(string: "https://interview-assistant-log-upload.zhaopeiyu1507288.workers.dev/v1/jomi/content?format=\(JomiContentPackage.format)")!
+
+    private static var contentDirectory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("InterviewAssistant/Jomi", isDirectory: true)
     }
 
     var isHidden: Bool { interviewWindows > 0 || mockInterviewActive || agent == nil }
@@ -141,6 +169,7 @@ final class JomiCenter {
     func open(_ context: JomiContext) {
         guard let agent else { return }
         loadHistoryIfNeeded()
+        checkContentUpdate()
         isOpen = true
         if let code = unreadErrorCode {
             var explanation = agent.explainError(code, detail: unreadErrorDetail, context)
@@ -333,16 +362,26 @@ final class JomiCenter {
     // MARK: - Loading
 
     /// shared/help and shared/jomi are copied into the app bundle as folder references (help/, jomi/).
-    private static func loadAgent() -> JomiAgent? {
+    /// The bundled help, replaced by help downloaded on an earlier run when it is still compatible with this version.
+    private static func loadAgent() -> (agent: JomiAgent, updater: JomiContentUpdater)? {
         guard let resources = Bundle.main.resourceURL else { return nil }
         do {
-            let bundle = try JomiBundle.load(from: resources)
-            return JomiAgent(bundle: bundle) { texts, asQueries in
-                LocalRAGService.sharedCoordinator.value?.embedTexts(texts, asQueries: asQueries)
+            let bundled = try JomiBundle.load(from: resources)
+            guard !bundled.helpZh.isEmpty, !bundled.helpEn.isEmpty else {
+                NSLog("[Jomi] no help articles in the app bundle")
+                return nil
             }
+            let updater = JomiContentUpdater(endpoint: contentEndpoint, cacheDirectory: contentDirectory, bundled: bundled)
+            return (makeAgent(updater.loadCached() ?? bundled), updater)
         } catch {
             NSLog("[Jomi] could not load the help bundle: %@", error.localizedDescription)
             return nil
+        }
+    }
+
+    private static func makeAgent(_ bundle: JomiBundle) -> JomiAgent {
+        JomiAgent(bundle: bundle) { texts, asQueries in
+            LocalRAGService.sharedCoordinator.value?.embedTexts(texts, asQueries: asQueries)
         }
     }
 }

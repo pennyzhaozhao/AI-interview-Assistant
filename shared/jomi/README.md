@@ -54,3 +54,10 @@ AI errors are mapped from HTTP status: 401/403 → `ai.401`, 402/429 → `ai.429
 ## Conversation
 
 Stored locally only (≤ 200 messages, oldest dropped). "New chat" clears it.
+
+## Online updates
+
+These files are also served by the support Worker (`GET /v1/jomi/content`, see `support-log-worker/README.md`),
+so edits reach users without a new app release once the Worker is deployed. Keep every key in `strings.json`:
+an app ignores downloaded content that lacks a text it shows. New action ids, new error codes reported by the
+apps, and new `strings.json` keys used by new UI still need an app release.
