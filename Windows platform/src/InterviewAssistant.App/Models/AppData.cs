@@ -2,12 +2,13 @@ namespace InterviewAssistant.Models;
 
 public sealed class AppData
 {
-    public int SchemaVersion { get; set; } = 1;
+    public int SchemaVersion { get; set; } = 2;
     public WorkspaceDraft Workspace { get; set; } = new();
     public AppPreferences Preferences { get; set; } = new();
     public Dictionary<string, ProviderSettings> ProviderSettings { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<KnowledgeBaseModel> KnowledgeBases { get; set; } = [];
     public List<InterviewSessionModel> Sessions { get; set; } = [];
+    public List<ScheduledInterviewModel> ScheduledInterviews { get; set; } = [];
 }
 
 public sealed class WorkspaceDraft
@@ -22,6 +23,7 @@ public sealed class WorkspaceDraft
 
 public sealed class AppPreferences
 {
+    public Guid? CurrentScheduledInterviewId { get; set; }
     public string Language { get; set; } = "en";
     public string Theme { get; set; } = "dark";
     public string Provider { get; set; } = AIProvider.DeepSeek.ToString();
@@ -146,7 +148,34 @@ public sealed class InterviewSessionModel
     public DateTimeOffset StartedAt { get; set; } = DateTimeOffset.Now;
     public DateTimeOffset? EndedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.Now;
+    public Guid? ScheduledInterviewId { get; set; }
     public List<ConversationTurnModel> Turns { get; set; } = [];
+}
+
+public enum ScheduledInterviewStatus { Pending, Completed, AwaitingResult, Passed, Failed, Offer, Withdrawn }
+public enum ScheduledInterviewMode { Online, Offline }
+public enum ScheduledInterviewCreator { User, Jomi }
+
+public sealed class ScheduledInterviewModel
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Company { get; set; } = "";
+    public string Role { get; set; } = "";
+    public string Round { get; set; } = "一面";
+    public DateTimeOffset StartAt { get; set; } = DateTimeOffset.Now;
+    public int DurationMinutes { get; set; } = 60;
+    public ScheduledInterviewMode Mode { get; set; } = ScheduledInterviewMode.Online;
+    public string Location { get; set; } = "";
+    public ScheduledInterviewStatus Status { get; set; } = ScheduledInterviewStatus.Pending;
+    public List<Guid> KnowledgeBaseIds { get; set; } = [];
+    public string JobDescription { get; set; } = "";
+    public string CompanyInfo { get; set; } = "";
+    public string Notes { get; set; } = "";
+    public bool CalendarSyncEnabled { get; set; } = true;
+    public string? CalendarEventId { get; set; }
+    public ScheduledInterviewCreator CreatedBy { get; set; } = ScheduledInterviewCreator.User;
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.Now;
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.Now;
 }
 
 public sealed class ConversationTurnModel

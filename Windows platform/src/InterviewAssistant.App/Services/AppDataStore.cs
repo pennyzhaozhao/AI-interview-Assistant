@@ -9,7 +9,10 @@ public sealed class AppDataStore
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
-        PropertyNameCaseInsensitive = true
+        PropertyNameCaseInsensitive = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DictionaryKeyPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
     };
 
     private readonly SemaphoreSlim _saveLock = new(1, 1);
@@ -221,6 +224,14 @@ public sealed class AppDataStore
 
     private void EnsureDefaults()
     {
+        Data.SchemaVersion = 2;
+        Data.ScheduledInterviews ??= [];
+        Data.Sessions ??= [];
+        Data.KnowledgeBases ??= [];
+        Data.Workspace ??= new WorkspaceDraft();
+        Data.Preferences ??= new AppPreferences();
+        if (Data.Preferences.CurrentScheduledInterviewId is { } current && Data.ScheduledInterviews.All(x => x.Id != current))
+            Data.Preferences.CurrentScheduledInterviewId = null;
         // The hint was originally introduced as opt-out. Migrate that legacy implicit
         // value once so upgrades also start with the helper closed.
         if (!Data.Preferences.ShortcutHintDefaultOffMigrated)

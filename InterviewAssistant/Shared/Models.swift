@@ -17,6 +17,67 @@ enum InterviewSessionKind: String, CaseIterable, Identifiable {
     }
 }
 
+enum ScheduledInterviewStatus: String, CaseIterable, Identifiable, Codable {
+    case pending, completed, awaitingResult, passed, failed, offer, withdrawn
+    var id: String { rawValue }
+}
+
+enum ScheduledInterviewMode: String, CaseIterable, Identifiable, Codable {
+    case online, offline
+    var id: String { rawValue }
+}
+
+enum ScheduledInterviewCreator: String, Codable { case user, jomi }
+
+@Model
+final class ScheduledInterview {
+    @Attribute(.unique) var id: UUID
+    var company: String
+    var role: String
+    var round: String
+    var startAt: Date
+    var durationMinutes: Int
+    var modeRaw: String
+    var location: String
+    var statusRaw: String
+    var knowledgeBaseIdsData: Data
+    var jobDescription: String
+    var companyInfo: String
+    var notes: String
+    var calendarSyncEnabled: Bool
+    var calendarEventId: String?
+    var createdByRaw: String
+    var createdAt: Date
+    var updatedAt: Date
+
+    var mode: ScheduledInterviewMode {
+        get { ScheduledInterviewMode(rawValue: modeRaw) ?? .online }
+        set { modeRaw = newValue.rawValue }
+    }
+    var status: ScheduledInterviewStatus {
+        get { ScheduledInterviewStatus(rawValue: statusRaw) ?? .pending }
+        set { statusRaw = newValue.rawValue }
+    }
+    var knowledgeBaseIds: [UUID] {
+        get { (try? JSONDecoder().decode([UUID].self, from: knowledgeBaseIdsData)) ?? [] }
+        set { knowledgeBaseIdsData = (try? JSONEncoder().encode(newValue)) ?? Data() }
+    }
+
+    init(id: UUID = UUID(), company: String, role: String, round: String = "一面", startAt: Date,
+         durationMinutes: Int = 60, mode: ScheduledInterviewMode = .online, location: String = "",
+         status: ScheduledInterviewStatus = .pending, knowledgeBaseIds: [UUID] = [],
+         jobDescription: String = "", companyInfo: String = "", notes: String = "",
+         calendarSyncEnabled: Bool = true, calendarEventId: String? = nil,
+         createdBy: ScheduledInterviewCreator = .user, createdAt: Date = .now, updatedAt: Date = .now) {
+        self.id = id; self.company = company; self.role = role; self.round = round; self.startAt = startAt
+        self.durationMinutes = durationMinutes; modeRaw = mode.rawValue; self.location = location
+        statusRaw = status.rawValue; knowledgeBaseIdsData = (try? JSONEncoder().encode(knowledgeBaseIds)) ?? Data()
+        self.jobDescription = jobDescription; self.companyInfo = companyInfo; self.notes = notes
+        self.calendarSyncEnabled = calendarSyncEnabled; self.calendarEventId = calendarEventId
+        createdByRaw = createdBy.rawValue; self.createdAt = createdAt; self.updatedAt = updatedAt
+    }
+}
+
 enum MockInterviewLanguage: String, CaseIterable, Identifiable {
     case followApp
     case chinese
@@ -141,6 +202,7 @@ final class InterviewSession {
     var startedAt: Date
     var endedAt: Date?
     var updatedAt: Date = Date.now
+    var scheduledInterviewId: UUID?
     @Relationship(deleteRule: .cascade, inverse: \ConversationTurn.session)
     var turns: [ConversationTurn]
 
@@ -154,7 +216,7 @@ final class InterviewSession {
         set { kindRaw = newValue.rawValue }
     }
 
-    init(id: UUID = UUID(), title: String, role: String = "", context: String = "", activeKBIds: [UUID] = [], kind: InterviewSessionKind = .formal, overallScore: Int = 0, summaryFeedback: String = "", strengthsText: String = "", improvementsText: String = "", startedAt: Date = .now, endedAt: Date? = nil, updatedAt: Date = .now, turns: [ConversationTurn] = []) {
+    init(id: UUID = UUID(), title: String, role: String = "", context: String = "", activeKBIds: [UUID] = [], kind: InterviewSessionKind = .formal, overallScore: Int = 0, summaryFeedback: String = "", strengthsText: String = "", improvementsText: String = "", startedAt: Date = .now, endedAt: Date? = nil, updatedAt: Date = .now, scheduledInterviewId: UUID? = nil, turns: [ConversationTurn] = []) {
         self.id = id
         self.title = title
         self.role = role
@@ -168,6 +230,7 @@ final class InterviewSession {
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.updatedAt = updatedAt
+        self.scheduledInterviewId = scheduledInterviewId
         self.turns = turns
     }
 }
