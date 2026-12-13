@@ -418,6 +418,7 @@ final class JomiCenter {
               let plan = card.importPlan else { return }
         let existing = (try? modelContext.fetch(FetchDescriptor<KnowledgeBase>())) ?? []
         var byID = Dictionary(uniqueKeysWithValues: existing.map { ($0.id.uuidString, $0) })
+        var resumes: [(KnowledgeEntry, KnowledgeBase)] = []
         for item in plan.assignments {
             guard let content = pendingImportContents[item.fileID] else { continue }
             let base: KnowledgeBase
@@ -429,6 +430,7 @@ final class JomiCenter {
             let entry = KnowledgeEntry(title: content.name, content: content.text, source: "file:\(content.name)", isEnabled: true, knowledgeBase: base)
             entry.kindRaw = KnowledgeAssistant.looksLikeResume(fileName: content.name, text: content.text) ? KnowledgeEntryKind.resume : KnowledgeEntryKind.material
             modelContext.insert(entry); base.entries.append(entry); base.updatedAt = .now
+            if entry.kindRaw == KnowledgeEntryKind.resume { resumes.append((entry, base)) }
             pendingImportContents[item.fileID] = nil
             if plan.bindToCurrentInterview, let interviewID = linkedInterviewID.flatMap(UUID.init(uuidString:)),
                let interview = try? modelContext.fetch(FetchDescriptor<ScheduledInterview>()).first(where: { $0.id == interviewID }),
@@ -437,9 +439,28 @@ final class JomiCenter {
         do {
             try modelContext.save(); updateCard(messageID) { $0.state = .done }
             addJomi(JomiMessage(text: "✅ " + t("kb.confirmImport"), actions: ["open_page:knowledge"], mood: JomiMood.success.rawValue))
+            let config = AIService.config(from: modelContext)
+            for (entry, base) in resumes { Task { await enrichImportedResume(entry, base: base, config: config, modelContext: modelContext) } }
         } catch {
             updateCard(messageID) { $0.state = .failed }; addJomi(JomiMessage(text: error.localizedDescription, mood: JomiMood.oops.rawValue))
         }
+    }
+
+    private func enrichImportedResume(_ entry: KnowledgeEntry, base: KnowledgeBase, config: APIConfig, modelContext: ModelContext) async {
+        guard let markdown = try? await KnowledgeAssistant.resumeToMarkdown(entry.content, config: config) else { return }
+        entry.content = markdown
+        if let digest = try? await KnowledgeAssistant.digestResume(markdown, config: config) {
+            entry.summary = digest.summary; base.skills = KnowledgeAssistant.normalizeSkills(base.skills + digest.skills)
+            for project in digest.projects where GitHubProjectImporter.isGitHubURL(project.url) {
+                guard !base.entries.contains(where: { KnowledgeAssistant.sameURL($0.source, project.url) }),
+                      let info = try? await GitHubProjectImporter.fetch(project.url).first else { continue }
+                let projectEntry = KnowledgeEntry(title: info.name, content: GitHubProjectImporter.buildContent(info), source: info.url, knowledgeBase: base)
+                projectEntry.kindRaw = KnowledgeEntryKind.project; projectEntry.meta = GitHubProjectImporter.buildMeta(info)
+                if let summary = try? await KnowledgeAssistant.summarizeProject(name: info.name, readme: info.readme, description: info.description, config: config) { projectEntry.summary = summary }
+                modelContext.insert(projectEntry); base.entries.append(projectEntry)
+            }
+        }
+        entry.updatedAt = .now; base.updatedAt = .now; try? modelContext.save()
     }
 
     // MARK: - Feedback status

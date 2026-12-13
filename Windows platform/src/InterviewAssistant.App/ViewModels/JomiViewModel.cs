@@ -412,6 +412,7 @@ public sealed class JomiViewModel : ObservableObject
     {
         if (card.Model.ImportPlan is not { } plan) return;
         var byId = _store.Data.KnowledgeBases.ToDictionary(x => x.Id.ToString(), StringComparer.OrdinalIgnoreCase);
+        var resumes = new List<(KnowledgeEntryModel Entry, KnowledgeBaseModel Base)>();
         foreach (var item in plan.Assignments)
         {
             if (!_pendingImportContents.TryGetValue(item.FileID, out var content)) continue;
@@ -422,11 +423,12 @@ public sealed class JomiViewModel : ObservableObject
                 kb = new KnowledgeBaseModel { Name = item.NewKnowledgeBaseName ?? LocalizationManager.Text("Knowledge Base"), Description = item.Summary };
                 _store.Data.KnowledgeBases.Add(kb); byId[kb.Id.ToString()] = kb;
             }
-            kb.Entries.Add(new KnowledgeEntryModel
+            var entry = new KnowledgeEntryModel
             {
                 Title = content.Name, Content = content.Text, Source = "file:" + content.Name,
                 Kind = KnowledgeAssistant.LooksLikeResume(content.Name, content.Text) ? KnowledgeEntryKinds.Resume : KnowledgeEntryKinds.Material
-            });
+            };
+            kb.Entries.Add(entry); if (entry.Kind == KnowledgeEntryKinds.Resume) resumes.Add((entry, kb));
             kb.UpdatedAt = DateTimeOffset.Now; _pendingImportContents.Remove(item.FileID);
             if (plan.BindToCurrentInterview && SelectedLink?.Id is { } interviewId)
             {
@@ -436,6 +438,28 @@ public sealed class JomiViewModel : ObservableObject
         }
         _store.ScheduleSave(); card.State = JomiCardStates.Done;
         AddJomi(new JomiMessage { Text = "✅ " + T("kb.confirmImport"), Actions = ["open_page:knowledge"], Mood = JomiMoods.Success });
+        foreach (var resume in resumes) _ = EnrichImportedResumeAsync(resume.Entry, resume.Base);
+    }
+
+    private async Task EnrichImportedResumeAsync(KnowledgeEntryModel entry, KnowledgeBaseModel kb)
+    {
+        try
+        {
+            entry.Content = await KnowledgeAssistant.ResumeToMarkdownAsync(entry.Content);
+            var digest = await KnowledgeAssistant.DigestResumeAsync(entry.Content);
+            entry.Summary = digest.Summary; kb.Skills = KnowledgeAssistant.NormalizeSkills(kb.Skills.Concat(digest.Skills)).ToList();
+            foreach (var project in digest.Projects.Where(x => GitHubProjectImporter.IsGitHubUrl(x.Url)))
+            {
+                if (kb.Entries.Any(x => KnowledgeAssistant.SameUrl(x.Source, project.Url))) continue;
+                var info = (await GitHubProjectImporter.FetchAsync(project.Url)).FirstOrDefault();
+                if (info is null) continue;
+                var projectEntry = new KnowledgeEntryModel { Title = info.Name, Content = GitHubProjectImporter.BuildContent(info), Source = info.Url, Kind = KnowledgeEntryKinds.Project, Meta = GitHubProjectImporter.BuildMeta(info) };
+                try { projectEntry.Summary = await KnowledgeAssistant.SummarizeProjectAsync(info.Name, info.Readme, info.Description); } catch { }
+                kb.Entries.Add(projectEntry);
+            }
+            entry.UpdatedAt = DateTimeOffset.Now; kb.UpdatedAt = DateTimeOffset.Now; _store.ScheduleSave();
+        }
+        catch { /* The confirmed local import remains valid when optional AI enrichment fails. */ }
     }
 
     public void CardChanged() => SaveConversation();
