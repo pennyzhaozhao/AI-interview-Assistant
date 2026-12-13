@@ -509,7 +509,7 @@ private struct JomiCardView: View {
 // MARK: - Helpers
 
 enum JomiMarkdown {
-    /// Paragraphs, "- " / "1." lists, **bold** and `code` (the subset the help docs and spec strings use).
+    /// Paragraphs, "- " / "1." lists, **bold**, `code` and [links](https://…) (the subset the help docs and spec strings use).
     static func render(_ text: String) -> AttributedString {
         let lines = text.components(separatedBy: "\n").map { line -> String in
             if line.hasPrefix("- ") { return "•  " + line.dropFirst(2) }
@@ -518,7 +518,12 @@ enum JomiMarkdown {
         }
         let source = lines.joined(separator: "\n")
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: source, options: options)) ?? AttributedString(text)
+        guard var rendered = try? AttributedString(markdown: source, options: options) else { return AttributedString(text) }
+        // Help text can come from the server: only https links stay clickable.
+        for run in rendered.runs where run.link != nil && run.link?.scheme?.lowercased() != "https" {
+            rendered[run.range].link = nil
+        }
+        return rendered
     }
 }
 

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -7,9 +9,9 @@ namespace InterviewAssistant.Infrastructure;
 
 /// <summary>
 /// Renders the small Markdown subset of Jomi messages and help articles into a TextBlock:
-/// paragraphs, "- " and "1. " lists, **bold** and `code`. Set via JomiMarkdown.Text="{Binding Text}".
+/// paragraphs, "- " and "1. " lists, **bold**, `code` and [links](https://…). Set via JomiMarkdown.Text="{Binding Text}".
 /// </summary>
-public static class JomiMarkdown
+public static partial class JomiMarkdown
 {
     public static readonly DependencyProperty TextProperty = DependencyProperty.RegisterAttached(
         "Text", typeof(string), typeof(JomiMarkdown), new PropertyMetadata("", OnTextChanged));
@@ -60,7 +62,38 @@ public static class JomiMarkdown
         }
     }
 
+    /// <summary>[label](https://…) only: help text can come from the server, so other schemes stay plain text.</summary>
+    [GeneratedRegex(@"\[([^\]\n]+)\]\((https://[^\s)]+)\)")]
+    private static partial Regex LinkPattern();
+
     private static void AddInline(TextBlock block, string text)
+    {
+        var index = 0;
+        foreach (Match match in LinkPattern().Matches(text))
+        {
+            if (match.Index > index) AddStyled(block, text[index..match.Index]);
+            if (Uri.TryCreate(match.Groups[2].Value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+            {
+                var link = new Hyperlink(new Run(match.Groups[1].Value)) { NavigateUri = uri, ToolTip = uri.ToString(), Cursor = System.Windows.Input.Cursors.Hand };
+                link.SetResourceReference(TextElement.ForegroundProperty, "PrimaryBrush");
+                link.RequestNavigate += (_, e) =>
+                {
+                    try { Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }); }
+                    catch { /* no browser available: nothing to do */ }
+                    e.Handled = true;
+                };
+                block.Inlines.Add(link);
+            }
+            else
+            {
+                AddStyled(block, match.Value);
+            }
+            index = match.Index + match.Length;
+        }
+        if (index < text.Length) AddStyled(block, text[index..]);
+    }
+
+    private static void AddStyled(TextBlock block, string text)
     {
         var index = 0;
         while (index < text.Length)
