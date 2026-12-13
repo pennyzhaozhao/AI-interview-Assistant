@@ -10,9 +10,9 @@
     <RootNamespace>InterviewAssistant</RootNamespace>
     <Product>Jomi</Product>
     <Title>Jomi</Title>
-    <Version>1.3.3</Version>
-    <AssemblyVersion>1.3.3.0</AssemblyVersion>
-    <FileVersion>1.3.3.0</FileVersion>
+    <Version>1.4.0</Version>
+    <AssemblyVersion>1.4.0.0</AssemblyVersion>
+    <FileVersion>1.4.0.0</FileVersion>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\InterviewAssistant.Rag\InterviewAssistant.Rag.csproj" />
