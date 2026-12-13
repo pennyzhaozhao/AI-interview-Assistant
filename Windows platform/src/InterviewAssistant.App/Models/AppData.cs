@@ -24,6 +24,10 @@ public sealed class WorkspaceDraft
 public sealed class AppPreferences
 {
     public Guid? CurrentScheduledInterviewId { get; set; }
+    /// <summary>Jomi sprite edge ("right" or "left") and vertical position (0 = top, 1 = bottom).</summary>
+    public string JomiSide { get; set; } = "right";
+    public double JomiVerticalRatio { get; set; } = 1;
+    public bool JomiExpanded { get; set; }
     public string Language { get; set; } = "en";
     public string Theme { get; set; } = "dark";
     public string Provider { get; set; } = AIProvider.DeepSeek.ToString();

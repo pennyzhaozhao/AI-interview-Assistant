@@ -32,6 +32,13 @@
     <Resource Include="Assets\*.svg" />
     <Resource Include="Assets\AppLogo.png" />
     <Resource Include="Assets\InterviewAssistant.ico" />
+    <Resource Include="Assets\Jomi\*.png" />
+  </ItemGroup>
+  <!-- Jomi: help articles and spec shared with the macOS app (shared/help, shared/jomi). -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\shared\help\zh\*.md" LogicalName="JomiHelp.zh.%(Filename)%(Extension)" Link="Jomi\help\zh\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\..\shared\help\en\*.md" LogicalName="JomiHelp.en.%(Filename)%(Extension)" Link="Jomi\help\en\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\..\shared\jomi\*.json" LogicalName="JomiSpec.%(Filename)%(Extension)" Link="Jomi\spec\%(Filename)%(Extension)" />
   </ItemGroup>
   <!--
     sherpa-onnx (speaker verification) and Microsoft.ML.OnnxRuntime (local RAG embeddings) both ship onnxruntime.dll.

@@ -270,6 +270,7 @@ public partial class KnowledgeView : UserControl
             }
             catch (Exception exception)
             {
+                JomiCenter.Current.Report("kb.parse", $"{Path.GetFileName(file)}: {exception.Message}");
                 Windows.AppDialog.Show(Owner, LocalizationManager.Text("Import failed"), $"{Path.GetFileName(file)}\n{exception.Message}", Windows.DialogTone.Warning);
             }
         }

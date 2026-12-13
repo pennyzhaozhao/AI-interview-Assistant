@@ -40,10 +40,29 @@ public partial class MainWindow : Window
             viewModel.InterviewStarted += OpenFormalInterviewOptions;
             viewModel.MockInterviewRequested += OpenMockInterview;
             viewModel.MockInterviewOptionsRequested += OpenMockInterviewOptions;
+            viewModel.Jomi.Navigate = action =>
+            {
+                if (!viewModel.OpenJomiTarget(action)) OpenSystemSettings(action);
+            };
         }
         Services.AppServices.Current.DataStore.Changed += DataStore_Changed;
         ScreenshotHotkey.Pressed += ScreenshotHotkey_Pressed;
         PrompterHotkeys.Pressed += PrompterHotkeys_Pressed;
+    }
+
+    /// <summary>Jomi "open_system:…" actions: the matching Windows Settings privacy page.</summary>
+    private static void OpenSystemSettings(string action)
+    {
+        var uri = action switch
+        {
+            "open_system:microphone" => "ms-settings:privacy-microphone",
+            "open_system:calendar" => "ms-settings:privacy-calendar",
+            "open_system:screen" => "ms-settings:privacy",
+            _ => null,
+        };
+        if (uri is null) return;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri) { UseShellExecute = true }); }
+        catch { /* Settings unavailable (e.g. Windows Server): nothing else to open */ }
     }
 
     private void NextInterview_Click(object sender, RoutedEventArgs e)
@@ -238,6 +257,7 @@ public partial class MainWindow : Window
                 _mockInterviewView.CloseRequested += CloseEmbeddedMockInterview;
                 MockInterviewContent.Content = _mockInterviewView;
                 MockInterviewHost.Visibility = Visibility.Visible;
+                Services.JomiCenter.Current.MockInterviewActive = true;
             }
             catch (Exception exception)
             {
@@ -259,6 +279,7 @@ public partial class MainWindow : Window
         }
         MockInterviewContent.Content = null;
         MockInterviewHost.Visibility = Visibility.Collapsed;
+        Services.JomiCenter.Current.MockInterviewActive = false;
         _mockInterviewView = null;
         if (DataContext is ViewModels.MainViewModel viewModel) viewModel.RefreshHistory();
     }
@@ -372,6 +393,7 @@ public partial class MainWindow : Window
         {
             _stateBeforeInterview = WindowState == WindowState.Minimized ? WindowState.Normal : WindowState;
         }
+        Services.JomiCenter.Current.InterviewActive = true;
         MoveToBackground();
         UpdateScreenshotHotkey();
         PrompterHotkeys.SetBoardOpen(true);
@@ -383,6 +405,7 @@ public partial class MainWindow : Window
     {
         _activeInterviewWindows = Math.Max(0, _activeInterviewWindows - 1);
         if (_activeInterviewWindows > 0) return;
+        Services.JomiCenter.Current.InterviewActive = false;
         UpdateScreenshotHotkey();
         PrompterHotkeys.SetBoardOpen(false);
         UpdateShortcutHintWindow();

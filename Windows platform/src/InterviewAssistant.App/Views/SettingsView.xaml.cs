@@ -31,6 +31,22 @@ public partial class SettingsView : UserControl
         Unloaded += (_, _) => ClosePrompterThemePreview();
     }
 
+    /// <summary>Opens a sub page for Jomi: api, shortcuts, feedback or about; anything else shows the main list.</summary>
+    public void OpenSection(string section)
+    {
+        foreach (var panel in new FrameworkElement[] { PrompterThemePanel, FeedbackPanel, ApiConfigPanel, VoicesPanel, ShortcutsPanel, AboutPanel, PolicyPanel })
+            panel.Visibility = Visibility.Collapsed;
+        ClosePrompterThemePreview();
+        SettingsRootPanel.Visibility = Visibility.Visible;
+        switch (section)
+        {
+            case "api": OpenApiConfig_Click(this, new RoutedEventArgs()); break;
+            case "shortcuts": ShowShortcuts_Click(this, null!); break;
+            case "feedback": ShowFeedbackHistory_Click(this, new RoutedEventArgs()); break;
+            case "about": ShowAbout_Click(this, null!); break;
+        }
+    }
+
     // ───────────────────────── Keyboard shortcuts ─────────────────────────
 
     private void ShowShortcuts_Click(object sender, MouseButtonEventArgs e)
@@ -384,8 +400,13 @@ public partial class SettingsView : UserControl
         UpdatePrompterThemeControls();
         BuildFeedbackHistory();
         _isLoadingPassword = false;
+        if (viewModel.TakeRequestedSection() is { } section) OpenSection(section);
         if (ReferenceEquals(_subscribedViewModel, viewModel)) return;
         _subscribedViewModel = viewModel;
+        viewModel.SectionRequested += () =>
+        {
+            if (IsLoaded && viewModel.TakeRequestedSection() is { } requested) OpenSection(requested);
+        };
         viewModel.PropertyChanged += (_, args) =>
         {
             _isLoadingPassword = true;

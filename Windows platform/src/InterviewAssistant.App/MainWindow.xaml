@@ -5,6 +5,7 @@
         xmlns:vm="clr-namespace:InterviewAssistant.ViewModels"
         xmlns:infra="clr-namespace:InterviewAssistant.Infrastructure"
         xmlns:loc="clr-namespace:InterviewAssistant.Services"
+        xmlns:views="clr-namespace:InterviewAssistant.Views"
         Title="Jomi"
         Icon="/InterviewAssistant;component/Assets/InterviewAssistant.ico"
         WindowStartupLocation="CenterScreen"
@@ -99,6 +100,8 @@
             <Grid Grid.Column="1" Background="{DynamicResource BackgroundBrush}">
                 <Ellipse Width="700" Height="700" Fill="{DynamicResource AccentGlowBrush}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-410,-250,0" IsHitTestVisible="False" />
                 <ContentControl Content="{Binding CurrentPage}" />
+                <!-- Jomi floats over the content area only, never over the sidebar. -->
+                <views:JomiOverlay DataContext="{Binding Jomi}" Panel.ZIndex="20" />
             </Grid>
         </Grid>
 

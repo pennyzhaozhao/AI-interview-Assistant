@@ -489,6 +489,7 @@ public sealed class KnowledgeBaseItemViewModel : ObservableObject
         catch (Exception exception)
         {
             ResumeStatus = (LocalizationManager.Instance.IsChinese ? "简历导入失败：" : "Resume import failed: ") + exception.Message;
+            JomiCenter.Current.Report("kb.parse", $"{Path.GetFileName(path)}: {exception.Message}");
         }
         finally
         {

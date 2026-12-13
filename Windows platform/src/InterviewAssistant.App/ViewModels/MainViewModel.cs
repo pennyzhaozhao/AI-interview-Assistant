@@ -14,6 +14,8 @@ public sealed class MainViewModel : ObservableObject
     private readonly HistoryViewModel _history;
     private readonly HomeViewModel _home;
     private readonly ScheduleViewModel _schedule;
+    private readonly KnowledgeViewModel _knowledge;
+    private readonly SettingsViewModel _settings;
 
     public MainViewModel()
     {
@@ -22,6 +24,9 @@ public sealed class MainViewModel : ObservableObject
         var history = new HistoryViewModel();
         _history = history;
         var knowledge = new KnowledgeViewModel();
+        _knowledge = knowledge;
+        var settings = new SettingsViewModel();
+        _settings = settings;
         var schedule = new ScheduleViewModel();
         _schedule = schedule;
         home.InterviewStarted += session =>
@@ -38,12 +43,13 @@ public sealed class MainViewModel : ObservableObject
             new("Director Mode", "director", new DirectorViewModel()),
             new("Knowledge Base", "library", knowledge),
             new("History", "clock", history),
-            new("Settings", "settings", new SettingsViewModel())
+            new("Settings", "settings", settings)
         ];
         schedule.Prepared += interview =>
         {
             home.SetCurrentInterview(interview);
             SelectedItem = NavigationItems[0];
+            Jomi.FollowCurrentInterview();
         };
         home.NewInterviewRequested += () => SelectedItem = NavigationItems.First(item => ReferenceEquals(item.Page, schedule));
 
@@ -58,6 +64,8 @@ public sealed class MainViewModel : ObservableObject
         };
         AppServices.Current.DataStore.Changed += RefreshScheduleSummary;
 
+        Jomi = new JomiViewModel { PrepareInterview = PrepareInterview };
+
         NavigateCommand = new RelayCommand<NavigationItemViewModel>(Navigate);
         ToggleSidebarCommand = new RelayCommand(() => IsSidebarCollapsed = !IsSidebarCollapsed);
         SelectedItem = NavigationItems[0];
@@ -65,6 +73,8 @@ public sealed class MainViewModel : ObservableObject
     }
 
     public ObservableCollection<NavigationItemViewModel> NavigationItems { get; }
+    /// <summary>The floating Jomi sprite and chat panel.</summary>
+    public JomiViewModel Jomi { get; }
     public ICommand NavigateCommand { get; }
     public ICommand ToggleSidebarCommand { get; }
     public event Action<InterviewSessionModel>? InterviewStarted;
@@ -140,6 +150,46 @@ public sealed class MainViewModel : ObservableObject
     }
 
     public void OpenSchedule() => SelectedItem = NavigationItems.First(item => ReferenceEquals(item.Page, _schedule));
+
+    /// <summary>Jomi "open_page:…" / "open_settings:…" actions. Returns false for actions the window must handle.</summary>
+    public bool OpenJomiTarget(string action)
+    {
+        var parts = action.Split(':', 2);
+        var target = parts.Length > 1 ? parts[1] : "";
+        switch (parts[0])
+        {
+            case "open_page":
+                PageViewModel? page = target switch
+                {
+                    "interview" => _home,
+                    "schedule" => _schedule,
+                    "knowledge" => _knowledge,
+                    "history" => _history,
+                    _ => null,
+                };
+                if (page is null) return false;
+                SelectedItem = NavigationItems.First(item => ReferenceEquals(item.Page, page));
+                return true;
+            case "open_settings":
+                _settings.RequestSection(target);
+                SelectedItem = NavigationItems.First(item => ReferenceEquals(item.Page, _settings));
+                return true;
+            case "check_updates":
+                _settings.RequestSection("about");
+                SelectedItem = NavigationItems.First(item => ReferenceEquals(item.Page, _settings));
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void PrepareInterview(Guid id)
+    {
+        var interview = AppServices.Current.DataStore.Data.ScheduledInterviews.FirstOrDefault(item => item.Id == id);
+        if (interview is null) return;
+        _home.SetCurrentInterview(interview);
+        SelectedItem = NavigationItems[0];
+    }
 
     private void Navigate(NavigationItemViewModel item) => SelectedItem = item;
 
