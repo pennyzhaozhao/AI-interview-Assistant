@@ -223,6 +223,29 @@ public sealed class KnowledgeIndexCoordinator : IKnowledgeRetriever, IDisposable
         }
     }
 
+    /// <summary>
+    /// Embeds short texts with the already loaded model (queries get the "query: " prefix; passages must carry
+    /// "passage: " themselves). Null when the model is not available. Used by Jomi's offline help search.
+    /// </summary>
+    public float[][]? EmbedTexts(IReadOnlyList<string> texts, bool asQueries)
+    {
+        _useLock.EnterReadLock();
+        try
+        {
+            var embedder = _embedder;
+            if (embedder is null) return null;
+            return asQueries ? texts.Select(text => CachedQueryVector(embedder, text)).ToArray() : embedder.Embed(texts);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+        finally
+        {
+            _useLock.ExitReadLock();
+        }
+    }
+
     private float[] CachedQueryVector(LocalEmbeddingService embedder, string text)
     {
         lock (_queryCache) if (_queryCache.TryGetValue(text, out var cached)) return cached;

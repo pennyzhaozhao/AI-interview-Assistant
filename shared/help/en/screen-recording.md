@@ -6,6 +6,7 @@ questions:
   - No screen recording permission
   - How do screenshot questions work
   - The screenshot shortcut does nothing
+  - Screenshot shortcut not working
   - How do I set the screenshot region
   - The screenshot is black
 keywords: screenshot, screen recording, permission, region, shortcut, capture
