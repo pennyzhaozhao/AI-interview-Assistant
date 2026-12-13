@@ -5,11 +5,25 @@
              xmlns:loc="clr-namespace:InterviewAssistant.Services">
     <ScrollViewer VerticalScrollBarVisibility="Auto" infra:SmoothScrollBehavior.IsEnabled="True">
         <StackPanel Margin="32" HorizontalAlignment="Stretch">
-            <Border Style="{StaticResource CardStyle}" Padding="16" Margin="0,0,0,16">
-                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBlock Text="{loc:Loc Key=Current Interview}" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                    <ComboBox Grid.Column="2" ItemsSource="{Binding InterviewOptions}" SelectedItem="{Binding CurrentInterviewOption}" DisplayMemberPath="Title" MinWidth="360"/>
-                    <Button Grid.Column="3" Content="{loc:Loc Key=New Interview}" Command="{Binding NewInterviewCommand}" Style="{StaticResource SecondaryButtonStyle}" Margin="12,0,0,0"/>
+            <!-- Current interview: icon, rounded dropdown in the app's input style, "+ New interview". -->
+            <Border Style="{StaticResource CardStyle}" Padding="14,12,12,12" Margin="0,0,0,16">
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="12"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource PrimarySoftBrush}" VerticalAlignment="Center">
+                        <TextBlock Text="&#xE787;" Style="{StaticResource FluentIconStyle}" FontSize="16" Foreground="{DynamicResource PrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Grid.Column="2" Text="{loc:Loc Key=Current Interview}" VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <ComboBox Grid.Column="4" ItemsSource="{Binding InterviewOptions}" SelectedItem="{Binding CurrentInterviewOption}" Style="{StaticResource ComboBoxStyle}"
+                              MinHeight="44" FontSize="14" VerticalAlignment="Center">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate><TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Margin="0,0,30,0"/></DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <Button Grid.Column="5" Command="{Binding NewInterviewCommand}" Style="{StaticResource PrimaryButtonStyle}" Height="44" Padding="16,0" Margin="12,0,0,0" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE710;" Style="{StaticResource FluentIconStyle}" FontSize="12" Foreground="White" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock Text="{loc:Loc Key=New Interview}" Foreground="White" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                 </Grid>
             </Border>
             <Border Style="{StaticResource CardStyle}" Padding="28" Margin="0,0,0,24">
