@@ -327,6 +327,7 @@ final class ScreenshotCapture: ObservableObject {
         case .timeout:
             captureError = L.t("Screenshot capture timed out. Try a smaller region and capture again.")
         case .failure(let message):
+            JomiCenter.post("screen.denied", detail: message)
             captureError = String(format: L.t("Screenshot failed: %@. If macOS denied this version, enable Jomi in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen the app."), message)
         }
         return nil
@@ -350,6 +351,7 @@ final class ScreenshotCapture: ObservableObject {
         }
         hasScreenCapturePermission = false
         NSLog("[ScreenshotCapture] screen capture permission request=false")
+        JomiCenter.post("screen.denied")
         captureError = L.t("Screen-recording permission is required. Allow Jomi in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen the app.")
         return false
     }

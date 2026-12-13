@@ -31,6 +31,7 @@ final class SystemAudioCapture: NSObject, @unchecked Sendable {
         do {
             content = try await SCShareableContent.current
         } catch {
+            JomiCenter.post("screen.denied", detail: error.localizedDescription)
             throw CaptureError.screenRecordingPermissionDenied(underlying: error)
         }
         guard let display = content.displays.first else {

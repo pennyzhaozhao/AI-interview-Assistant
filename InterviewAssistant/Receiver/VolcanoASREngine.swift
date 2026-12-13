@@ -288,6 +288,7 @@ final class VolcanoASREngine {
 
     private func startMicrophoneCapture() async -> Bool {
         guard await Self.requestMicrophonePermission() else {
+            JomiCenter.post("mic.denied")
             statusText = L.t("Microphone permission required")
             return false
         }

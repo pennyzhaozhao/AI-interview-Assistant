@@ -66,6 +66,7 @@ struct ContentView: View {
     @State private var keyboardObserverTokens: [NSObjectProtocol] = []
     @State private var mockLaunchConfig: MockInterviewLaunchConfig?
     @State private var preparedInterviewID: UUID?
+    @AppStorage(AppPreferenceKey.currentScheduledInterviewId) private var currentInterviewID = ""
     @Query(sort: \ScheduledInterview.startAt) private var scheduledInterviews: [ScheduledInterview]
 
     var body: some View {
@@ -98,10 +99,75 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(appBackground)
                 .id(isSidebarCollapsed)
+                .overlay { jomiLayer }
         }
         .frame(minWidth: 1180, minHeight: 760)
         .background(appBackground)
         .animation(.easeInOut(duration: 0.2), value: isSidebarCollapsed)
+        .onChange(of: JomiCenter.shared.pendingAction) { _, action in
+            guard let action else { return }
+            JomiCenter.shared.pendingAction = nil
+            performJomiAction(action)
+        }
+        .onChange(of: JomiCenter.shared.pendingPrepareID) { _, id in
+            guard let id else { return }
+            JomiCenter.shared.pendingPrepareID = nil
+            preparedInterviewID = id
+            selection = .interview
+        }
+        .onChange(of: mockLaunchConfig == nil) { _, closed in
+            JomiCenter.shared.setMockInterviewActive(!closed)
+        }
+    }
+
+    /// Jomi floats over the content area only (never the sidebar); hidden during interviews.
+    @ViewBuilder
+    private var jomiLayer: some View {
+        #if os(macOS)
+        JomiOverlay(interviews: scheduledInterviews, currentInterviewID: currentInterviewID)
+        #else
+        EmptyView()
+        #endif
+    }
+
+    /// Runs a Jomi action id: open_page:…, open_settings:…, open_system:…, check_updates.
+    private func performJomiAction(_ action: String) {
+        let parts = action.split(separator: ":", maxSplits: 1).map(String.init)
+        let target = parts.count > 1 ? parts[1] : ""
+        switch parts.first ?? "" {
+        case "open_page":
+            switch target {
+            case "knowledge": selection = .knowledge
+            case "schedule": selection = .schedule
+            case "history": selection = .history
+            default: selection = .interview
+            }
+        case "open_settings":
+            JomiCenter.shared.pendingSettingsSection = target
+            selection = .settings
+        case "open_system":
+            #if os(macOS)
+            let pane: String
+            switch target {
+            case "microphone": pane = "Privacy_Microphone"
+            case "screen": pane = "Privacy_ScreenCapture"
+            case "calendar": pane = "Privacy_Calendars"
+            default: pane = "Privacy"
+            }
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?" + pane) {
+                NSWorkspace.shared.open(url)
+            }
+            #endif
+        case "check_updates":
+            #if os(macOS)
+            UpdateChecker.shared.checkForUpdates()
+            #else
+            JomiCenter.shared.pendingSettingsSection = "about"
+            selection = .settings
+            #endif
+        default:
+            break
+        }
     }
 
     private var mobileShell: some View {

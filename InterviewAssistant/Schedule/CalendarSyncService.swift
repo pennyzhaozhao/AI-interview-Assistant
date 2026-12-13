@@ -21,7 +21,10 @@ final class CalendarSyncService {
     private let store = EKEventStore()
 
     func sync(_ interview: ScheduledInterview, knowledgeBaseNames: [String]) async throws {
-        guard try await requestAccess() else { throw CalendarSyncError.accessDenied }
+        guard try await requestAccess() else {
+            JomiCenter.post("calendar.denied")
+            throw CalendarSyncError.accessDenied
+        }
         let event: EKEvent
         if let identifier = interview.calendarEventId, let existing = store.event(withIdentifier: identifier) {
             event = existing
@@ -46,7 +49,10 @@ final class CalendarSyncService {
 
     func delete(eventIdentifier: String?) async throws {
         guard let eventIdentifier, !eventIdentifier.isEmpty else { return }
-        guard try await requestAccess() else { throw CalendarSyncError.accessDenied }
+        guard try await requestAccess() else {
+            JomiCenter.post("calendar.denied")
+            throw CalendarSyncError.accessDenied
+        }
         guard let event = store.event(withIdentifier: eventIdentifier) else { return }
         try store.remove(event, span: .thisEvent, commit: true)
     }

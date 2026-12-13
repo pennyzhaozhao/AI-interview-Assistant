@@ -9,6 +9,12 @@ import UIKit
 
 // MARK: - Settings Hub
 
+/// Settings pages Jomi can open directly.
+enum JomiSettingsDestination: String, Hashable, Identifiable {
+    case api, shortcuts
+    var id: String { rawValue }
+}
+
 struct SettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -26,6 +32,7 @@ struct SettingsView: View {
     @State private var showingStorageMessage = false
     @State private var storageMessage = ""
     @State private var storageRefreshID = UUID()
+    @State private var jomiDestination: JomiSettingsDestination?
     #if os(macOS)
     @State private var showingFeedbackCenter = false
     @State private var feedbackRecords: [SupportFeedbackRecord] = []
@@ -82,6 +89,20 @@ struct SettingsView: View {
         } message: {
             Text(storageMessage)
         }
+        .navigationDestination(item: $jomiDestination) { destination in
+            switch destination {
+            case .api:
+                APIConfigView()
+            case .shortcuts:
+                #if os(macOS)
+                HotkeySettingsView()
+                #else
+                EmptyView()
+                #endif
+            }
+        }
+        .onAppear { consumeJomiRequest() }
+        .onChange(of: JomiCenter.shared.pendingSettingsSection) { _, _ in consumeJomiRequest() }
         #if os(macOS)
         .sheet(isPresented: $showingFeedbackCenter) {
             FeedbackHistoryView(records: $feedbackRecords)
@@ -90,6 +111,27 @@ struct SettingsView: View {
             feedbackRecords = SupportLogUploader.history()
         }
         #endif
+    }
+
+    /// Jomi asked to open a settings section ("api", "shortcuts", "feedback", "storage", "about").
+    private func consumeJomiRequest() {
+        guard let section = JomiCenter.shared.pendingSettingsSection else { return }
+        JomiCenter.shared.pendingSettingsSection = nil
+        switch section {
+        case "api":
+            jomiDestination = .api
+        case "shortcuts":
+            #if os(macOS)
+            jomiDestination = .shortcuts
+            #endif
+        case "feedback":
+            #if os(macOS)
+            feedbackRecords = SupportLogUploader.history()
+            showingFeedbackCenter = true
+            #endif
+        default:
+            break
+        }
     }
 
     private var settingsGroups: some View {

@@ -65,8 +65,14 @@ struct ReceiverContainerView: View {
                 FloatingAnswerView(coordinator: coordinator, initialOpacity: floatingTextOpacity, hideAfterSeconds: floatingHideSeconds, fontSize: floatingTextFontSize, onClose: close)
             }
         }
-            .onAppear { coordinator.start(session: session, knowledgeBases: knowledgeBases, modelContext: modelContext, host: host, initialMode: initialMode) }
-            .onDisappear { coordinator.stop() }
+            .onAppear {
+                coordinator.start(session: session, knowledgeBases: knowledgeBases, modelContext: modelContext, host: host, initialMode: initialMode)
+                JomiCenter.shared.beginInterviewWindow()   // Jomi hides while an interview runs
+            }
+            .onDisappear {
+                coordinator.stop()
+                JomiCenter.shared.endInterviewWindow()
+            }
             .sheet(isPresented: $showKB) {
                 KnowledgeBaseManagerView(
                     activeIDs: Binding(get: { Set(session.activeKBIds) }, set: { session.activeKBIds = Array($0) }),

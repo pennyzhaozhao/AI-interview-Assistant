@@ -277,8 +277,20 @@ enum AIService {
         KeychainStore.read("api-key-\(provider.rawValue)")
     }
 
+    /// - Parameter reportsFailure: when true (the default) a failure is handed to Jomi to explain (red dot).
+    ///   The connection test passes false: it shows its own result.
     @MainActor
-    static func callAIModel(config: APIConfig, systemPrompt: String, question: String, maxTokens: Int = 900) async throws -> String {
+    static func callAIModel(config: APIConfig, systemPrompt: String, question: String, maxTokens: Int = 900, reportsFailure: Bool = true) async throws -> String {
+        do {
+            return try await callAIModelCore(config: config, systemPrompt: systemPrompt, question: question, maxTokens: maxTokens)
+        } catch {
+            if reportsFailure { JomiCenter.postAIError(error) }
+            throw error
+        }
+    }
+
+    @MainActor
+    private static func callAIModelCore(config: APIConfig, systemPrompt: String, question: String, maxTokens: Int) async throws -> String {
         try validateCredentials(config)
         switch config.provider {
         case .claude:
@@ -301,6 +313,25 @@ enum AIService {
         question: String,
         maxTokens: Int = 400,
         imagesJPEG: [Data] = [],
+        onToken: @escaping @MainActor (String) -> Void,
+        onComplete: @escaping @MainActor (String) -> Void
+    ) async throws {
+        do {
+            try await streamResponseCore(
+                config: config, systemPrompt: systemPrompt, question: question, maxTokens: maxTokens,
+                imagesJPEG: imagesJPEG, onToken: onToken, onComplete: onComplete)
+        } catch {
+            JomiCenter.postAIError(error)
+            throw error
+        }
+    }
+
+    private static func streamResponseCore(
+        config: APIConfig,
+        systemPrompt: String,
+        question: String,
+        maxTokens: Int,
+        imagesJPEG: [Data],
         onToken: @escaping @MainActor (String) -> Void,
         onComplete: @escaping @MainActor (String) -> Void
     ) async throws {

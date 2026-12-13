@@ -1390,6 +1390,7 @@ struct KnowledgeBaseManagerView: View {
                         guard !trimmed.isEmpty else {
                             try? FileManager.default.removeItem(at: tempURL)
                             status = L.t("File imported, but no readable text was found")
+                            JomiCenter.shared.report("kb.parse", detail: safeName)
                             return
                         }
                         if selected.resumeEntry == nil, KnowledgeAssistant.looksLikeResume(fileName: safeName, text: trimmed) {
@@ -1402,11 +1403,13 @@ struct KnowledgeBaseManagerView: View {
                     await MainActor.run {
                         try? FileManager.default.removeItem(at: tempURL)
                         status = "\(L.t("Import failed")): \(error.localizedDescription)"
+                        JomiCenter.shared.report("kb.parse", detail: error.localizedDescription)
                     }
                 }
             }
         } catch {
             status = "\(L.t("Import failed")): \(error.localizedDescription)"
+            JomiCenter.shared.report("kb.parse", detail: error.localizedDescription)
         }
     }
 
@@ -1641,11 +1644,13 @@ struct KnowledgeBaseManagerView: View {
             let text = try DocumentTextImporter.extractText(from: tempURL, maxCharacters: 40_000)
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 resumeStatus = L.t("No readable text was found in this file.")
+                JomiCenter.shared.report("kb.parse", detail: fileName)
                 return
             }
             requestResumeProcessing(text: text, fileName: fileName)
         } catch {
             resumeStatus = "\(L.t("Import failed")): \(error.localizedDescription)"
+            JomiCenter.shared.report("kb.parse", detail: error.localizedDescription)
         }
     }
 
