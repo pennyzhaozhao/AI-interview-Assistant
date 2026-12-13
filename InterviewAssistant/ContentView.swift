@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 #if os(macOS)
 import AppKit
 #elseif os(iOS)
@@ -7,6 +8,7 @@ import UIKit
 
 enum AppSection: String, CaseIterable, Identifiable {
     case interview
+    case schedule
     case sender
     case knowledge
     case history
@@ -17,6 +19,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .interview: return L.t("Interview")
+        case .schedule: return L.t("Interview Schedule")
         case .sender: return L.t("Director Mode")
         case .knowledge: return L.t("Knowledge Base")
         case .history: return L.t("History")
@@ -27,6 +30,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     var mobileTitle: String {
         switch self {
         case .interview: return L.t("Home")
+        case .schedule: return L.t("Schedule")
         case .knowledge: return L.t("Knowledge")
         case .history: return L.t("History")
         case .settings: return L.t("Settings")
@@ -37,6 +41,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .interview: return "sparkles"
+        case .schedule: return "calendar"
         case .sender: return "person.wave.2.fill"
         case .knowledge: return "LibraryIcon"
         case .history: return "clock.fill"
@@ -60,6 +65,7 @@ struct ContentView: View {
     @State private var isKeyboardVisible = false
     @State private var keyboardObserverTokens: [NSObjectProtocol] = []
     @State private var mockLaunchConfig: MockInterviewLaunchConfig?
+    @Query(sort: \ScheduledInterview.startAt) private var scheduledInterviews: [ScheduledInterview]
 
     var body: some View {
         Group {
@@ -135,6 +141,34 @@ struct ContentView: View {
 
             Spacer()
 
+            if !isSidebarCollapsed, let nextInterview {
+                Button {
+                    selection = .schedule
+                } label: {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(L.t("Next Interview"))
+                            .font(.appSmall.weight(.semibold))
+                            .foregroundStyle(Color.appMuted)
+                        Text("\(nextInterview.company) · \(nextInterview.role)")
+                            .font(.appCaptionMedium)
+                            .foregroundStyle(Color.appText)
+                            .lineLimit(1)
+                        HStack {
+                            Text(nextInterview.startAt.formatted(date: .abbreviated, time: .shortened))
+                            Spacer()
+                            Text(sidebarCountdown(nextInterview))
+                        }
+                        .font(.appSmall)
+                        .foregroundStyle(Color.appPrimary)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.appButton)
+                    .clipShape(RoundedRectangle(cornerRadius: AppRadius.button, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+
             Button {
                 isSidebarCollapsed.toggle()
             } label: {
@@ -187,6 +221,15 @@ struct ContentView: View {
                     Text(section.title)
                         .font(.appCaptionMedium)
                     Spacer()
+                    if section == .schedule, upcomingScheduleCount > 0 {
+                        Text("\(upcomingScheduleCount)")
+                            .font(.appSmall.weight(.bold))
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, 7)
+                            .frame(minHeight: 20)
+                            .background(Color.appPrimary)
+                            .clipShape(Capsule())
+                    }
                 }
             }
             .foregroundStyle(selection == section ? Color.appText : Color.appMuted)
@@ -264,6 +307,11 @@ struct ContentView: View {
                 onOpenAPISettings: { selection = .settings },
                 onOpenMockInterview: { config in mockLaunchConfig = config }
             )
+        case .schedule:
+            ScheduleView { interview in
+                selection = .interview
+                NotificationCenter.default.post(name: .scheduledInterviewPrepared, object: interview.id)
+            }
         case .sender:
             SenderView()
         case .knowledge:
@@ -280,7 +328,25 @@ struct ContentView: View {
     }
 
     private var visibleSections: [AppSection] {
-        [.interview, .sender, .knowledge, .history, .settings]
+        [.interview, .schedule, .sender, .knowledge, .history, .settings]
+    }
+
+    private var upcomingScheduleCount: Int {
+        scheduledInterviews.filter { $0.startAt >= .now && $0.status == .pending }.count
+    }
+
+    private var nextInterview: ScheduledInterview? {
+        scheduledInterviews.first { $0.startAt >= .now && $0.status == .pending }
+    }
+
+    private func sidebarCountdown(_ interview: ScheduledInterview) -> String {
+        switch ScheduleLogic.countdown(to: interview.startAt, durationMinutes: interview.durationMinutes) {
+        case .inDays(let value): return String(format: L.t("in %d days"), value)
+        case .inHours(let value): return String(format: L.t("in %d hours"), value)
+        case .inMinutes(let value): return String(format: L.t("in %d minutes"), value)
+        case .started: return L.t("In progress")
+        case .elapsed: return L.t("Ended")
+        }
     }
 
     private var isCompact: Bool {
@@ -335,6 +401,10 @@ struct ContentView: View {
         #endif
     }
 
+}
+
+extension Notification.Name {
+    static let scheduledInterviewPrepared = Notification.Name("scheduledInterviewPrepared")
 }
 
 #if os(macOS)

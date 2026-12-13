@@ -12,6 +12,7 @@ struct KnowledgeBaseManagerView: View {
     @Query(sort: \KnowledgeBase.updatedAt,
            order: .reverse)
     private var bases: [KnowledgeBase]
+    @Query(sort: \ScheduledInterview.startAt) private var scheduledInterviews: [ScheduledInterview]
     @Binding var activeIDs: Set<UUID>
     var showsDismissButton: Bool = false
     /// When false, the mobile body omits its own NavigationStack so it can be
@@ -505,6 +506,16 @@ struct KnowledgeBaseManagerView: View {
             HStack(spacing: 10) {
                 metadataPill(cardSummary(kb), icon: "square.stack.3d.up.fill")
                 metadataPill(kb.updatedAt.formatted(date: .abbreviated, time: .omitted), icon: "calendar")
+            }
+            let linked = scheduledInterviews.filter { $0.startAt >= .now && $0.status == .pending && $0.knowledgeBaseIds.contains(kb.id) }
+            if !linked.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "calendar.badge.clock").font(.appSmall).foregroundStyle(Color.appMuted)
+                    ForEach(linked.prefix(3)) { interview in
+                        StatusPill(text: interview.company, tint: .appPrimary)
+                    }
+                    if linked.count > 3 { Text("+\(linked.count - 3)").font(.appSmall).foregroundStyle(Color.appMuted) }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
