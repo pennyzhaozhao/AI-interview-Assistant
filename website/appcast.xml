@@ -109,5 +109,18 @@
         type="application/octet-stream"
         sparkle:edSignature="woPcoplyChAhWrmF90fSbuAu0mNS9QMR8nRJiMYISs4ERCeyTWwVx7/fK6VSLppt7spkYXFduz+A5ZfjBhyPBg==" />
     </item>
+    <item>
+      <title>Jomi 1.4.0</title>
+      <pubDate>Sun, 13 Dec 2026 21:17:03 +0000</pubDate>
+      <sparkle:version>15</sparkle:version>
+      <sparkle:shortVersionString>1.4.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>https://github.com/pennyzhaozhao/AI-interview-Assistant/releases/tag/v1.4.0</sparkle:releaseNotesLink>
+      <enclosure
+        url="https://github.com/pennyzhaozhao/AI-interview-Assistant/releases/download/v1.4.0/InterviewAssistant-1.4.0-macOS.dmg"
+        length="122092276"
+        type="application/octet-stream"
+        sparkle:edSignature="pvNqLpDt8RBozKVPPHo7sr0ykj6FjnqssNpaZyQATs9E2MjlUa8fVrIeYl98K2Z7Z+nIUdL+Z3JTXFkRLU/nAA==" />
+    </item>
   </channel>
 </rss>
