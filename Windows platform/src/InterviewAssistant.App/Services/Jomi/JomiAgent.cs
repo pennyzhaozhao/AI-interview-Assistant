@@ -31,6 +31,13 @@ public sealed class JomiCard
     public JomiImportPlan? ImportPlan { get; set; }
     public string? CompanyInfoMarkdown { get; set; }
     public string? SourceURL { get; set; }
+    // kbText: pasted text for a knowledge base. KbTargetId null means "new knowledge base named KbNewName".
+    public string? KbTargetId { get; set; }
+    public string? KbNewName { get; set; }
+    public string? KbEntryTitle { get; set; }
+    public string? KbEntryContent { get; set; }
+    public bool KbRecommended { get; set; }
+    public bool KbBind { get; set; }
 }
 
 public static class JomiCardKinds
@@ -40,6 +47,7 @@ public static class JomiCardKinds
     public const string Interview = "interview";
     public const string KbImport = "kbImport";
     public const string CompanyInfo = "companyInfo";
+    public const string KbText = "kbText";
 }
 
 public static class JomiCardStates
@@ -92,7 +100,14 @@ public sealed record JomiFeedbackInfo(string Code, string Status, string Issue, 
 public sealed class JomiContext
 {
     public bool Chinese { get; init; }
+    /// <summary>Online mode: an AI model is configured and the user has not switched Jomi to offline.</summary>
     public bool HasAI { get; init; }
+    /// <summary>An AI model is configured (whether or not Jomi is in online mode).</summary>
+    public bool AIConfigured { get; init; }
+    /// <summary>"windows" or "macos": some setting names differ (taskbar / Dock).</summary>
+    public string Platform { get; init; } = "windows";
+    /// <summary>Current values of the settings Jomi may change (see <see cref="JomiAgent.Setting"/>). Missing keys are unsupported.</summary>
+    public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();
     public string? UnreadErrorCode { get; init; }
     public string? UnreadErrorDetail { get; init; }
     public JomiInterviewInfo? Linked { get; init; }
@@ -121,7 +136,78 @@ public sealed class JomiAgent
 
     public HelpRetriever Help(bool chinese) => chinese ? _zh : _en;
 
-    public string ActionLabel(string action, bool chinese) => T("action." + action, chinese);
+    public string ActionLabel(string action, bool chinese)
+    {
+        if (ParseSettingAction(action) is { } setting) return T("setting.button", chinese, SettingValueLabel(setting.Key, setting.Value, chinese));
+        return T("action." + action, chinese);
+    }
+
+    // ───────────── Settings ─────────────
+
+    public const string SettingActionPrefix = "set_setting:";
+
+    public static string SettingAction(string key, string value) => SettingActionPrefix + key + ":" + value;
+
+    /// <summary>"set_setting:capture:on" → (capture, on); null for other actions.</summary>
+    public static (string Key, string Value)? ParseSettingAction(string action)
+    {
+        if (!action.StartsWith(SettingActionPrefix, StringComparison.Ordinal)) return null;
+        var parts = action[SettingActionPrefix.Length..].Split(':');
+        return parts.Length == 2 && parts[0].Length > 0 && parts[1].Length > 0 ? (parts[0], parts[1]) : null;
+    }
+
+    public string SettingName(string key, JomiContext context) =>
+        key == "dock"
+            ? T("setting.dock.name", context.Chinese, T("platform.dock." + context.Platform, context.Chinese))
+            : T("setting." + key + ".name", context.Chinese);
+
+    public string SettingValueLabel(string key, string value, bool chinese) => T("setting.value." + key + "." + value, chinese);
+
+    /// <summary>True when the action is a known setting with a known value.</summary>
+    public bool IsValidSetting(string key, string value) => _bundle.Intents.SettingValues(key).Contains(value);
+
+    private string SettingNote(string key, string value, JomiContext context)
+    {
+        var noteKey = "setting.note." + key + "." + value;
+        return _bundle.Strings.Has(noteKey) ? "\n\n" + T(noteKey, context.Chinese, T("platform.dock." + context.Platform, context.Chinese)) : "";
+    }
+
+    /// <summary>
+    /// Reply to "hide the prompt board when I share my screen", "switch to dark mode", "go offline"…
+    /// Nothing changes here: a change is offered as a button (set_setting:key:value) the user clicks.
+    /// </summary>
+    public JomiMessage Setting(string key, string? wanted, string text, JomiContext context)
+    {
+        var chinese = context.Chinese;
+        if (!context.Settings.TryGetValue(key, out var current)) return AnswerHelp(text, context);
+        var values = _bundle.Intents.SettingValues(key);
+        var other = values.FirstOrDefault(value => value != current) ?? current;
+        var name = SettingName(key, context);
+        if (wanted is not null && !values.Contains(wanted)) wanted = null;
+        if (key == "jomi" && (wanted ?? other) == "online" && wanted != current && !context.AIConfigured)
+            return new JomiMessage { Text = T("mode.needsAPI", chinese), Actions = ["open_settings:api"] };
+        if (wanted is null)
+            return new JomiMessage
+            {
+                Text = T("setting.status", chinese, name, SettingValueLabel(key, current, chinese)) + SettingNote(key, current, context),
+                Actions = [SettingAction(key, other)],
+            };
+        if (wanted == current)
+            return new JomiMessage { Text = T("setting.already", chinese, name, SettingValueLabel(key, current, chinese)) + SettingNote(key, current, context), Mood = JomiMoods.Success };
+        return new JomiMessage
+        {
+            Text = T("setting.confirm", chinese, name, SettingValueLabel(key, current, chinese), SettingValueLabel(key, wanted, chinese)),
+            Actions = [SettingAction(key, wanted)],
+            Mood = JomiMoods.Listen,
+        };
+    }
+
+    /// <summary>Confirmation after the app applied a setting the user clicked.</summary>
+    public JomiMessage SettingApplied(string key, string value, JomiContext context) => new()
+    {
+        Text = T("setting.done", context.Chinese, SettingName(key, context), SettingValueLabel(key, value, context.Chinese)) + SettingNote(key, value, context),
+        Mood = JomiMoods.Success,
+    };
 
     public JomiMessage Welcome(JomiContext context)
     {
@@ -154,6 +240,7 @@ public sealed class JomiAgent
     {
         var chinese = context.Chinese;
         var intent = _bundle.Intents.Route(text, context.UnreadErrorCode is not null);
+        if (intent.Setting is { } setting) return Setting(setting, intent.Value, text, context);
         switch (intent.Id)
         {
             case "greeting":
@@ -172,10 +259,15 @@ public sealed class JomiAgent
                 return Prepare(context);
             default:
                 if (intent.FallbackActions is { Count: > 0 } && intent.Id.StartsWith("ai_", StringComparison.Ordinal))
-                    return new JomiMessage { Text = T("needsAI", chinese), Actions = [.. intent.FallbackActions] };
+                    return NeedsAI(intent.FallbackActions, context);
                 return AnswerHelp(text, context);
         }
     }
+
+    /// <summary>An online-only request while offline: offer to go online (when a model is set up) and the manual route.</summary>
+    public JomiMessage NeedsAI(IEnumerable<string> fallbackActions, JomiContext context) => context.AIConfigured
+        ? new JomiMessage { Text = T("needsAI.offline", context.Chinese), Actions = [SettingAction("jomi", "online"), .. fallbackActions] }
+        : new JomiMessage { Text = T("needsAI", context.Chinese), Actions = ["open_settings:api", .. fallbackActions] };
 
     public JomiMessage AnswerHelp(string text, JomiContext context)
     {
