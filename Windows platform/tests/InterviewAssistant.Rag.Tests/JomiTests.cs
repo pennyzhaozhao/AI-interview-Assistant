@@ -349,9 +349,11 @@ public sealed class JomiPhase3Tests
     public void Interview_parser_keeps_unknowns_empty_and_filters_ids()
     {
         var valid = Guid.NewGuid().ToString();
-        var raw = $$"""```json
+        var raw = $$"""
+            ```json
             {"company":"Acme","role":"Engineer","round":"","startAt":"","mode":"remote","location":"","jobDescription":"Build APIs","websiteURL":"acme.example","recommendedKnowledgeBaseIDs":["{{valid}}","made-up"]}
-            ```""";
+            ```
+            """;
         var draft = JomiPhase3.ParseInterview(raw, new HashSet<string> { valid });
         Assert.Equal("", draft.StartAt);
         Assert.Equal("", draft.Mode);
