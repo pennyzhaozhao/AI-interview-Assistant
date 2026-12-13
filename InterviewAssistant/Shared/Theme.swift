@@ -1134,6 +1134,14 @@ enum L {
         "Failed": "未通过",
         "Offer": "已拿 offer",
         "Withdrawn": "已放弃",
+        "Current Interview": "当前面试",
+        "No Interview (Free Draft)": "不关联面试（自由填写）",
+        "View in Schedule": "在日程中查看",
+        "Changes save automatically to this interview": "修改会自动保存到这场面试",
+        "Loaded “%@ · %@”. Good luck!": "已载入「%@ · %@」，祝你顺利！",
+        "Calendar or Export Error": "日历或导出出错",
+        "Calendar access is off. Enable it in System Settings › Privacy & Security › Calendars, or export an .ics file instead.": "日历权限未开启。请前往“系统设置 › 隐私与安全性 › 日历”开启，或改为导出 .ics 文件。",
+        "No writable system calendar is available.": "没有可写入的系统日历。",
     ]
 }
 

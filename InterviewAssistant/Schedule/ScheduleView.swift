@@ -35,8 +35,13 @@ struct ScheduleView: View {
                 InterviewEditorView(target: editor, interviews: interviews, knowledgeBases: knowledgeBases) { saved in
                     self.editor = nil
                     try? modelContext.save()
-                    if saved.calendarSyncEnabled {
-                        NotificationCenter.default.post(name: .scheduledInterviewNeedsCalendarSync, object: saved.id)
+                    if saved.calendarSyncEnabled { syncCalendar(saved) }
+                    else if saved.calendarEventId != nil {
+                        let identifier = saved.calendarEventId
+                        saved.calendarEventId = nil
+                        #if os(macOS)
+                        Task { try? await CalendarSyncService.shared.delete(eventIdentifier: identifier) }
+                        #endif
                     }
                 } onCancel: {
                     self.editor = nil
@@ -60,8 +65,14 @@ struct ScheduleView: View {
         } message: {
             Text(L.t("This removes the schedule item but keeps its interview history."))
         }
-        .alert(L.t("Unable to Export"), isPresented: Binding(get: { !errorMessage.isEmpty }, set: { if !$0 { errorMessage = "" } })) {
+        .alert(L.t("Calendar or Export Error"), isPresented: Binding(get: { !errorMessage.isEmpty }, set: { if !$0 { errorMessage = "" } })) {
             Button(L.t("OK")) { errorMessage = "" }
+            #if os(macOS)
+            Button(L.t("Open System Settings")) {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") { NSWorkspace.shared.open(url) }
+                errorMessage = ""
+            }
+            #endif
         } message: { Text(errorMessage) }
     }
 
@@ -184,7 +195,10 @@ struct ScheduleView: View {
     }
 
     private func delete(_ interview: ScheduledInterview) {
-        NotificationCenter.default.post(name: .scheduledInterviewNeedsCalendarDeletion, object: interview.calendarEventId)
+        let eventIdentifier = interview.calendarEventId
+        #if os(macOS)
+        Task { try? await CalendarSyncService.shared.delete(eventIdentifier: eventIdentifier) }
+        #endif
         sessions.filter { $0.scheduledInterviewId == interview.id }.forEach { $0.scheduledInterviewId = nil }
         if currentInterviewID == interview.id.uuidString { currentInterviewID = "" }
         modelContext.delete(interview)
@@ -195,9 +209,17 @@ struct ScheduleView: View {
     private func toggleCalendar(_ interview: ScheduledInterview) {
         interview.calendarSyncEnabled.toggle()
         interview.updatedAt = .now
-        try? modelContext.save()
-        let name: Notification.Name = interview.calendarSyncEnabled ? .scheduledInterviewNeedsCalendarSync : .scheduledInterviewNeedsCalendarDeletion
-        NotificationCenter.default.post(name: name, object: interview.calendarSyncEnabled ? interview.id : interview.calendarEventId)
+        if interview.calendarSyncEnabled { syncCalendar(interview) }
+        else {
+            let identifier = interview.calendarEventId
+            interview.calendarEventId = nil
+            #if os(macOS)
+            Task {
+                do { try await CalendarSyncService.shared.delete(eventIdentifier: identifier); try? modelContext.save() }
+                catch { errorMessage = error.localizedDescription }
+            }
+            #endif
+        }
     }
 
     private func join(_ interview: ScheduledInterview) {
@@ -215,6 +237,21 @@ struct ScheduleView: View {
         #endif
     }
 
+    private func syncCalendar(_ interview: ScheduledInterview) {
+        #if os(macOS)
+        Task {
+            do {
+                try await CalendarSyncService.shared.sync(interview, knowledgeBaseNames: knowledgeBaseNames(for: interview))
+                try? modelContext.save()
+            } catch {
+                interview.calendarSyncEnabled = false
+                try? modelContext.save()
+                errorMessage = error.localizedDescription
+            }
+        }
+        #endif
+    }
+
     private func filterTitle(_ value: ScheduleFilter) -> String {
         switch value { case .upcoming: L.t("Upcoming"); case .past: L.t("Ended"); case .all: L.t("All") }
     }
@@ -226,7 +263,6 @@ struct ScheduleView: View {
         }
     }
 }
-
 private struct ScheduleRow: View {
     let interview: ScheduledInterview
     let knowledgeBaseNames: [String]
@@ -591,9 +627,4 @@ extension ScheduledInterviewStatus {
         case .withdrawn: L.t("Withdrawn")
         }
     }
-}
-
-extension Notification.Name {
-    static let scheduledInterviewNeedsCalendarSync = Notification.Name("scheduledInterviewNeedsCalendarSync")
-    static let scheduledInterviewNeedsCalendarDeletion = Notification.Name("scheduledInterviewNeedsCalendarDeletion")
 }

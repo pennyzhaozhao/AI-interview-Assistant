@@ -7,6 +7,7 @@ struct MockInterviewLaunchConfig: Identifiable {
     var role: String
     var jobDescription: String
     var activeKBIds: Set<UUID>
+    var scheduledInterviewId: UUID? = nil
     var language: MockInterviewLanguage = .followApp
     var questionCount: Int = 6
 }
@@ -826,7 +827,8 @@ struct MockInterviewView: View {
             role: cleanRole,
             context: context,
             activeKBIds: Array(selectedKBIds),
-            kind: .mock
+            kind: .mock,
+            scheduledInterviewId: config?.scheduledInterviewId
         )
         modelContext.insert(newSession)
         do {

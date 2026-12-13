@@ -11,10 +11,15 @@ struct SetupView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Query(sort: \KnowledgeBase.updatedAt, order: .reverse) private var knowledgeBases: [KnowledgeBase]
+    @Query(sort: \ScheduledInterview.startAt) private var scheduledInterviews: [ScheduledInterview]
+    @AppStorage(AppPreferenceKey.currentScheduledInterviewId) private var currentInterviewID = ""
 
     @Binding var activeIDs: Set<UUID>
     var onOpenKnowledge: () -> Void = {}
     var onOpenAPISettings: () -> Void = {}
+    var onOpenSchedule: () -> Void = {}
+    var preparedInterviewID: UUID?
+    var onPreparedInterviewConsumed: () -> Void = {}
     var onOpenMockInterview: (MockInterviewLaunchConfig) -> Void = { _ in }
 
     @State private var host = ""
@@ -26,6 +31,8 @@ struct SetupView: View {
     @State private var companyNotesEditorController = MarkdownEditorController()
     @State private var isParsingCompanyWebsite = false
     @State private var companyParseStatus = ""
+    @State private var workspaceHighlight = false
+    @State private var prepareToast = ""
     @State private var usedDefaultKB = false
     @State private var showReceiver = false
     @State private var session: InterviewSession?
@@ -59,6 +66,7 @@ struct SetupView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: isCompact ? 18 : 24) {
+                currentInterviewBar
                 hero
 
                 if isCompact {
@@ -76,25 +84,34 @@ struct SetupView: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(Color.clear)
         .onAppear {
-            loadWorkspaceDrafts()
+            loadWorkspaceForSelection(highlight: preparedInterviewID != nil, prepared: preparedInterviewID != nil)
+            if preparedInterviewID != nil { onPreparedInterviewConsumed() }
             loadAISelection()
             applyDefaultKBSelection()
         }
         .onChange(of: role) { _, newValue in
-            modelContext.setSetting("last_role", value: newValue)
+            if let currentInterview { currentInterview.role = newValue; touchCurrentInterview() }
+            else { modelContext.setSetting("last_role", value: newValue) }
         }
         .onChange(of: jobDescription) { _, newValue in
-            modelContext.setSetting("last_job_description", value: newValue)
+            if let currentInterview { currentInterview.jobDescription = newValue; touchCurrentInterview() }
+            else { modelContext.setSetting("last_job_description", value: newValue) }
         }
         .onChange(of: companyName) { _, newValue in
-            modelContext.setSetting("last_company_name", value: newValue)
+            if let currentInterview { currentInterview.company = newValue; touchCurrentInterview() }
+            else { modelContext.setSetting("last_company_name", value: newValue) }
         }
         .onChange(of: companyWebsite) { _, newValue in
             modelContext.setSetting("last_company_website", value: newValue)
         }
         .onChange(of: companyNotes) { _, newValue in
-            modelContext.setSetting("last_company_notes", value: newValue)
+            if let currentInterview { currentInterview.companyInfo = newValue; touchCurrentInterview() }
+            else { modelContext.setSetting("last_company_notes", value: newValue) }
         }
+        .onChange(of: activeIDs) { _, newValue in
+            if let currentInterview { currentInterview.knowledgeBaseIds = Array(newValue); touchCurrentInterview() }
+        }
+        .onChange(of: currentInterviewID) { _, _ in loadWorkspaceForSelection(highlight: true) }
         .onChange(of: knowledgeBases.count) { _, _ in applyDefaultKBSelection() }
         .receiverPresentation(isPresented: $showReceiver) {
             if let session {
@@ -102,6 +119,45 @@ struct SetupView: View {
             }
         }
         .sheet(isPresented: $showFormalOptions) { formalOptionsSheet }
+        .overlay(alignment: .top) {
+            if !prepareToast.isEmpty {
+                Label(prepareToast, systemImage: "checkmark.circle.fill")
+                    .font(.appCaptionMedium).foregroundStyle(Color.white).padding(.horizontal, 18).frame(height: 44)
+                    .background(Color.appGreen).clipShape(Capsule()).padding(.top, 18).transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+    }
+
+    private var currentInterviewBar: some View {
+        HStack(spacing: 14) {
+            Text(L.t("Current Interview")).font(.appCaptionMedium).foregroundStyle(Color.appMuted)
+            Menu {
+                Button(L.t("No Interview (Free Draft)")) { currentInterviewID = "" }
+                if !upcomingInterviews.isEmpty { Divider() }
+                ForEach(upcomingInterviews) { interview in
+                    Button("\(interview.company) · \(interview.role) · \(interview.round)") { currentInterviewID = interview.id.uuidString }
+                }
+                Divider()
+                Button(L.t("New Interview")) { onOpenSchedule() }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: currentInterview == nil ? "doc.text" : "calendar.badge.checkmark")
+                    Text(currentInterview.map { "\($0.company) · \($0.role) · \($0.round)" } ?? L.t("No Interview (Free Draft)"))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down").font(.appSmall)
+                }
+                .font(.appCaptionMedium).foregroundStyle(Color.appText).padding(.horizontal, 14).frame(height: 40)
+                .background(Color.appButton).clipShape(RoundedRectangle(cornerRadius: 13))
+            }
+            .menuStyle(.borderlessButton)
+            if let currentInterview {
+                Spacer()
+                Text(currentInterview.startAt.formatted(date: .abbreviated, time: .shortened)).font(.appCaption).foregroundStyle(Color.appMuted)
+                Button(L.t("View in Schedule"), action: onOpenSchedule).buttonStyle(.plain).font(.appCaptionMedium).foregroundStyle(Color.appPrimary)
+            } else { Spacer() }
+        }
+        .padding(.horizontal, 18).frame(minHeight: 58).background(Color.appSurface.opacity(0.75))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.appBorder)).clipShape(RoundedRectangle(cornerRadius: 18))
     }
 
     private var hero: some View {
@@ -475,8 +531,10 @@ struct SetupView: View {
 
     private func openMockInterview(questionCount: Int) {
         let model = validModel(selectedModel, for: selectedProvider)
-        modelContext.setSetting("last_role", value: role)
-        modelContext.setSetting("last_job_description", value: jobDescription)
+        if currentInterview == nil {
+            modelContext.setSetting("last_role", value: role)
+            modelContext.setSetting("last_job_description", value: jobDescription)
+        }
         modelContext.setSetting("api_provider", value: selectedProvider.rawValue)
         modelContext.setSetting("api_model", value: model)
         modelContext.setSetting("api_model_\(selectedProvider.rawValue)", value: model)
@@ -486,6 +544,7 @@ struct SetupView: View {
                 role: role,
                 jobDescription: jobDescription,
                 activeKBIds: activeIDs,
+                scheduledInterviewId: currentInterview?.id,
                 language: interviewerLanguage,
                 questionCount: questionCount
             )
@@ -494,7 +553,14 @@ struct SetupView: View {
 
     private var roleCard: some View {
         VStack(alignment: .leading, spacing: 16) {
-            cardHeader(L.t("Role"), subtitle: L.t("Shape the interview around the exact opportunity."), icon: "PositionIcon")
+            HStack(alignment: .top) {
+                cardHeader(L.t("Role"), subtitle: L.t("Shape the interview around the exact opportunity."), icon: "PositionIcon")
+                Spacer()
+                if currentInterview != nil {
+                    Label(L.t("Changes save automatically to this interview"), systemImage: "checkmark.circle.fill")
+                        .font(.appSmall).foregroundStyle(Color.appGreen)
+                }
+            }
             labeledField(L.t("Target role")) {
                 TextField("Product Designer at Linear", text: $role)
                     .textFieldStyle(.plain)
@@ -509,6 +575,9 @@ struct SetupView: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .premiumCard()
+        .overlay {
+            RoundedRectangle(cornerRadius: AppRadius.card).stroke(Color.appPrimary.opacity(workspaceHighlight ? 0.9 : 0), lineWidth: 3)
+        }
     }
 
     private var companyResearchSection: some View {
@@ -624,6 +693,22 @@ struct SetupView: View {
                 .font(.appCaptionMedium)
                 .buttonStyle(.plain)
                 .foregroundStyle(Color.appPrimary)
+            }
+            if !knowledgeBases.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 7) {
+                        ForEach(knowledgeBases) { base in
+                            Button {
+                                if activeIDs.contains(base.id) { activeIDs.remove(base.id) }
+                                else { activeIDs.insert(base.id) }
+                            } label: {
+                                Label(base.name, systemImage: activeIDs.contains(base.id) ? "checkmark.circle.fill" : "circle")
+                                    .font(.appSmall).foregroundStyle(activeIDs.contains(base.id) ? Color.appPrimary : Color.appMuted)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -764,13 +849,45 @@ struct SetupView: View {
         horizontalSizeClass == .compact
     }
 
-    private func loadWorkspaceDrafts() {
-        role = modelContext.setting("last_role")
-        jobDescription = modelContext.setting("last_job_description")
-        companyName = modelContext.setting("last_company_name")
+    private var currentInterview: ScheduledInterview? {
+        guard let id = UUID(uuidString: currentInterviewID) else { return nil }
+        return scheduledInterviews.first { $0.id == id }
+    }
+
+    private var upcomingInterviews: [ScheduledInterview] {
+        scheduledInterviews.filter { $0.startAt >= .now && $0.status == .pending }
+    }
+
+    private func loadWorkspaceForSelection(highlight: Bool = false, prepared: Bool = false) {
         companyWebsite = modelContext.setting("last_company_website")
-        companyNotes = modelContext.setting("last_company_notes")
         host = modelContext.setting("last_host")
+        if let currentInterview {
+            role = currentInterview.role
+            jobDescription = currentInterview.jobDescription
+            companyName = currentInterview.company
+            companyNotes = currentInterview.companyInfo
+            activeIDs = Set(currentInterview.knowledgeBaseIds)
+        } else {
+            if !currentInterviewID.isEmpty { currentInterviewID = "" }
+            role = modelContext.setting("last_role")
+            jobDescription = modelContext.setting("last_job_description")
+            companyName = modelContext.setting("last_company_name")
+            companyNotes = modelContext.setting("last_company_notes")
+        }
+        guard highlight else { return }
+        withAnimation(.easeOut(duration: 0.15)) { workspaceHighlight = true }
+        if prepared, let currentInterview {
+            prepareToast = String(format: L.t("Loaded “%@ · %@”. Good luck!"), currentInterview.company, currentInterview.round)
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.4))
+            withAnimation(.easeInOut(duration: 0.3)) { workspaceHighlight = false; prepareToast = "" }
+        }
+    }
+
+    private func touchCurrentInterview() {
+        currentInterview?.updatedAt = .now
+        try? modelContext.save()
     }
 
     private func clearWorkspaceDrafts() {
@@ -786,6 +903,7 @@ struct SetupView: View {
 
     private func applyDefaultKBSelection() {
         guard !usedDefaultKB else { return }
+        if currentInterview != nil { usedDefaultKB = true; return }
         if activeIDs.isEmpty {
             activeIDs = Set(knowledgeBases.filter { $0.name == "UI/UX 经历" }.map(\.id))
         }
@@ -900,14 +1018,17 @@ struct SetupView: View {
             title: titleRole,
             role: cleanRole,
             context: context,
-            activeKBIds: Array(activeIDs)
+            activeKBIds: Array(activeIDs),
+            scheduledInterviewId: currentInterview?.id
         )
         modelContext.insert(newSession)
-        modelContext.setSetting("last_role", value: role)
-        modelContext.setSetting("last_job_description", value: jobDescription)
-        modelContext.setSetting("last_company_name", value: companyName)
+        if currentInterview == nil {
+            modelContext.setSetting("last_role", value: role)
+            modelContext.setSetting("last_job_description", value: jobDescription)
+            modelContext.setSetting("last_company_name", value: companyName)
+            modelContext.setSetting("last_company_notes", value: companyNotes)
+        }
         modelContext.setSetting("last_company_website", value: companyWebsite)
-        modelContext.setSetting("last_company_notes", value: companyNotes)
         modelContext.setSetting("last_host", value: "")
         let model = validModel(selectedModel, for: selectedProvider)
         modelContext.setSetting("api_model", value: model)
@@ -987,7 +1108,8 @@ struct SetupView: View {
             role: cleanRole,
             context: interviewContext(role: cleanRole, jobDescription: jobDescription),
             activeKBIds: Array(activeIDs),
-            kind: .formal
+            kind: .formal,
+            scheduledInterviewId: currentInterview?.id
         )
         modelContext.insert(newSession)
         try? modelContext.save()

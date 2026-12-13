@@ -45,6 +45,8 @@
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Used for real-time speech recognition during interviews</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Jomi adds your interviews to Calendar and keeps them updated when the time changes.</string>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Used to capture screen regions for OCR recognition of interview questions</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

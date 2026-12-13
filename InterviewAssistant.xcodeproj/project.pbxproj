@@ -69,6 +69,7 @@
 		AA0000000000000000000037 /* ICalendarExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000137 /* ICalendarExporter.swift */; };
 		BB0000000000000000000004 /* ScheduleLogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000104 /* ScheduleLogicTests.swift */; };
 		AA0000000000000000000038 /* ScheduleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000138 /* ScheduleView.swift */; };
+		AA0000000000000000000039 /* CalendarSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000139 /* CalendarSyncService.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -147,6 +148,7 @@
 		AA0000000000000000000137 /* ICalendarExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ICalendarExporter.swift; sourceTree = "<group>"; };
 		BB0000000000000000000104 /* ScheduleLogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleLogicTests.swift; sourceTree = "<group>"; };
 		AA0000000000000000000138 /* ScheduleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleView.swift; sourceTree = "<group>"; };
+		AA0000000000000000000139 /* CalendarSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarSyncService.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -337,6 +339,7 @@
 				AA0000000000000000000136 /* ScheduleLogic.swift */,
 				AA0000000000000000000137 /* ICalendarExporter.swift */,
 				AA0000000000000000000138 /* ScheduleView.swift */,
+				AA0000000000000000000139 /* CalendarSyncService.swift */,
 			);
 			path = Schedule;
 			sourceTree = "<group>";
@@ -551,6 +554,7 @@
 				AA0000000000000000000036 /* ScheduleLogic.swift in Sources */,
 				AA0000000000000000000037 /* ICalendarExporter.swift in Sources */,
 				AA0000000000000000000038 /* ScheduleView.swift in Sources */,
+				AA0000000000000000000039 /* CalendarSyncService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

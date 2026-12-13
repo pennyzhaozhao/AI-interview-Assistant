@@ -65,6 +65,7 @@ struct ContentView: View {
     @State private var isKeyboardVisible = false
     @State private var keyboardObserverTokens: [NSObjectProtocol] = []
     @State private var mockLaunchConfig: MockInterviewLaunchConfig?
+    @State private var preparedInterviewID: UUID?
     @Query(sort: \ScheduledInterview.startAt) private var scheduledInterviews: [ScheduledInterview]
 
     var body: some View {
@@ -305,12 +306,15 @@ struct ContentView: View {
                 activeIDs: $activeKBIDs,
                 onOpenKnowledge: { selection = .knowledge },
                 onOpenAPISettings: { selection = .settings },
+                onOpenSchedule: { selection = .schedule },
+                preparedInterviewID: preparedInterviewID,
+                onPreparedInterviewConsumed: { preparedInterviewID = nil },
                 onOpenMockInterview: { config in mockLaunchConfig = config }
             )
         case .schedule:
             ScheduleView { interview in
+                preparedInterviewID = interview.id
                 selection = .interview
-                NotificationCenter.default.post(name: .scheduledInterviewPrepared, object: interview.id)
             }
         case .sender:
             SenderView()
@@ -403,9 +407,6 @@ struct ContentView: View {
 
 }
 
-extension Notification.Name {
-    static let scheduledInterviewPrepared = Notification.Name("scheduledInterviewPrepared")
-}
 
 #if os(macOS)
 private struct SidebarVisualEffectView: NSViewRepresentable {
