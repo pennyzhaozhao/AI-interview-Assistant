@@ -426,6 +426,7 @@ private struct JomiCardView: View {
 
     private var center: JomiCenter { JomiCenter.shared }
     private var editable: Bool { card.state == .draft || card.state == .failed }
+    private var knowledgeBases: [KnowledgeBase] { (try? modelContext.fetch(FetchDescriptor<KnowledgeBase>())) ?? [] }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -471,6 +472,20 @@ private struct JomiCardView: View {
                 TextField(L.t("First Round"), text: field(\.round)).textFieldStyle(.roundedBorder)
                 TextField("2027-01-15T09:30:00+01:00", text: field(\.startAt)).textFieldStyle(.roundedBorder)
                 TextField(L.t("Meeting Link"), text: field(\.location)).textFieldStyle(.roundedBorder)
+                if !knowledgeBases.isEmpty {
+                    Text(center.t("kb.recommended")).font(.appSmall.weight(.semibold))
+                    ForEach(knowledgeBases) { base in
+                        Toggle(base.name, isOn: Binding(
+                            get: { draft.recommendedKnowledgeBaseIDs.contains(base.id.uuidString) },
+                            set: { selected in center.updateCard(messageID) { value in
+                                guard var ids = value.interviewDraft?.recommendedKnowledgeBaseIDs else { return }
+                                if selected, !ids.contains(base.id.uuidString) { ids.append(base.id.uuidString) }
+                                if !selected { ids.removeAll { $0 == base.id.uuidString } }
+                                value.interviewDraft?.recommendedKnowledgeBaseIDs = ids
+                            }}))
+                        .font(.appSmall).toggleStyle(.checkbox)
+                    }
+                }
                 if card.hasConflict { Text("⚠️ " + center.t("interview.conflict")).font(.appSmall).foregroundStyle(Color.appYellow) }
                 if !draft.canCreate { Text(center.t("interview.invalid")).font(.appSmall).foregroundStyle(Color.appDanger) }
                 Toggle(L.t("Sync to System Calendar"), isOn: Binding(get: { card.calendarSync }, set: { value in center.updateCard(messageID) { $0.calendarSync = value } }))
@@ -508,7 +523,7 @@ private struct JomiCardView: View {
                     Text(item.newKnowledgeBaseName ?? item.targetKnowledgeBaseID ?? "").font(.system(size: 10)).foregroundStyle(Color.appMuted)
                 }
             }
-            Toggle(L.t("Bind to Current Interview"), isOn: Binding(get: { plan.bindToCurrentInterview }, set: { value in center.updateCard(messageID) { $0.importPlan?.bindToCurrentInterview = value } }))
+            Toggle(center.t("kb.bindCurrent"), isOn: Binding(get: { plan.bindToCurrentInterview }, set: { value in center.updateCard(messageID) { $0.importPlan?.bindToCurrentInterview = value } }))
                 .font(.appSmall)
             if card.state == .draft {
                 HStack {

@@ -635,6 +635,8 @@ public sealed class JomiCardViewModel : ObservableObject
     {
         Model = model;
         _owner = owner;
+        KnowledgeOptions = AppServices.Current.DataStore.Data.KnowledgeBases
+            .Select(kb => new JomiKnowledgeOptionViewModel(kb.Id, kb.Name, model.InterviewDraft?.RecommendedKnowledgeBaseIDs.Contains(kb.Id.ToString(), StringComparer.OrdinalIgnoreCase) == true, this)).ToList();
         SubmitCommand = new RelayCommand(() => _ = _owner.SubmitFeedbackAsync(this), () => IsDraft || State == JomiCardStates.Failed);
         CancelCommand = new RelayCommand(() => _owner.CancelCard(this), () => IsDraft || State == JomiCardStates.Failed);
         ConfirmCommand = new RelayCommand(() => { if (IsInterview) _owner.ConfirmInterview(this); else if (IsCompanyInfo) _owner.ConfirmCompanyInfo(this); else if (IsKnowledgeImport) _owner.ConfirmKnowledgeImport(this); else _owner.ConfirmPrepare(this); }, () => IsDraft && (!IsInterview || CanCreateInterview));
@@ -644,6 +646,7 @@ public sealed class JomiCardViewModel : ObservableObject
     public ICommand SubmitCommand { get; }
     public ICommand CancelCommand { get; }
     public ICommand ConfirmCommand { get; }
+    public IReadOnlyList<JomiKnowledgeOptionViewModel> KnowledgeOptions { get; }
 
     private static string T(string key, params object[] args) => JomiCenter.Current.Agent.T(key, LocalizationManager.Instance.IsChinese, args);
 
@@ -712,6 +715,7 @@ public sealed class JomiCardViewModel : ObservableObject
     public bool CanCreateInterview => Model.InterviewDraft?.CanCreate == true;
     public bool HasConflict => Model.HasConflict;
     public string ConflictText => T("interview.conflict");
+    public string RecommendedText => T("kb.recommended");
     public string SyncCalendarText => LocalizationManager.Text("Sync to System Calendar");
     public string Company { get => Model.InterviewDraft?.Company ?? ""; set => SetDraft(x => x.Company = value); }
     public string Role { get => Model.InterviewDraft?.Role ?? ""; set => SetDraft(x => x.Role = value); }
@@ -731,6 +735,14 @@ public sealed class JomiCardViewModel : ObservableObject
         ((RelayCommand)ConfirmCommand).NotifyCanExecuteChanged(); _owner.CardChanged();
     }
 
+    internal void SetKnowledgeSelected(Guid id, bool selected)
+    {
+        if (Model.InterviewDraft is not { } draft) return;
+        draft.RecommendedKnowledgeBaseIDs.RemoveAll(x => Guid.TryParse(x, out var value) && value == id);
+        if (selected) draft.RecommendedKnowledgeBaseIDs.Add(id.ToString());
+        _owner.CardChanged();
+    }
+
     public string StatusText => Model.State switch
     {
         JomiCardStates.Sending => T("feedback.sending"),
@@ -741,4 +753,12 @@ public sealed class JomiCardViewModel : ObservableObject
     };
 
     public bool HasStatus => StatusText.Length > 0;
+}
+
+public sealed class JomiKnowledgeOptionViewModel : ObservableObject
+{
+    private readonly Guid _id; private readonly JomiCardViewModel _owner; private bool _selected;
+    public JomiKnowledgeOptionViewModel(Guid id, string name, bool selected, JomiCardViewModel owner) { _id = id; Name = name; _selected = selected; _owner = owner; }
+    public string Name { get; }
+    public bool IsSelected { get => _selected; set { if (SetProperty(ref _selected, value)) _owner.SetKnowledgeSelected(_id, value); } }
 }

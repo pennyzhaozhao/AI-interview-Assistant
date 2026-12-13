@@ -219,6 +219,10 @@
                                                     <TextBox Text="{Binding Round, UpdateSourceTrigger=PropertyChanged}" Margin="0,3" Padding="8,5" />
                                                     <TextBox Text="{Binding StartAt, UpdateSourceTrigger=PropertyChanged}" Margin="0,3" Padding="8,5" />
                                                     <TextBox Text="{Binding Location, UpdateSourceTrigger=PropertyChanged}" Margin="0,3" Padding="8,5" />
+                                                    <TextBlock Text="{Binding RecommendedText}" FontSize="12" FontWeight="SemiBold" Margin="0,7,0,2" />
+                                                    <ItemsControl ItemsSource="{Binding KnowledgeOptions}">
+                                                        <ItemsControl.ItemTemplate><DataTemplate><CheckBox Content="{Binding Name}" IsChecked="{Binding IsSelected}" Margin="0,2" /></DataTemplate></ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
                                                     <TextBlock Text="{Binding ConflictText}" Visibility="{Binding HasConflict, Converter={StaticResource JomiShow}}" Foreground="#D97706" TextWrapping="Wrap" Margin="0,5" />
                                                     <CheckBox IsChecked="{Binding CalendarSync}" Content="{Binding SyncCalendarText}" Margin="0,5" />
                                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0" Visibility="{Binding IsDraft, Converter={StaticResource JomiShow}}">
