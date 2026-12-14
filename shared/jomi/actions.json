@@ -31,6 +31,8 @@
     { "id": "set_setting:<key>:<value>", "confirm": true, "note": "Button under a settings reply. Keys: jomi (online/offline), capture (on/off), dock (on/off), theme (dark/light), language (zh/en)." },
     { "id": "draft_kb_text", "confirm": false, "result": "card:kbText" },
     { "id": "add_kb_text", "confirm": true, "from": "card:kbText" },
+    { "id": "create_kb", "confirm": true, "from": "card:kbCreate" },
+    { "id": "chat", "confirm": false, "note": "Online only, when no rule or help article answers: recent chat text, help excerpts and interview titles go to the configured model. Never keys, logs or knowledge-base contents." },
     { "id": "coach_interview", "confirm": false, "note": "Online only. Sends the linked interview's company, role, round, JD and knowledge-base names and skills, never knowledge-base contents." }
   ],
   "cards": {
@@ -38,6 +40,7 @@
     "prepare": { "fields": { "interviewId": "string" }, "states": ["draft", "done", "cancelled"] },
     "interview": { "fields": { "draft": "strict interview JSON", "knowledgeBaseIds": "string[]", "calendarSync": "bool" }, "states": ["draft", "sending", "done", "failed", "cancelled"] },
     "kbImport": { "fields": { "plan": "local file plan JSON", "bindToCurrentInterview": "bool" }, "states": ["draft", "sending", "done", "failed", "cancelled"] },
+    "kbCreate": { "fields": { "name": "string", "description": "string" }, "states": ["draft", "done", "cancelled"] },
     "kbText": { "fields": { "target": "knowledge-base id or empty for new", "newName": "string", "title": "string", "content": "string (editable)", "bindToInterview": "bool" }, "states": ["draft", "done", "cancelled"] },
     "companyInfo": { "fields": { "interviewId": "string", "markdown": "string", "sourceURL": "https URL" }, "states": ["draft", "sending", "done", "failed", "cancelled"] }
   }

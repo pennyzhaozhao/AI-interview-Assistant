@@ -193,7 +193,8 @@ private struct JomiChatPanel: View {
                     .font(.appCaptionMedium.weight(.semibold))
                 // Online / offline switch: click to toggle.
                 Button {
-                    refreshMode()
+                    // The API may have been set up since the panel opened.
+                    center.hasAI = KnowledgeAssistant.isAIConfigured(AIService.config(from: modelContext))
                     center.setMode(center.isOnline ? "offline" : "online")
                 } label: {
                     HStack(spacing: 5) {
@@ -457,6 +458,7 @@ private struct JomiCardView: View {
             case .kbImport: knowledgeImport
             case .companyInfo: companyInfo
             case .kbText: knowledgeText
+            case .kbCreate: knowledgeCreate
             }
         }
         .padding(10)
@@ -474,6 +476,31 @@ private struct JomiCardView: View {
         case .kbImport: center.t("kb.planTitle")
         case .companyInfo: center.t("company.confirm")
         case .kbText: center.t("kbText.title")
+        case .kbCreate: center.t("kbCreate.title")
+        }
+    }
+
+    /// New knowledge base: name and optional description, created on confirm.
+    @ViewBuilder
+    private var knowledgeCreate: some View {
+        if card.state == .draft {
+            Text(center.t("kbCreate.name")).font(.appSmall).foregroundStyle(Color.appMuted)
+            TextField(center.t("kbCreate.name"), text: Binding(
+                get: { card.kbNewName ?? "" }, set: { value in center.updateCard(messageID) { $0.kbNewName = value } }))
+                .textFieldStyle(.roundedBorder)
+            Text(center.t("kbCreate.description")).font(.appSmall).foregroundStyle(Color.appMuted)
+            TextField(center.t("kbCreate.description"), text: Binding(
+                get: { card.kbDescription ?? "" }, set: { value in center.updateCard(messageID) { $0.kbDescription = value } }))
+                .textFieldStyle(.roundedBorder)
+            if let hint { Text(hint).font(.appSmall).foregroundStyle(Color.appDanger) }
+            HStack {
+                Button(center.t("kbCreate.confirm")) { hint = center.confirmKnowledgeBase(messageID, modelContext: modelContext) }
+                    .buttonStyle(.borderedProminent)
+                Button(center.t("feedback.cancel")) { center.cancelCard(messageID) }.buttonStyle(.bordered)
+            }.controlSize(.small)
+        } else {
+            Text(card.kbNewName ?? "").font(.appSmall)
+            status
         }
     }
 
@@ -506,11 +533,6 @@ private struct JomiCardView: View {
                 .padding(4)
                 .background(Color.appField)
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            if card.interviewId != nil {
-                Toggle(center.t("kbText.bind", card.interviewTitle ?? ""), isOn: Binding(
-                    get: { card.kbBind }, set: { value in center.updateCard(messageID) { $0.kbBind = value } }))
-                    .font(.appSmall).toggleStyle(.checkbox)
-            }
             if let hint { Text(hint).font(.appSmall).foregroundStyle(Color.appDanger) }
             HStack {
                 Button(center.t("kbText.confirm")) { hint = center.confirmKnowledgeText(messageID, modelContext: modelContext) }
@@ -582,14 +604,30 @@ private struct JomiCardView: View {
     @ViewBuilder
     private var knowledgeImport: some View {
         if let plan = card.importPlan {
+            let bases = knowledgeBases
             ForEach(plan.assignments, id: \.fileID) { item in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(card.importFiles?.first(where: { $0.id == item.fileID })?.fileName ?? item.fileID).font(.appSmall.weight(.semibold))
-                    Text(item.newKnowledgeBaseName ?? item.targetKnowledgeBaseID ?? "").font(.system(size: 10)).foregroundStyle(Color.appMuted)
+                    let newName = (item.newKnowledgeBaseName ?? "").trimmingCharacters(in: .whitespaces)
+                    if card.state == .draft {
+                        Picker(center.t("kbImport.fileTarget"), selection: Binding<String>(
+                            get: { item.targetKnowledgeBaseID.flatMap { id in bases.first { $0.id.uuidString.caseInsensitiveCompare(id) == .orderedSame }?.id.uuidString } ?? "" },
+                            set: { value in
+                                center.updateCard(messageID) { card in
+                                    guard let index = card.importPlan?.assignments.firstIndex(where: { $0.fileID == item.fileID }) else { return }
+                                    card.importPlan?.assignments[index].targetKnowledgeBaseID = value.isEmpty ? nil : value
+                                }
+                            })) {
+                            ForEach(bases) { base in Text(base.name).tag(base.id.uuidString) }
+                            if !newName.isEmpty { Text(center.t("kbImport.newBase", newName)).tag("") }
+                        }
+                        .font(.appSmall)
+                    } else {
+                        let name = item.targetKnowledgeBaseID.flatMap { id in bases.first { $0.id.uuidString == id }?.name } ?? newName
+                        Text(name).font(.system(size: 10)).foregroundStyle(Color.appMuted)
+                    }
                 }
             }
-            Toggle(center.t("kb.bindCurrent"), isOn: Binding(get: { plan.bindToCurrentInterview }, set: { value in center.updateCard(messageID) { $0.importPlan?.bindToCurrentInterview = value } }))
-                .font(.appSmall)
             if card.state == .draft {
                 HStack {
                     Button(center.t("kb.confirmImport")) { center.confirmKnowledgeImport(messageID, modelContext: modelContext) }.buttonStyle(.borderedProminent)
