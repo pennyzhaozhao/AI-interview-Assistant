@@ -255,6 +255,18 @@
                                                         <Button Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" Style="{StaticResource JomiCardButton}" />
                                                     </StackPanel>
                                                 </StackPanel>
+                                                <!-- New knowledge base: name and optional description, created on confirm. -->
+                                                <StackPanel Visibility="{Binding IsKnowledgeCreate, Converter={StaticResource JomiShow}}" Margin="0,6,0,0" IsEnabled="{Binding IsDraft}">
+                                                    <TextBlock Text="{Binding KbCreateNameText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,4" />
+                                                    <TextBox Text="{Binding KbNewName, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource InputStyle}" MinHeight="36" Padding="10,7" FontSize="12.5" />
+                                                    <TextBlock Text="{Binding KbDescriptionText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,10,0,4" />
+                                                    <TextBox Text="{Binding KbDescription, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource InputStyle}" MinHeight="36" Padding="10,7" FontSize="12.5" />
+                                                    <TextBlock Text="{Binding Hint}" Visibility="{Binding HasHint, Converter={StaticResource JomiShow}}" FontSize="12" Foreground="{DynamicResource DangerBrush}" Margin="0,6,0,0" TextWrapping="Wrap" />
+                                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0" Visibility="{Binding IsDraft, Converter={StaticResource JomiShow}}">
+                                                        <Button Content="{Binding CancelText}" Command="{Binding CancelCommand}" Style="{StaticResource JomiCardSecondaryButton}" Margin="0,0,8,0" />
+                                                        <Button Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" Style="{StaticResource JomiCardButton}" />
+                                                    </StackPanel>
+                                                </StackPanel>
                                                 <!-- Pasted text for a knowledge base: pick where it goes, edit, then confirm. -->
                                                 <StackPanel Visibility="{Binding IsKnowledgeText, Converter={StaticResource JomiShow}}" Margin="0,6,0,0" IsEnabled="{Binding IsDraft}">
                                                     <TextBlock Text="{Binding KbRecommendedText}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,4" />

@@ -38,6 +38,10 @@ public sealed class JomiCard
     public string? KbEntryContent { get; set; }
     public bool KbRecommended { get; set; }
     public bool KbBind { get; set; }
+    // kbCreate: the name is KbNewName.
+    public string? KbDescription { get; set; }
+    /// <summary>interview: the text the draft was read from, so a follow-up ("是百度公司的") can refine it.</summary>
+    public string? DraftSource { get; set; }
 }
 
 public static class JomiCardKinds
@@ -48,6 +52,7 @@ public static class JomiCardKinds
     public const string KbImport = "kbImport";
     public const string CompanyInfo = "companyInfo";
     public const string KbText = "kbText";
+    public const string KbCreate = "kbCreate";
 }
 
 public static class JomiCardStates

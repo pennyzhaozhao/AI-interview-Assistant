@@ -458,6 +458,7 @@ private struct JomiCardView: View {
             case .kbImport: knowledgeImport
             case .companyInfo: companyInfo
             case .kbText: knowledgeText
+            case .kbCreate: knowledgeCreate
             }
         }
         .padding(10)
@@ -475,6 +476,31 @@ private struct JomiCardView: View {
         case .kbImport: center.t("kb.planTitle")
         case .companyInfo: center.t("company.confirm")
         case .kbText: center.t("kbText.title")
+        case .kbCreate: center.t("kbCreate.title")
+        }
+    }
+
+    /// New knowledge base: name and optional description, created on confirm.
+    @ViewBuilder
+    private var knowledgeCreate: some View {
+        if card.state == .draft {
+            Text(center.t("kbCreate.name")).font(.appSmall).foregroundStyle(Color.appMuted)
+            TextField(center.t("kbCreate.name"), text: Binding(
+                get: { card.kbNewName ?? "" }, set: { value in center.updateCard(messageID) { $0.kbNewName = value } }))
+                .textFieldStyle(.roundedBorder)
+            Text(center.t("kbCreate.description")).font(.appSmall).foregroundStyle(Color.appMuted)
+            TextField(center.t("kbCreate.description"), text: Binding(
+                get: { card.kbDescription ?? "" }, set: { value in center.updateCard(messageID) { $0.kbDescription = value } }))
+                .textFieldStyle(.roundedBorder)
+            if let hint { Text(hint).font(.appSmall).foregroundStyle(Color.appDanger) }
+            HStack {
+                Button(center.t("kbCreate.confirm")) { hint = center.confirmKnowledgeBase(messageID, modelContext: modelContext) }
+                    .buttonStyle(.borderedProminent)
+                Button(center.t("feedback.cancel")) { center.cancelCard(messageID) }.buttonStyle(.bordered)
+            }.controlSize(.small)
+        } else {
+            Text(card.kbNewName ?? "").font(.appSmall)
+            status
         }
     }
 
