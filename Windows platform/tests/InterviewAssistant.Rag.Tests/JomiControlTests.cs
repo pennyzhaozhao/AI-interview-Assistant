@@ -234,4 +234,38 @@ public sealed class JomiControlTests
         Assert.DoesNotContain(new string('h', 1501), prompt);
         Assert.Contains("never invent", JomiPhase3.ChatSystemPrompt(true));
     }
+
+    [Theory]
+    [InlineData("帮我绑定到这个 data analysis 的知识库")]
+    [InlineData("把刚刚的pdf加入到 data analysis 的知识库")]
+    [InlineData("put it in the data analysis knowledge base")]
+    public void ShortRequestsRetargetAPlannedImport(string text)
+    {
+        var intent = Bundle.Intents.Route(text, hasUnreadError: false);
+        Assert.Contains(intent.Id, new[] { "help", "kb_add_text" });
+        Assert.True(JomiPhase3.IsShortRequest(text));
+        var bases = new List<JomiKnowledgeSummary> { new("1", "Java", ""), new("2", "Data Analysis", "") };
+        Assert.Equal(new JomiKnowledgeTarget("2", null), JomiPhase3.MatchKnowledgeBase(text, bases));
+    }
+
+    [Fact]
+    public void LongTextIsNotAShortRequest()
+    {
+        Assert.False(JomiPhase3.IsShortRequest("加到 Java 知识库：\nHashMap 是什么"));
+        Assert.False(JomiPhase3.IsShortRequest(new string('a', 81)));
+    }
+
+    [Fact]
+    public void RetargetPlanMovesEveryFile()
+    {
+        var plan = new JomiImportPlan([new("f1", null, "简历", ""), new("f2", "9", null, "")]);
+        var moved = JomiPhase3.RetargetPlan(plan, new JomiKnowledgeTarget("2", null));
+        Assert.All(moved.Assignments, item => { Assert.Equal("2", item.TargetKnowledgeBaseID); Assert.Null(item.NewKnowledgeBaseName); });
+        Assert.False(moved.BindToCurrentInterview);
+        var fresh = JomiPhase3.RetargetPlan(plan, new JomiKnowledgeTarget(null, "Data"));
+        Assert.All(fresh.Assignments, item => { Assert.Null(item.TargetKnowledgeBaseID); Assert.Equal("Data", item.NewKnowledgeBaseName); });
+    }
+
+    [Fact]
+    public void ChatPromptKnowsAboutFiles() => Assert.Contains("📎", JomiPhase3.ChatSystemPrompt(true));
 }

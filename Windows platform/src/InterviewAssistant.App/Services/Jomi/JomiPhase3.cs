@@ -25,7 +25,8 @@ public sealed class JomiInterviewDraft
 
 public sealed record JomiImportFilePreview(string Id, string FileName, string Excerpt, string LocalPath = "");
 public sealed record JomiImportAssignment(string FileID, string? TargetKnowledgeBaseID, string? NewKnowledgeBaseName, string Summary);
-public sealed record JomiImportPlan(List<JomiImportAssignment> Assignments, bool BindToCurrentInterview = true);
+/// <summary>BindToCurrentInterview is kept for chats saved by older versions; Jomi no longer binds imports to interviews.</summary>
+public sealed record JomiImportPlan(List<JomiImportAssignment> Assignments, bool BindToCurrentInterview = false);
 public sealed record JomiToolCall(string Name, Dictionary<string, JsonElement> Arguments);
 public sealed record JomiCoachKnowledge(string Name, string Description, IReadOnlyList<string> Skills);
 public sealed record JomiCoachInput(string Question, string Company, string Role, string Round, string JobDescription, string CompanyInfo, IReadOnlyList<JomiCoachKnowledge> KnowledgeBases);
@@ -205,6 +206,19 @@ public static class JomiPhase3
         return null;
     }
 
+    /// <summary>Every file of an import plan goes to one knowledge base ("放到 data analysis 知识库").</summary>
+    public static JomiImportPlan RetargetPlan(JomiImportPlan plan, JomiKnowledgeTarget target) => plan with
+    {
+        Assignments = plan.Assignments.Select(item => item with
+        {
+            TargetKnowledgeBaseID = target.Id,
+            NewKnowledgeBaseName = target.Id is null ? (string.IsNullOrWhiteSpace(target.NewName) ? item.NewKnowledgeBaseName : target.NewName) : null,
+        }).ToList(),
+    };
+
+    /// <summary>A short one-line request ("帮我放到 data analysis 知识库"), not pasted content.</summary>
+    public static bool IsShortRequest(string text) => !text.Trim().Contains('\n') && text.Trim().Length <= 80;
+
     /// <summary>A short title: the first line without Markdown marks, or a link's host and path.</summary>
     public static string KnowledgeEntryTitle(string content)
     {
@@ -269,6 +283,7 @@ public static class JomiPhase3
         Be concise (under 200 words). Format: plain paragraphs, **bold**, "- " bullets and "1. " numbered lists only (no # headings, no tables).
         Use the conversation for context: the user's message may continue an earlier one.
         For anything about using the app, rely on the help excerpts. If they do not cover it, say you're not sure and suggest sending feedback; never invent features, menus, settings or steps.
+        Files: in online mode the user can click the 📎 button next to the input box to choose PDF, Word, Markdown or text files; Jomi suggests a knowledge base for each file and imports them after the user confirms (they can say "放到 XX 知识库" / "put them in XX" to change it). Never say you cannot receive files.
         You cannot change data or settings yourself. When the user wants that, tell them what to say to you, for example:
         - add an interview: "帮我添加面试：公司、职位、时间" / "Add this interview: company, role, time"
         - add notes to a knowledge base: "加到 XX 知识库：" followed by the content / "Add to my XX knowledge base:"

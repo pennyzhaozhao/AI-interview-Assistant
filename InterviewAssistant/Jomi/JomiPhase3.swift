@@ -43,7 +43,8 @@ struct JomiImportAssignment: Codable, Hashable, Sendable {
 
 struct JomiImportPlan: Codable, Hashable, Sendable {
     var assignments: [JomiImportAssignment]
-    var bindToCurrentInterview = true
+    /// Kept for chats saved by older versions; Jomi no longer binds imports to interviews.
+    var bindToCurrentInterview = false
 }
 
 struct JomiCoachKnowledge: Codable, Hashable, Sendable {
@@ -287,6 +288,28 @@ enum JomiPhase3 {
         return nil
     }
 
+    /// Every file of an import plan goes to one knowledge base ("放到 data analysis 知识库").
+    static func retargetPlan(_ plan: JomiImportPlan, to target: JomiKnowledgeTarget) -> JomiImportPlan {
+        var plan = plan
+        plan.assignments = plan.assignments.map { item in
+            var item = item
+            item.targetKnowledgeBaseID = target.id
+            if target.id == nil {
+                if let name = target.newName, !name.trimmingCharacters(in: .whitespaces).isEmpty { item.newKnowledgeBaseName = name }
+            } else {
+                item.newKnowledgeBaseName = nil
+            }
+            return item
+        }
+        return plan
+    }
+
+    /// A short one-line request ("帮我放到 data analysis 知识库"), not pasted content.
+    static func isShortRequest(_ text: String) -> Bool {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !clean.contains("\n") && clean.count <= 80
+    }
+
     /// A short title: the first line without Markdown marks, or a link's host and path.
     static func knowledgeEntryTitle(_ content: String) -> String {
         var line = content.split(whereSeparator: { $0 == "\n" || $0 == "\r\n" })
@@ -356,6 +379,7 @@ enum JomiPhase3 {
         Be concise (under 200 words). Format: plain paragraphs, **bold**, "- " bullets and "1. " numbered lists only (no # headings, no tables).
         Use the conversation for context: the user's message may continue an earlier one.
         For anything about using the app, rely on the help excerpts. If they do not cover it, say you're not sure and suggest sending feedback; never invent features, menus, settings or steps.
+        Files: in online mode the user can click the 📎 button next to the input box to choose PDF, Word, Markdown or text files; Jomi suggests a knowledge base for each file and imports them after the user confirms (they can say "放到 XX 知识库" / "put them in XX" to change it). Never say you cannot receive files.
         You cannot change data or settings yourself. When the user wants that, tell them what to say to you, for example:
         - add an interview: "帮我添加面试：公司、职位、时间" / "Add this interview: company, role, time"
         - add notes to a knowledge base: "加到 XX 知识库：" followed by the content / "Add to my XX knowledge base:"

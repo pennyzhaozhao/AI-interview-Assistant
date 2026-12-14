@@ -217,6 +217,12 @@ final class JomiCenter {
         isThinking = true
         Task {
             let intent = agent.bundle.intents.route(clean, hasUnreadError: context.unreadErrorCode != nil)
+            // "放到 data analysis 知识库" right after files were planned: change where they go.
+            if ["help", "kb_add_text"].contains(intent.id), JomiPhase3.isShortRequest(clean), let modelContext,
+               let importID = openImportCardID(), retargetImport(importID, request: clean, modelContext: modelContext) {
+                isThinking = false
+                return
+            }
             // Online: a reply to an unfinished interview draft ("是百度公司的") completes that draft.
             if context.hasAI, intent.id == "help", let modelContext, let draftID = openInterviewDraftID(),
                agent.help(context.chinese).search(clean).answer == nil {
@@ -337,6 +343,24 @@ final class JomiCenter {
         }
     }
 
+    /// The newest file-import card among Jomi's last few messages, while it is still a draft.
+    private func openImportCardID() -> String? {
+        messages.dropLast().suffix(6).last { $0.card?.kind == .kbImport && $0.card?.state == .draft }?.id
+    }
+
+    private func retargetImport(_ messageID: String, request: String, modelContext: ModelContext) -> Bool {
+        let bases = (try? modelContext.fetch(FetchDescriptor<KnowledgeBase>())) ?? []
+        let summaries = bases.map { JomiKnowledgeSummary(id: $0.id.uuidString, name: $0.name, description: $0.desc) }
+        guard let target = JomiPhase3.matchKnowledgeBase(request, knowledgeBases: summaries) else { return false }
+        let name = target.id.flatMap { id in bases.first { $0.id.uuidString == id }?.name } ?? target.newName ?? ""
+        guard !name.isEmpty else { addJomi(JomiMessage(text: t("kbText.needName"))); return true }
+        updateCard(messageID) { card in
+            if let plan = card.importPlan { card.importPlan = JomiPhase3.retargetPlan(plan, to: target) }
+        }
+        addJomi(JomiMessage(text: t("kbImport.retargeted", name), mood: JomiMood.listen.rawValue))
+        return true
+    }
+
     // MARK: - New knowledge base
 
     private func draftKnowledgeBase(_ text: String, modelContext: ModelContext) {
@@ -346,15 +370,11 @@ final class JomiCenter {
         let existing = name.isEmpty ? nil : bases.first { $0.name.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(name) == .orderedSame }
         // "新建一个知识库叫 Go：" followed by content: one card that creates it and adds the content.
         if split.request != text.trimmingCharacters(in: .whitespacesAndNewlines), JomiPhase3.hasKnowledgeContent(split.content) {
-            let linkedID = linkedInterviewID.flatMap(UUID.init(uuidString:))
-            let linked = linkedID.flatMap { id in (try? modelContext.fetch(FetchDescriptor<ScheduledInterview>()))?.first { $0.id == id } }
-            var linkedTitle: String?
-            if let linked { linkedTitle = JomiContextBuilder.title(linked) }
             let content = String(split.content.prefix(50_000))
             addJomi(JomiMessage(text: t("kbText.intro"), card: JomiCard(
-                kind: .kbText, interviewId: linked?.id.uuidString, interviewTitle: linkedTitle,
+                kind: .kbText,
                 kbTargetId: existing?.id.uuidString, kbNewName: existing == nil ? name : nil,
-                kbEntryTitle: JomiPhase3.knowledgeEntryTitle(content), kbEntryContent: content, kbBind: linked != nil),
+                kbEntryTitle: JomiPhase3.knowledgeEntryTitle(content), kbEntryContent: content),
                 mood: JomiMood.listen.rawValue))
             return
         }
@@ -517,12 +537,10 @@ final class JomiCenter {
             let fallback = linked?.knowledgeBaseIds.lazy.compactMap { id in bases.first { $0.id == id } }.first ?? bases.first
             target = JomiKnowledgeTarget(id: fallback?.id.uuidString, newName: fallback == nil ? "" : nil)
         }
-        var linkedTitle: String?
-        if let linked { linkedTitle = JomiContextBuilder.title(linked) }
         addJomi(JomiMessage(text: t("kbText.intro"), card: JomiCard(
-            kind: .kbText, interviewId: linked?.id.uuidString, interviewTitle: linkedTitle,
+            kind: .kbText,
             kbTargetId: target?.id, kbNewName: target?.newName ?? "", kbEntryTitle: title, kbEntryContent: content,
-            kbRecommended: recommended, kbBind: linked != nil), mood: JomiMood.listen.rawValue))
+            kbRecommended: recommended), mood: JomiMood.listen.rawValue))
     }
 
     /// Returns a hint to show on the card, or nil when the text was added.
@@ -551,12 +569,6 @@ final class JomiCenter {
         modelContext.insert(entry)
         base.entries.append(entry)
         base.updatedAt = .now
-        if card.kbBind, let id = card.interviewId.flatMap(UUID.init(uuidString:)),
-           let interview = try? modelContext.fetch(FetchDescriptor<ScheduledInterview>()).first(where: { $0.id == id }),
-           !interview.knowledgeBaseIds.contains(base.id) {
-            interview.knowledgeBaseIds.append(base.id)
-            interview.updatedAt = .now
-        }
         do {
             try modelContext.save()
             updateCard(messageID) { $0.state = .done }
@@ -767,9 +779,6 @@ final class JomiCenter {
             modelContext.insert(entry); base.entries.append(entry); base.updatedAt = .now
             if entry.kindRaw == KnowledgeEntryKind.resume { resumes.append((entry, base)) }
             pendingImportContents[item.fileID] = nil
-            if plan.bindToCurrentInterview, let interviewID = linkedInterviewID.flatMap(UUID.init(uuidString:)),
-               let interview = try? modelContext.fetch(FetchDescriptor<ScheduledInterview>()).first(where: { $0.id == interviewID }),
-               !interview.knowledgeBaseIds.contains(base.id) { interview.knowledgeBaseIds.append(base.id) }
         }
         do {
             try modelContext.save(); updateCard(messageID) { $0.state = .done }

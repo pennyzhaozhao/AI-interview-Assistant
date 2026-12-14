@@ -235,7 +235,11 @@ public sealed class JomiViewModel : ObservableObject
             var intent = Agent.Bundle.Intents.Route(clean, _center.UnreadErrorCode is not null);
             // Online: a reply to an unfinished interview draft ("是百度公司的") completes that draft.
             var openDraft = IsAIMode && intent.Id == "help" ? OpenInterviewDraft() : null;
-            if (openDraft is not null && Agent.Help(Chinese).Search(clean).Answer is null) reply = await RefineInterviewAsync(openDraft, clean);
+            // "放到 data analysis 知识库" right after files were planned: change where they go.
+            var importCard = intent.Id is "help" or "kb_add_text" && JomiPhase3.IsShortRequest(clean) ? OpenImportCard() : null;
+            var importTarget = importCard is null ? null : JomiPhase3.MatchKnowledgeBase(clean, KnowledgeSummaries());
+            if (importCard is not null && importTarget is not null) reply = RetargetImport(importCard, importTarget);
+            else if (openDraft is not null && Agent.Help(Chinese).Search(clean).Answer is null) reply = await RefineInterviewAsync(openDraft, clean);
             else if (intent.Id == "kb_create") reply = DraftKnowledgeBase(clean);
             else if (intent.Id == "kb_add_text") reply = await DraftKnowledgeTextAsync(clean);
             else if (IsAIMode && intent.Id == "ai_coach") reply = await CoachAsync(clean);
@@ -369,6 +373,21 @@ public sealed class JomiViewModel : ObservableObject
         }
     }
 
+    private List<JomiKnowledgeSummary> KnowledgeSummaries() =>
+        _store.Data.KnowledgeBases.Select(x => new JomiKnowledgeSummary(x.Id.ToString(), x.Name, x.Description)).ToList();
+
+    /// <summary>The newest file-import card among Jomi's last few messages, while it is still a draft.</summary>
+    private JomiCardViewModel? OpenImportCard() =>
+        Messages.Reverse().Skip(1).Take(6).Select(message => message.Card).FirstOrDefault(card => card is { IsKnowledgeImport: true, IsDraft: true });
+
+    private JomiMessage RetargetImport(JomiCardViewModel card, JomiKnowledgeTarget target)
+    {
+        var name = target.Id is { } id ? _store.Data.KnowledgeBases.FirstOrDefault(kb => kb.Id.ToString() == id)?.Name ?? "" : target.NewName ?? "";
+        if (target.Id is null && name.Length == 0) return new JomiMessage { Text = T("kbText.needName") };
+        card.RetargetImport(target);
+        return new JomiMessage { Text = T("kbImport.retargeted", name), Mood = JomiMoods.Listen };
+    }
+
     // ───────────── New knowledge base ─────────────
 
     private JomiMessage DraftKnowledgeBase(string text)
@@ -379,7 +398,6 @@ public sealed class JomiViewModel : ObservableObject
         // "新建一个知识库叫 Go：" followed by content: one card that creates it and adds the content.
         if (!string.Equals(request, text.Trim(), StringComparison.Ordinal) && JomiPhase3.HasKnowledgeContent(content))
         {
-            var linked = SelectedLink?.Id is { } id ? _store.Data.ScheduledInterviews.FirstOrDefault(x => x.Id == id) : null;
             return new JomiMessage
             {
                 Text = T("kbText.intro"), Mood = JomiMoods.Listen,
@@ -387,7 +405,6 @@ public sealed class JomiViewModel : ObservableObject
                 {
                     Kind = JomiCardKinds.KbText, KbTargetId = existing?.Id.ToString(), KbNewName = existing is null ? name : null,
                     KbEntryTitle = JomiPhase3.KnowledgeEntryTitle(content), KbEntryContent = content.Length > 50_000 ? content[..50_000] : content,
-                    KbBind = linked is not null, InterviewId = linked?.Id.ToString(), InterviewTitle = linked is null ? null : Title(linked),
                 },
             };
         }
@@ -536,9 +553,6 @@ public sealed class JomiViewModel : ObservableObject
                 KbEntryTitle = title,
                 KbEntryContent = content,
                 KbRecommended = recommended,
-                KbBind = linked is not null,
-                InterviewId = linked?.Id.ToString(),
-                InterviewTitle = linked is null ? null : Title(linked),
             },
         };
     }
@@ -568,13 +582,6 @@ public sealed class JomiViewModel : ObservableObject
             Content = content, Source = "jomi", Kind = KnowledgeEntryKinds.Material,
         });
         kb.UpdatedAt = DateTimeOffset.Now;
-        if (model.KbBind && Guid.TryParse(model.InterviewId, out var interviewId)
-            && _store.Data.ScheduledInterviews.FirstOrDefault(x => x.Id == interviewId) is { } interview
-            && !interview.KnowledgeBaseIds.Contains(kb.Id))
-        {
-            interview.KnowledgeBaseIds.Add(kb.Id);
-            interview.UpdatedAt = DateTimeOffset.Now;
-        }
         _store.ScheduleSave();
         card.State = JomiCardStates.Done;
         AddJomi(new JomiMessage { Text = T("kbText.done", kb.Name), Actions = ["open_page:knowledge"], Mood = JomiMoods.Success });
@@ -737,11 +744,6 @@ public sealed class JomiViewModel : ObservableObject
             };
             kb.Entries.Add(entry); if (entry.Kind == KnowledgeEntryKinds.Resume) resumes.Add((entry, kb));
             kb.UpdatedAt = DateTimeOffset.Now; _pendingImportContents.Remove(item.FileID);
-            if (plan.BindToCurrentInterview && SelectedLink?.Id is { } interviewId)
-            {
-                var interview = _store.Data.ScheduledInterviews.FirstOrDefault(x => x.Id == interviewId);
-                if (interview is not null && !interview.KnowledgeBaseIds.Contains(kb.Id)) interview.KnowledgeBaseIds.Add(kb.Id);
-            }
         }
         _store.ScheduleSave(); card.State = JomiCardStates.Done;
         AddJomi(new JomiMessage { Text = "✅ " + T("kb.confirmImport"), Actions = ["open_page:knowledge"], Mood = JomiMoods.Success });
@@ -1046,8 +1048,47 @@ public sealed class JomiCardViewModel : ObservableObject
     public bool CalendarSync { get => Model.CalendarSync; set { Model.CalendarSync = value; OnPropertyChanged(); _owner.CardChanged(); } }
     public string CompanyInfoMarkdown => Model.CompanyInfoMarkdown ?? "";
     public string CompanySource => Model.SourceURL is { } source ? T("company.source", source) : "";
-    public string ImportSummary => Model.ImportPlan is { } plan && Model.ImportFiles is { } files
-        ? string.Join("\n", plan.Assignments.Select(x => $"• {files.FirstOrDefault(f => f.Id == x.FileID)?.FileName ?? x.FileID} → {x.NewKnowledgeBaseName ?? x.TargetKnowledgeBaseID}")) : "";
+    /// <summary>One row per imported file, each with its own knowledge-base picker.</summary>
+    public IReadOnlyList<JomiImportRowViewModel> ImportRows => _importRows ??= BuildImportRows();
+    private IReadOnlyList<JomiImportRowViewModel>? _importRows;
+    public string ImportTargetText => T("kbImport.fileTarget");
+
+    private List<JomiImportRowViewModel> BuildImportRows()
+    {
+        if (Model.ImportPlan is not { } plan) return [];
+        var bases = AppServices.Current.DataStore.Data.KnowledgeBases;
+        return plan.Assignments.Select(item =>
+        {
+            var options = bases.Select(kb => new JomiKbTargetOption(kb.Id.ToString(), kb.Name)).ToList();
+            if (item.TargetKnowledgeBaseID is null && !string.IsNullOrWhiteSpace(item.NewKnowledgeBaseName))
+                options.Add(new JomiKbTargetOption(null, T("kbImport.newBase", item.NewKnowledgeBaseName)));
+            var selected = options.FirstOrDefault(option => option.Id is not null && string.Equals(option.Id, item.TargetKnowledgeBaseID, StringComparison.OrdinalIgnoreCase))
+                ?? options.FirstOrDefault(option => option.Id is null) ?? options.FirstOrDefault();
+            var fileName = Model.ImportFiles?.FirstOrDefault(file => file.Id == item.FileID)?.FileName ?? item.FileID;
+            return new JomiImportRowViewModel(item.FileID, fileName, options, selected, item.NewKnowledgeBaseName, this);
+        }).ToList();
+    }
+
+    internal void SetImportTarget(string fileId, string? targetId, string? newName)
+    {
+        if (Model.ImportPlan is not { } plan) return;
+        Model.ImportPlan = plan with
+        {
+            Assignments = plan.Assignments.Select(item => item.FileID != fileId ? item
+                : item with { TargetKnowledgeBaseID = targetId, NewKnowledgeBaseName = targetId is null ? newName : null }).ToList(),
+        };
+        _owner.CardChanged();
+    }
+
+    /// <summary>All files to one knowledge base (from chat: "放到 data analysis 知识库").</summary>
+    public void RetargetImport(JomiKnowledgeTarget target)
+    {
+        if (Model.ImportPlan is not { } plan) return;
+        Model.ImportPlan = JomiPhase3.RetargetPlan(plan, target);
+        _importRows = null;
+        OnPropertyChanged(nameof(ImportRows));
+        _owner.CardChanged();
+    }
 
     // Pasted text → knowledge base.
     public JomiKbTargetOption KbTarget
@@ -1067,9 +1108,6 @@ public sealed class JomiCardViewModel : ObservableObject
     public string KbNewName { get => Model.KbNewName ?? ""; set { Model.KbNewName = value; OnPropertyChanged(); _owner.CardChanged(); } }
     public string KbEntryTitle { get => Model.KbEntryTitle ?? ""; set { Model.KbEntryTitle = value; OnPropertyChanged(); _owner.CardChanged(); } }
     public string KbEntryContent { get => Model.KbEntryContent ?? ""; set { Model.KbEntryContent = value; OnPropertyChanged(); _owner.CardChanged(); } }
-    public bool KbBind { get => Model.KbBind; set { Model.KbBind = value; OnPropertyChanged(); _owner.CardChanged(); } }
-    public bool HasKbBindTarget => !string.IsNullOrEmpty(Model.InterviewId) && IsKnowledgeText;
-    public string KbBindText => T("kbText.bind", Model.InterviewTitle ?? "");
     public string KbTargetText => T("kbText.target") + (Model.KbRecommended ? T("kbText.recommended") : "");
     public string KbRecommendedText => KbTargetText;
     public string KbNewNameText => T("kbText.newName");
@@ -1109,6 +1147,24 @@ public sealed class JomiCardViewModel : ObservableObject
 public sealed record JomiKbTargetOption(string? Id, string Name)
 {
     public override string ToString() => Name;
+}
+
+public sealed class JomiImportRowViewModel(string fileId, string fileName, IReadOnlyList<JomiKbTargetOption> options, JomiKbTargetOption? selected,
+    string? newName, JomiCardViewModel owner) : ObservableObject
+{
+    private JomiKbTargetOption? _selected = selected;
+    public string FileName { get; } = fileName;
+    public IReadOnlyList<JomiKbTargetOption> Options { get; } = options;
+
+    public JomiKbTargetOption? Selected
+    {
+        get => _selected;
+        set
+        {
+            if (value is null || !SetProperty(ref _selected, value)) return;
+            owner.SetImportTarget(fileId, value.Id, newName);
+        }
+    }
 }
 
 public sealed class JomiKnowledgeOptionViewModel : ObservableObject
