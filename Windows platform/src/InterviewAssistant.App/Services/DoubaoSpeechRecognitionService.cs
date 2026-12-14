@@ -59,7 +59,11 @@ internal sealed class DoubaoSpeechRecognitionService : IDisposable
         {
             _cancellation = new CancellationTokenSource();
             _socket = await ConnectAsync(appId, token, resource, TimeSpan.FromSeconds(25), _cancellation.Token);
-            await SendInitializationAsync(languageCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? "zh-CN" : "en-US", _cancellation.Token);
+            // Auto (follow the interviewer): send no language, so Chinese and English are recognized together.
+            var language = languageCode.Equals("auto", StringComparison.OrdinalIgnoreCase)
+                ? null
+                : languageCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? "zh-CN" : "en-US";
+            await SendInitializationAsync(language, _cancellation.Token);
             _ = ReceiveLoopAsync(generation, _cancellation.Token);
             lock (_lifecycleGate)
             {
@@ -117,12 +121,14 @@ internal sealed class DoubaoSpeechRecognitionService : IDisposable
         if (service._socket.State != WebSocketState.Open) throw new WebSocketException("The provider closed the WebSocket after initialization. Check the App ID, token, and selected plan.");
     }
 
-    private async Task SendInitializationAsync(string language, CancellationToken cancellationToken)
+    private async Task SendInitializationAsync(string? language, CancellationToken cancellationToken)
     {
+        var audio = new Dictionary<string, object> { ["format"] = "pcm", ["codec"] = "raw", ["rate"] = 16000, ["bits"] = 16, ["channel"] = 1 };
+        if (language is not null) audio["language"] = language;
         var payload = JsonSerializer.SerializeToUtf8Bytes(new
         {
             user = new { uid = $"user_{Guid.NewGuid():N}" },
-            audio = new { format = "pcm", codec = "raw", rate = 16000, bits = 16, channel = 1, language },
+            audio,
             request = new
             {
                 model_name = "bigmodel", enable_itn = true, enable_punc = true, enable_ddc = true,

@@ -681,7 +681,10 @@ public partial class MockInterviewWindow : UserControl
 
     private string OutputLanguage()
     {
-        var language = _config.Language.Equals("followApp", StringComparison.OrdinalIgnoreCase) ? _store.Data.Preferences.Language : _config.Language;
+        // A mock interviewer speaks one language; "auto" (follow the interviewer) means the app language here.
+        var language = _config.Language.Equals("followApp", StringComparison.OrdinalIgnoreCase) || _config.Language.Equals("auto", StringComparison.OrdinalIgnoreCase)
+            ? _store.Data.Preferences.Language
+            : _config.Language;
         return language.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? "Simplified Chinese" : "English";
     }
 

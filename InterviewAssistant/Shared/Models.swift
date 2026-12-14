@@ -80,6 +80,9 @@ final class ScheduledInterview {
 
 enum MockInterviewLanguage: String, CaseIterable, Identifiable {
     case followApp
+    /// Answer in the language the interviewer is speaking (Chinese or English). Live interviews only: a mock
+    /// interviewer speaks one language, so elsewhere this resolves to the app language.
+    case auto
     case chinese
     case english
 
@@ -88,6 +91,7 @@ enum MockInterviewLanguage: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .followApp: return L.t("Follow App Language")
+        case .auto: return L.t("Auto (Follow Interviewer, Chinese/English)")
         case .chinese: return "中文"
         case .english: return "English"
         }
@@ -95,7 +99,7 @@ enum MockInterviewLanguage: String, CaseIterable, Identifiable {
 
     func resolved(appLanguage: AppLanguage) -> AppLanguage {
         switch self {
-        case .followApp: return appLanguage
+        case .followApp, .auto: return appLanguage
         case .chinese: return .chinese
         case .english: return .english
         }

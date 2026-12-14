@@ -246,6 +246,7 @@ enum L {
         "Enter this IP on the interview receiver.": "在面试接收端输入这个 IP。",
         "Finish Analysis": "完成分析",
         "Follow App Language": "跟随 App 语言",
+        "Auto (Follow Interviewer, Chinese/English)": "自动（跟随面试官，中英）",
         "GitHub source": "GitHub 来源",
         "Generate Code": "生成代码",
         "Markdown Preview": "Markdown 预览",
