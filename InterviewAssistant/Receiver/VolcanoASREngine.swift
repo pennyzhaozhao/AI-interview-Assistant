@@ -516,18 +516,20 @@ final class VolcanoASREngine {
                 "context_data": hotWords.map { ["text": $0] }
             ]
         }
+        var audio: [String: Any] = [
+            "format": "pcm",
+            "codec": "raw",
+            "rate": config.sampleRate,
+            "bits": 16,
+            "channel": 1
+        ]
+        // An empty language (Auto, follow the interviewer) is left out, so Chinese and English are recognized together.
+        if !config.language.isEmpty { audio["language"] = config.language }
         let payload: [String: Any] = [
             "user": [
                 "uid": "user_\(sessionID)"
             ],
-            "audio": [
-                "format": "pcm",
-                "codec": "raw",
-                "rate": config.sampleRate,
-                "bits": 16,
-                "channel": 1,
-                "language": config.language
-            ],
+            "audio": audio,
             "request": requestDict
         ]
 

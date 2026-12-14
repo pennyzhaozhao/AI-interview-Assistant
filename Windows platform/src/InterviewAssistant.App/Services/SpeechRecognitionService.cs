@@ -250,6 +250,9 @@ public sealed class SpeechRecognitionService : IDisposable
 
     private static CultureInfo ResolveCulture(string value)
     {
+        // Auto (follow the interviewer): Windows speech recognizes one language at a time, so use the app language.
+        if (value.Equals("auto", StringComparison.OrdinalIgnoreCase))
+            value = AppServices.Current.DataStore.Data.Preferences.Language ?? "";
         if (value.Equals("zh-Hans", StringComparison.OrdinalIgnoreCase) || value.StartsWith("zh", StringComparison.OrdinalIgnoreCase)) return CultureInfo.GetCultureInfo("zh-CN");
         if (value.Equals("en", StringComparison.OrdinalIgnoreCase) || value.StartsWith("en", StringComparison.OrdinalIgnoreCase)) return CultureInfo.GetCultureInfo("en-US");
         return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? CultureInfo.GetCultureInfo("zh-CN") : CultureInfo.GetCultureInfo("en-US");

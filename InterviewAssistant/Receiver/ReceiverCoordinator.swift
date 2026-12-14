@@ -179,7 +179,9 @@ final class ReceiverCoordinator {
         let interviewerLanguage = MockInterviewLanguage(
             rawValue: UserDefaults.standard.string(forKey: AppPreferenceKey.interviewerLanguage) ?? ""
         ) ?? .followApp
-        languageCode = interviewerLanguage.speechCode(appLanguage: appLanguage)
+        // "auto" (follow the interviewer): Doubao recognizes Chinese and English together and each answer uses the
+        // language of the question.
+        languageCode = interviewerLanguage == .auto ? "auto" : interviewerLanguage.speechCode(appLanguage: appLanguage)
         prompterText = "Waiting for interview question..."
         aiText = ""
         statusText = ""
@@ -192,6 +194,8 @@ final class ReceiverCoordinator {
         isAwaitingCodeLanguage = false
         isGeneratingCode = false
         pendingCodeRawQuestion = ""
+        answerLanguageState = KnowledgeContextBuilder.AnswerLanguageState()
+        lastAnswerLanguageCode = nil
         pendingSpeechQuestion = ""
         pendingSpeechHasStrongQuestionSignal = false
         pendingSpeechSpeaker = .unknown
@@ -260,7 +264,7 @@ final class ReceiverCoordinator {
                 didStart = await startAppleSpeech()
             case .volcano:
                 speech.stop()
-                var config = VolcanoASREngine.builtinConfig(language: effectiveSpeechLanguageCode)
+                var config = VolcanoASREngine.builtinConfig(language: volcanoSpeechLanguageCode)
                 config.hotWords = extractHotWords(from: session?.context ?? "")
                 activeASRProvider = .volcano
                 volcanoSpeech.languageCode = effectiveSpeechLanguageCode
@@ -345,7 +349,7 @@ final class ReceiverCoordinator {
             _ = await candidateContextSpeech.start()
             if !aiEnabled || !shouldCaptureCandidateAnswerContext { candidateContextSpeech.stop() }
         case .volcano:
-            var config = VolcanoASREngine.builtinConfig(language: effectiveSpeechLanguageCode)
+            var config = VolcanoASREngine.builtinConfig(language: volcanoSpeechLanguageCode)
             config.hotWords = extractHotWords(from: session?.context ?? "")
             candidateContextVolcanoSpeech.languageCode = effectiveSpeechLanguageCode
             candidateContextVolcanoSpeech.audioSource = .microphone
@@ -822,7 +826,16 @@ final class ReceiverCoordinator {
         }
         guard !trimmed.isEmpty else { return }
         if mode == .director { publishDirectorQuestion(trimmed); return }
-        let answerLanguageCode = configuredAnswerLanguageCode
+        // A request written in the screenshot ("Answer in English") applies to this question only; it never
+        // switches the language for the rest of the interview.
+        let resolvedLanguage = KnowledgeContextBuilder.resolveAnswerLanguage(
+            configured: configuredAnswerLanguageCode,
+            question: trimmed,
+            state: &answerLanguageState,
+            fallback: appAnswerLanguageCode,
+            updateState: false
+        )
+        let answerLanguageCode = resolvedLanguage.languageCode
         let screenshotData = currentScreenshotPNGData()
         pendingCodeRawQuestion = trimmed
         isAwaitingCodeLanguage = false
@@ -867,6 +880,7 @@ final class ReceiverCoordinator {
             systemPromptOverride: systemPrompt,
             isApproachForPendingCode: false,
             maxTokens: 1800,
+            answerLanguage: resolvedLanguage,
             imagesJPEG: images,
             turnConfigurator: { turn in
                 turn.screenshotData = screenshotData
@@ -940,6 +954,7 @@ final class ReceiverCoordinator {
         systemPromptOverride: String? = nil,
         isApproachForPendingCode: Bool = false,
         maxTokens: Int = 500,
+        answerLanguage: KnowledgeContextBuilder.ResolvedAnswerLanguage? = nil,
         onProgress: ((String) -> Void)? = nil,
         onComplete: (() -> Void)? = nil,
         imagesJPEG: [Data] = [],
@@ -971,10 +986,16 @@ final class ReceiverCoordinator {
             // Per-knowledge-base custom instructions (the user's own answer preferences).
             prompt += KnowledgeFormatter.instructionsBlock(knowledgeBases, activeIDs: session.activeKBIds)
             prompt += candidateAnswerContextPromptBlock()
-            let answerLanguageCode = configuredAnswerLanguageCode
-            prompt += answerLanguageCode == "zh-CN"
-                ? "\n\nOUTPUT LANGUAGE (MANDATORY): Use Simplified Chinese for the entire answer. The captured question may be in English, but the answer must still be Chinese."
-                : "\n\nOUTPUT LANGUAGE (MANDATORY): Use English for the entire answer."
+            // An explicit interviewer request ("用英文做个自我介绍", "接下来用英文") overrides the configured language;
+            // in Auto mode the answer follows the language the interviewer is speaking.
+            let resolvedLanguage = answerLanguage ?? KnowledgeContextBuilder.resolveAnswerLanguage(
+                configured: configuredAnswerLanguageCode,
+                question: visibleQuestion,
+                state: &answerLanguageState,
+                fallback: appAnswerLanguageCode
+            )
+            lastAnswerLanguageCode = resolvedLanguage.languageCode
+            prompt += KnowledgeContextBuilder.outputLanguageMandate(resolvedLanguage)
             if systemPromptOverride == nil {
                 // The candidate's own prepared answers outrank the generic templates below.
                 let reference = preparedAnswers.isEmpty ? commonQuestionReference(for: cleanQuestion) : ""
@@ -1041,7 +1062,7 @@ final class ReceiverCoordinator {
             )
         } catch {
             if Task.isCancelled { return }
-            aiText = configuredAnswerLanguageCode == "zh-CN"
+            aiText = (lastAnswerLanguageCode ?? appAnswerLanguageCode) == "zh-CN"
                 ? L.t("A suggestion could not be generated. Try again later or capture a clearer question region.")
                 : "I could not generate a suggestion yet. Please try again or capture a clearer question area."
             confidence = 0.18
@@ -1049,12 +1070,23 @@ final class ReceiverCoordinator {
         }
     }
 
+    /// Language switches the interviewer made ("接下来用英文") and, in Auto mode, the language they last spoke.
+    @ObservationIgnored private var answerLanguageState = KnowledgeContextBuilder.AnswerLanguageState()
+    /// The language of the latest answer (Auto mode can differ from the setting), for status messages.
+    @ObservationIgnored private var lastAnswerLanguageCode: String?
+
+    /// The prompter's language (set from Settings › Interviewer Language when the interview starts, then by the
+    /// prompter's language button): "zh-CN", "en-US", or "auto" to follow the interviewer.
     private var configuredAnswerLanguageCode: String {
-        let appLanguage = AppLanguage.current
-        let configuredLanguage = MockInterviewLanguage(
-            rawValue: UserDefaults.standard.string(forKey: AppPreferenceKey.interviewerLanguage) ?? ""
-        ) ?? .followApp
-        return configuredLanguage.speechCode(appLanguage: appLanguage)
+        switch languageCode {
+        case "auto": return KnowledgeContextBuilder.autoAnswerLanguage
+        case "zh-CN", "en-US": return languageCode
+        default: return appAnswerLanguageCode
+        }
+    }
+
+    private var appAnswerLanguageCode: String {
+        AppLanguage.current == .chinese ? "zh-CN" : "en-US"
     }
 
     private func rememberInterviewerSpeech(_ text: String) {
@@ -1355,8 +1387,14 @@ final class ReceiverCoordinator {
         return stripped
     }
 
+    /// Apple recognition hears one language at a time, so Auto uses the app language there.
     private var effectiveSpeechLanguageCode: String {
-        languageCode == "auto" ? "en-US" : languageCode
+        languageCode == "auto" ? appAnswerLanguageCode : languageCode
+    }
+
+    /// Doubao: no language in Auto, so Chinese and English are recognized together.
+    private var volcanoSpeechLanguageCode: String {
+        languageCode == "auto" ? "" : languageCode
     }
 
     // MARK: - ASR Hot Words

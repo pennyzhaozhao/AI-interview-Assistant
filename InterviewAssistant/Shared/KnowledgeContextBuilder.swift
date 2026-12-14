@@ -21,6 +21,141 @@ enum KnowledgeContextBuilder {
         """
     }
 
+    // MARK: Interviewer language requests
+
+    /// A language the interviewer asked the candidate to answer in. `persistent` is true for
+    /// "from now on / let's switch to …", which keeps the language for the following questions too.
+    struct AnswerLanguageRequest: Equatable {
+        let languageCode: String
+        let persistent: Bool
+    }
+
+    private static let requestEnglishZh = try! NSRegularExpression(
+        pattern: #"(用|拿|说|讲|换成|换到|切换到|切换成|切到|改用|改成|转成|转到)\s*(一下|一段)?\s*(英文|英语)(?!\S{0,4}过)|(英文|英语)\s*(的)?\s*(自我介绍|介绍|回答|作答|回复|来答|来说|来讲|描述|讲讲|说说|聊)"#)
+    private static let requestChineseZh = try! NSRegularExpression(
+        pattern: #"(用|拿|说|讲|换成|换到|换回|切换到|切换成|切换回|切到|切回|改用|改成|改回|转成|转到|转回)\s*(一下|一段)?\s*(中文|汉语|普通话)(?!\S{0,4}过)|(中文|汉语|普通话)\s*(的)?\s*(自我介绍|介绍|回答|作答|回复|来答|来说|来讲|描述|讲讲|说说|聊)"#)
+    private static let requestEnglishEn = try! NSRegularExpression(
+        pattern: #"\b(in english|(switch|change|move|go)( back)? (over )?to english|use english|english,? please)\b"#,
+        options: .caseInsensitive)
+    private static let requestChineseEn = try! NSRegularExpression(
+        pattern: #"\b(in (chinese|mandarin)|(switch|change|move|go)( back)? (over )?to (chinese|mandarin)|use (chinese|mandarin)|(chinese|mandarin),? please)\b"#,
+        options: .caseInsensitive)
+    private static let persistentSwitch = try! NSRegularExpression(
+        pattern: #"接下来|后面|之后|以后|从现在|从这里|剩下|全程|一直|都用|切换|换成|换到|换回|改用|切到|切回|from now on|for the rest|going forward|let'?s (switch|change|move|go|continue|keep)|\bswitch|\bcontinue in\b"#,
+        options: .caseInsensitive)
+
+    private static func matches(_ regex: NSRegularExpression, _ text: String) -> Bool {
+        regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+
+    /// Finds an explicit interviewer request to answer in English or Chinese, such as "用英文做个自我介绍",
+    /// "接下来我们用英文聊" or "Can you answer that in Chinese?". Returns nil when there is none (or both
+    /// languages are mentioned), so the configured interviewer language applies.
+    /// The Windows app has the same rules (InterviewPromptBuilder.DetectRequestedAnswerLanguage).
+    static func requestedAnswerLanguage(in question: String) -> AnswerLanguageRequest? {
+        let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        let english = matches(requestEnglishZh, text) || matches(requestEnglishEn, text)
+        let chinese = matches(requestChineseZh, text) || matches(requestChineseEn, text)
+        guard english != chinese else { return nil }
+        return AnswerLanguageRequest(languageCode: english ? "en-US" : "zh-CN", persistent: matches(persistentSwitch, text))
+    }
+
+    /// The answer language code for "follow the interviewer" (Settings › Interviewer Language › Auto).
+    static let autoAnswerLanguage = "auto"
+
+    private static let hanCharacter = try! NSRegularExpression(pattern: #"[\x{3400}-\x{4DBF}\x{4E00}-\x{9FFF}]"#)
+    private static let latinWord = try! NSRegularExpression(pattern: #"[A-Za-z]+(?:'[A-Za-z]+)?"#)
+
+    /// The language the interviewer is speaking in this text: "zh-CN", "en-US", or nil when it is too short to
+    /// tell (such as "OK" or "Why?"). Chinese with English technical terms ("讲一下你的 React 项目") is Chinese;
+    /// English with a Chinese name ("Tell me about your time at 腾讯") is English.
+    /// The Windows app has the same rules (InterviewPromptBuilder.DetectSpokenLanguage).
+    static func spokenLanguage(of text: String) -> String? {
+        let range = NSRange(text.startIndex..., in: text)
+        let han = hanCharacter.numberOfMatches(in: text, range: range)
+        let words = latinWord.numberOfMatches(in: text, range: range)
+        if han >= 2, han >= words { return "zh-CN" }
+        if words >= 3, words > han { return "en-US" }
+        return nil
+    }
+
+    /// The language of one answer and why it was chosen.
+    struct ResolvedAnswerLanguage: Equatable {
+        let languageCode: String
+        let explicitlyRequested: Bool
+        let followsInterviewer: Bool
+    }
+
+    /// Per-interview language state: a language the interviewer switched to for the rest of the interview,
+    /// and in Auto mode the language of the last question whose language was clear.
+    struct AnswerLanguageState: Equatable {
+        var sessionOverride: String?
+        var lastSpokenLanguage: String?
+    }
+
+    /// The answer language for one question: an explicit request in the question wins, then a language the
+    /// interviewer switched to earlier, then the configured language. With `configured` = `autoAnswerLanguage`
+    /// the configured language is the one the interviewer is speaking; a question too short to tell keeps the
+    /// previous question's language, or `fallback`. Pass `updateState: false` for screenshot text, which never
+    /// switches the interview's language.
+    static func resolveAnswerLanguage(
+        configured: String,
+        question: String,
+        state: inout AnswerLanguageState,
+        fallback: String,
+        updateState: Bool = true
+    ) -> ResolvedAnswerLanguage {
+        let follows = configured == autoAnswerLanguage
+        var base = configured
+        if follows {
+            let spoken = spokenLanguage(of: question)
+            base = spoken ?? state.lastSpokenLanguage ?? fallback
+            if let spoken, updateState { state.lastSpokenLanguage = spoken }
+        }
+        if let request = requestedAnswerLanguage(in: question) {
+            if request.persistent, updateState {
+                state.sessionOverride = request.languageCode == base ? nil : request.languageCode
+            }
+            return ResolvedAnswerLanguage(languageCode: request.languageCode, explicitlyRequested: true, followsInterviewer: follows)
+        }
+        if let sticky = state.sessionOverride {
+            return ResolvedAnswerLanguage(languageCode: sticky, explicitlyRequested: true, followsInterviewer: follows)
+        }
+        return ResolvedAnswerLanguage(languageCode: base, explicitlyRequested: false, followsInterviewer: follows)
+    }
+
+    static func outputLanguageMandate(_ language: ResolvedAnswerLanguage) -> String {
+        outputLanguageMandate(
+            answerLanguage: language.languageCode,
+            explicitlyRequested: language.explicitlyRequested,
+            followsInterviewer: language.followsInterviewer
+        )
+    }
+
+    /// The final output-language rule appended to every live answer prompt. Without an explicit request it
+    /// still lets the model follow a request the detector missed, instead of forcing the configured language.
+    static func outputLanguageMandate(answerLanguage: String, explicitlyRequested: Bool = false, followsInterviewer: Bool = false) -> String {
+        let chinese = answerLanguage == "zh-CN"
+        if followsInterviewer, !explicitlyRequested {
+            return chinese
+                ? "\n\nOUTPUT LANGUAGE (MANDATORY): Answer in the language the interviewer is speaking, which is Chinese for this question. Use Simplified Chinese for the entire answer; technical terms and product names may keep their usual English form."
+                    + " Only exception: if the interviewer explicitly asks the candidate to answer in another language, answer in that language."
+                : "\n\nOUTPUT LANGUAGE (MANDATORY): Answer in the language the interviewer is speaking, which is English for this question. Use English for the entire answer, even if the candidate's background material is in Chinese."
+                    + " Only exception: if the interviewer explicitly asks the candidate to answer in another language, answer in that language."
+        }
+        if explicitlyRequested {
+            return chinese
+                ? "\n\nOUTPUT LANGUAGE (MANDATORY): The interviewer asked the candidate to answer in Chinese. Use Simplified Chinese for the entire answer."
+                : "\n\nOUTPUT LANGUAGE (MANDATORY): The interviewer asked the candidate to answer in English. Use English for the entire answer, even if the question itself was asked in Chinese."
+        }
+        return chinese
+            ? "\n\nOUTPUT LANGUAGE (MANDATORY): Use Simplified Chinese for the entire answer. The captured question may be in English, but the answer must still be Chinese."
+                + " Only exception: if the interviewer explicitly asks the candidate to answer in another language (for example \"用英文做个自我介绍\" or \"please answer in English\"), answer in that language."
+            : "\n\nOUTPUT LANGUAGE (MANDATORY): Use English for the entire answer."
+                + " Only exception: if the interviewer explicitly asks the candidate to answer in another language (for example \"please answer in Chinese\" or \"用中文说一下\"), answer in that language."
+    }
+
     static func isAlgorithmQuestion(_ rawText: String) -> Bool {
         let lower = rawText.lowercased()
         return [
