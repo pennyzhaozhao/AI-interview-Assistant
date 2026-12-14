@@ -27,9 +27,72 @@ public static class InterviewPromptBuilder
 
     public static bool IsChinese(string answerLanguageCode) => answerLanguageCode == "zh-CN";
 
-    public static string OutputLanguageMandate(string answerLanguageCode) => IsChinese(answerLanguageCode)
-        ? "\n\nOUTPUT LANGUAGE (MANDATORY): Use Simplified Chinese for the entire answer. The captured question may be in English, but the answer must still be Chinese."
-        : "\n\nOUTPUT LANGUAGE (MANDATORY): Use English for the entire answer.";
+    /// <param name="explicitlyRequested">True when the interviewer asked for this language (see
+    /// <see cref="DetectRequestedAnswerLanguage"/>); the default-language exception is then not needed.</param>
+    public static string OutputLanguageMandate(string answerLanguageCode, bool explicitlyRequested = false)
+    {
+        if (explicitlyRequested)
+            return IsChinese(answerLanguageCode)
+                ? "\n\nOUTPUT LANGUAGE (MANDATORY): The interviewer asked the candidate to answer in Chinese. Use Simplified Chinese for the entire answer."
+                : "\n\nOUTPUT LANGUAGE (MANDATORY): The interviewer asked the candidate to answer in English. Use English for the entire answer, even if the question itself was asked in Chinese.";
+        return IsChinese(answerLanguageCode)
+            ? "\n\nOUTPUT LANGUAGE (MANDATORY): Use Simplified Chinese for the entire answer. The captured question may be in English, but the answer must still be Chinese."
+              + " Only exception: if the interviewer explicitly asks the candidate to answer in another language (for example \"用英文做个自我介绍\" or \"please answer in English\"), answer in that language."
+            : "\n\nOUTPUT LANGUAGE (MANDATORY): Use English for the entire answer."
+              + " Only exception: if the interviewer explicitly asks the candidate to answer in another language (for example \"please answer in Chinese\" or \"用中文说一下\"), answer in that language.";
+    }
+
+    // ───────────────────────── interviewer language requests ─────────────────────────
+
+    /// <summary>A language the interviewer asked the candidate to answer in. <c>Persistent</c> is true for
+    /// "from now on / let's switch to …", which keeps the language for the following questions too.</summary>
+    public readonly record struct AnswerLanguageRequest(string LanguageCode, bool Persistent);
+
+    private static readonly System.Text.RegularExpressions.Regex RequestEnglishZh = new(
+        @"(用|拿|说|讲|换成|换到|切换到|切换成|切到|改用|改成|转成|转到)\s*(一下|一段)?\s*(英文|英语)(?!\S{0,4}过)|(英文|英语)\s*(的)?\s*(自我介绍|介绍|回答|作答|回复|来答|来说|来讲|描述|讲讲|说说|聊)",
+        System.Text.RegularExpressions.RegexOptions.Compiled);
+    private static readonly System.Text.RegularExpressions.Regex RequestChineseZh = new(
+        @"(用|拿|说|讲|换成|换到|换回|切换到|切换成|切换回|切到|切回|改用|改成|改回|转成|转到|转回)\s*(一下|一段)?\s*(中文|汉语|普通话)(?!\S{0,4}过)|(中文|汉语|普通话)\s*(的)?\s*(自我介绍|介绍|回答|作答|回复|来答|来说|来讲|描述|讲讲|说说|聊)",
+        System.Text.RegularExpressions.RegexOptions.Compiled);
+    private static readonly System.Text.RegularExpressions.Regex RequestEnglishEn = new(
+        @"\b(in english|(switch|change|move|go)( back)? (over )?to english|use english|english,? please)\b",
+        System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    private static readonly System.Text.RegularExpressions.Regex RequestChineseEn = new(
+        @"\b(in (chinese|mandarin)|(switch|change|move|go)( back)? (over )?to (chinese|mandarin)|use (chinese|mandarin)|(chinese|mandarin),? please)\b",
+        System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    private static readonly System.Text.RegularExpressions.Regex PersistentSwitch = new(
+        @"接下来|后面|之后|以后|从现在|从这里|剩下|全程|一直|都用|切换|换成|换到|换回|改用|切到|切回|from now on|for the rest|going forward|let'?s (switch|change|move|go|continue|keep)|\bswitch|\bcontinue in\b",
+        System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// Finds an explicit interviewer request to answer in English or Chinese, such as "用英文做个自我介绍",
+    /// "接下来我们用英文聊" or "Can you answer that in Chinese?". Returns null when there is none (or both
+    /// languages are mentioned), so the configured interviewer language applies.
+    /// </summary>
+    public static AnswerLanguageRequest? DetectRequestedAnswerLanguage(string? question)
+    {
+        if (string.IsNullOrWhiteSpace(question)) return null;
+        var english = RequestEnglishZh.IsMatch(question) || RequestEnglishEn.IsMatch(question);
+        var chinese = RequestChineseZh.IsMatch(question) || RequestChineseEn.IsMatch(question);
+        if (english == chinese) return null;
+        return new AnswerLanguageRequest(english ? "en-US" : "zh-CN", PersistentSwitch.IsMatch(question));
+    }
+
+    /// <summary>
+    /// The answer language for one question: an explicit request in the question wins, then a language the
+    /// interviewer switched to earlier (<paramref name="sessionOverride"/>), then the configured language.
+    /// Updates <paramref name="sessionOverride"/> when the interviewer switches for the rest of the interview.
+    /// </summary>
+    public static (string LanguageCode, bool ExplicitlyRequested) ResolveAnswerLanguage(string configuredCode, string? question, ref string? sessionOverride)
+    {
+        var request = DetectRequestedAnswerLanguage(question);
+        if (request is { } found)
+        {
+            if (found.Persistent) sessionOverride = found.LanguageCode == configuredCode ? null : found.LanguageCode;
+            return (found.LanguageCode, true);
+        }
+        return sessionOverride is { } sticky ? (sticky, true) : (configuredCode, false);
+    }
 
     // ───────────────────────── answer-only mode ─────────────────────────
 
@@ -383,9 +446,9 @@ public static class InterviewPromptBuilder
     }
 
     /// <summary>Instruction for the vision fallback when OCR returns nothing.</summary>
-    public static string BuildScreenshotVisionInstruction(string answerLanguageCode, string codeLanguage) =>
+    public static string BuildScreenshotVisionInstruction(string answerLanguageCode, string codeLanguage, bool explicitlyRequested = false) =>
         BuildQuestionPrompt("(The question is in the attached screenshot. Read it carefully first.)", answerLanguageCode, codeLanguage)
-        + OutputLanguageMandate(answerLanguageCode);
+        + OutputLanguageMandate(answerLanguageCode, explicitlyRequested);
 
     /// <summary>Local common interview answer reference (ReceiverCoordinator.commonQuestionReference).</summary>
     public static string CommonQuestionReference(string question)

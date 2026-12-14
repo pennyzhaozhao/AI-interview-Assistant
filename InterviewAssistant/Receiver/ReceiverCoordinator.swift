@@ -192,6 +192,7 @@ final class ReceiverCoordinator {
         isAwaitingCodeLanguage = false
         isGeneratingCode = false
         pendingCodeRawQuestion = ""
+        answerLanguageOverride = nil
         pendingSpeechQuestion = ""
         pendingSpeechHasStrongQuestionSignal = false
         pendingSpeechSpeaker = .unknown
@@ -822,7 +823,15 @@ final class ReceiverCoordinator {
         }
         guard !trimmed.isEmpty else { return }
         if mode == .director { publishDirectorQuestion(trimmed); return }
-        let answerLanguageCode = configuredAnswerLanguageCode
+        // A request written in the screenshot ("Answer in English") applies to this question only; it never
+        // switches the language for the rest of the interview.
+        var screenshotOverride = answerLanguageOverride
+        let resolvedLanguage = KnowledgeContextBuilder.resolveAnswerLanguage(
+            configured: configuredAnswerLanguageCode,
+            question: trimmed,
+            sessionOverride: &screenshotOverride
+        )
+        let answerLanguageCode = resolvedLanguage.languageCode
         let screenshotData = currentScreenshotPNGData()
         pendingCodeRawQuestion = trimmed
         isAwaitingCodeLanguage = false
@@ -867,6 +876,7 @@ final class ReceiverCoordinator {
             systemPromptOverride: systemPrompt,
             isApproachForPendingCode: false,
             maxTokens: 1800,
+            answerLanguage: resolvedLanguage,
             imagesJPEG: images,
             turnConfigurator: { turn in
                 turn.screenshotData = screenshotData
@@ -940,6 +950,7 @@ final class ReceiverCoordinator {
         systemPromptOverride: String? = nil,
         isApproachForPendingCode: Bool = false,
         maxTokens: Int = 500,
+        answerLanguage: (languageCode: String, explicitlyRequested: Bool)? = nil,
         onProgress: ((String) -> Void)? = nil,
         onComplete: (() -> Void)? = nil,
         imagesJPEG: [Data] = [],
@@ -971,10 +982,16 @@ final class ReceiverCoordinator {
             // Per-knowledge-base custom instructions (the user's own answer preferences).
             prompt += KnowledgeFormatter.instructionsBlock(knowledgeBases, activeIDs: session.activeKBIds)
             prompt += candidateAnswerContextPromptBlock()
-            let answerLanguageCode = configuredAnswerLanguageCode
-            prompt += answerLanguageCode == "zh-CN"
-                ? "\n\nOUTPUT LANGUAGE (MANDATORY): Use Simplified Chinese for the entire answer. The captured question may be in English, but the answer must still be Chinese."
-                : "\n\nOUTPUT LANGUAGE (MANDATORY): Use English for the entire answer."
+            // An explicit interviewer request ("用英文做个自我介绍", "接下来用英文") overrides the configured language.
+            let resolvedLanguage = answerLanguage ?? KnowledgeContextBuilder.resolveAnswerLanguage(
+                configured: configuredAnswerLanguageCode,
+                question: visibleQuestion,
+                sessionOverride: &answerLanguageOverride
+            )
+            prompt += KnowledgeContextBuilder.outputLanguageMandate(
+                answerLanguage: resolvedLanguage.languageCode,
+                explicitlyRequested: resolvedLanguage.explicitlyRequested
+            )
             if systemPromptOverride == nil {
                 // The candidate's own prepared answers outrank the generic templates below.
                 let reference = preparedAnswers.isEmpty ? commonQuestionReference(for: cleanQuestion) : ""
@@ -1048,6 +1065,9 @@ final class ReceiverCoordinator {
             lastUpdatedAt = .now
         }
     }
+
+    /// A language the interviewer switched to for the rest of the interview ("接下来用英文"), or nil.
+    @ObservationIgnored private var answerLanguageOverride: String?
 
     private var configuredAnswerLanguageCode: String {
         let appLanguage = AppLanguage.current

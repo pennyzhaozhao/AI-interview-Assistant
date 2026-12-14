@@ -26,6 +26,8 @@ public partial class PrompterWindow : Window
     private const double MessageFontSize = 15;
     private readonly AppDataStore _store = AppServices.Current.DataStore;
     private readonly InterviewSessionModel _session;
+    /// <summary>A language the interviewer switched to for the rest of the interview ("接下来用英文"), or null.</summary>
+    private string? _answerLanguageOverride;
     private readonly SpeechRecognitionService _speechRecognition = new();
     private readonly SpeechRecognitionService _candidateContextRecognition = new();
     private readonly SemaphoreSlim _speechSubmissionGate = new(1, 1);
@@ -574,7 +576,11 @@ public partial class PrompterWindow : Window
     private async Task<(string System, string User, int MaxTokens)> BuildPromptsAsync(string question, bool fromScreenshot, CancellationToken cancellationToken)
     {
         var data = _store.Data;
-        var language = AnswerLanguageCode();
+        // An explicit interviewer request ("用英文做个自我介绍") overrides the configured language.
+        // Only the interviewer's spoken words can switch the language for the rest of the interview, not screenshot text.
+        var languageOverride = _answerLanguageOverride;
+        var (language, languageRequested) = InterviewPromptBuilder.ResolveAnswerLanguage(AnswerLanguageCode(), question, ref languageOverride);
+        if (!fromScreenshot) _answerLanguageOverride = languageOverride;
         var context = InterviewPromptBuilder.BuildCandidateContext(_session, data.Workspace);
         // "Answer only (no explanation)" from the interview options. BuildCandidateContext prefers the
         // workspace job description, so the choice is read from the session itself.
@@ -615,7 +621,7 @@ public partial class PrompterWindow : Window
         }
         system = InterviewPromptBuilder.AppendCustomInstructions(system, data.KnowledgeBases, activeIds);
         system += CandidateAnswerContextPromptBlock();
-        system += InterviewPromptBuilder.OutputLanguageMandate(language);
+        system += InterviewPromptBuilder.OutputLanguageMandate(language, languageRequested);
         // Prepared answers outrank the generic templates and go last so they take precedence over the
         // answer-length guidance; leave room for a long prepared answer.
         if (!fromScreenshot && preparedAnswers.Count == 0) system = InterviewPromptBuilder.AppendCommonReference(system, question);

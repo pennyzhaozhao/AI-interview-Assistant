@@ -131,6 +131,33 @@ final class SpeechProtectionTests: XCTestCase {
         }
     }
 
+    func testInterviewerLanguageRequestIsDetected() {
+        XCTAssertEqual(KnowledgeContextBuilder.requestedAnswerLanguage(in: "请用英文做个自我介绍")?.languageCode, "en-US")
+        XCTAssertEqual(KnowledgeContextBuilder.requestedAnswerLanguage(in: "来一段英文自我介绍吧")?.languageCode, "en-US")
+        XCTAssertEqual(KnowledgeContextBuilder.requestedAnswerLanguage(in: "Could you introduce yourself in English?")?.languageCode, "en-US")
+        XCTAssertEqual(KnowledgeContextBuilder.requestedAnswerLanguage(in: "Can you answer that in Chinese?")?.languageCode, "zh-CN")
+        XCTAssertNil(KnowledgeContextBuilder.requestedAnswerLanguage(in: "请做个自我介绍"))
+        XCTAssertNil(KnowledgeContextBuilder.requestedAnswerLanguage(in: "你用英文写过论文吗"))
+        XCTAssertNil(KnowledgeContextBuilder.requestedAnswerLanguage(in: "你的英语水平怎么样"))
+    }
+
+    func testInterviewerLanguageSwitchSticksUntilSwitchedBack() {
+        var sticky: String?
+        var resolved = KnowledgeContextBuilder.resolveAnswerLanguage(configured: "zh-CN", question: "请用英文做个自我介绍", sessionOverride: &sticky)
+        XCTAssertEqual(resolved.languageCode, "en-US")
+        XCTAssertNil(sticky)
+        resolved = KnowledgeContextBuilder.resolveAnswerLanguage(configured: "zh-CN", question: "接下来我们用英文聊吧", sessionOverride: &sticky)
+        XCTAssertEqual(sticky, "en-US")
+        resolved = KnowledgeContextBuilder.resolveAnswerLanguage(configured: "zh-CN", question: "说说你最有挑战的项目", sessionOverride: &sticky)
+        XCTAssertEqual(resolved.languageCode, "en-US")
+        resolved = KnowledgeContextBuilder.resolveAnswerLanguage(configured: "zh-CN", question: "好，我们切回中文", sessionOverride: &sticky)
+        XCTAssertEqual(resolved.languageCode, "zh-CN")
+        XCTAssertNil(sticky)
+        let mandate = KnowledgeContextBuilder.outputLanguageMandate(answerLanguage: "en-US", explicitlyRequested: true)
+        XCTAssertFalse(mandate.contains("must still be Chinese"))
+        XCTAssertTrue(KnowledgeContextBuilder.outputLanguageMandate(answerLanguage: "zh-CN").contains("Only exception"))
+    }
+
     func testScreenshotMultipleChoiceDetection() {
         XCTAssertTrue(KnowledgeContextBuilder.isMultipleChoiceQuestion("A. Linux\nB. Windows\nC. macOS"))
         XCTAssertTrue(KnowledgeContextBuilder.isMultipleChoiceQuestion("(A) 1 (B) 2 (C) 3"))
