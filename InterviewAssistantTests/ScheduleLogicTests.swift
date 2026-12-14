@@ -92,6 +92,35 @@ final class ScheduleLogicTests: XCTestCase {
         XCTAssertFalse(prompt.contains(String(repeating: "a", count: 1501)))
     }
 
+    func testJomiPastedTextSplitsIntoRequestAndContent() {
+        let colon = JomiPhase3.splitKnowledgeText("加到 Java 知识库：Q: HashMap 的原理？\nA: 数组加链表")
+        XCTAssertEqual(colon.request, "加到 Java 知识库")
+        XCTAssertEqual(colon.content, "Q: HashMap 的原理？\nA: 数组加链表")
+        XCTAssertEqual(JomiPhase3.splitKnowledgeText("帮我把 https://github.com/a/b 加到项目知识库").content, "https://github.com/a/b")
+        XCTAssertFalse(JomiPhase3.hasKnowledgeContent(JomiPhase3.splitKnowledgeText("帮我加到知识库").content))
+    }
+
+    func testJomiKnowledgeBaseNamesMatchExistingThenNew() {
+        let bases = [JomiKnowledgeSummary(id: "1", name: "Java", description: ""), JomiKnowledgeSummary(id: "2", name: "Java 后端", description: "")]
+        XCTAssertEqual(JomiPhase3.matchKnowledgeBase("加到 Java 后端知识库", knowledgeBases: bases), JomiKnowledgeTarget(id: "2", newName: nil))
+        XCTAssertEqual(JomiPhase3.matchKnowledgeBase("帮我存到「字节面试」知识库", knowledgeBases: bases), JomiKnowledgeTarget(id: nil, newName: "字节面试"))
+        XCTAssertNil(JomiPhase3.matchKnowledgeBase("加到我的知识库", knowledgeBases: bases))
+    }
+
+    func testJomiSettingActionsParse() {
+        XCTAssertEqual(JomiAgent.parseSettingAction("set_setting:capture:on")?.key, "capture")
+        XCTAssertEqual(JomiAgent.parseSettingAction("set_setting:capture:on")?.value, "on")
+        XCTAssertNil(JomiAgent.parseSettingAction("open_page:schedule"))
+    }
+
+    func testJomiCoachPromptCarriesNamesAndSkillsOnly() {
+        let prompt = JomiPhase3.coachUserPrompt(JomiCoachInput(question: "该准备什么", company: "字节跳动", role: "后端", round: "一面",
+            jobDescription: String(repeating: "J", count: 9000), companyInfo: "",
+            knowledgeBases: [JomiCoachKnowledge(name: "Java", description: "", skills: ["Redis"])]))
+        XCTAssertTrue(prompt.contains("Redis"))
+        XCTAssertFalse(prompt.contains(String(repeating: "J", count: 6001)))
+    }
+
     func testJomiWriteToolsAlwaysRequireConfirmation() {
         XCTAssertTrue(JomiPhase3.requiresConfirmation("create_interview"))
         XCTAssertTrue(JomiPhase3.requiresConfirmation("import_files"))

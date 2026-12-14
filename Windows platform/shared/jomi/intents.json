@@ -1,16 +1,39 @@
 {
   "version": 1,
   "howWords": ["怎么", "如何", "在哪", "哪里", "为什么", "怎样", "是什么", "什么是", "how ", "where ", "why ", "what is", "what's", "which "],
+  "settingWords": {
+    "note": "A setting request with question words and no command words only asks for the current state. The longest matching value word decides the wanted value.",
+    "question": ["吗", "么", "会不会", "是不是", "能不能看", "有没有", "?", "？", "will ", "can ", "does ", "is it", "are they", "do they"],
+    "command": ["帮我", "请", "给我", "设置成", "设成", "设为", "改成", "改为", "切换", "切成", "换成", "开启", "打开", "关闭", "关掉", "取消", "我要", "我想", "help me", "please", "turn ", "switch", "set ", "make ", "change ", "i want"]
+  },
   "intents": [
     { "id": "greeting", "exact": true, "patterns": ["你好", "您好", "嗨", "哈喽", "在吗", "jomi", "hi", "hello", "hey"] },
     { "id": "thanks", "exact": true, "patterns": ["谢谢", "多谢", "感谢", "好的", "好", "ok", "okay", "thanks", "thank you", "thx"] },
     { "id": "feedback_status", "patterns": ["追踪码", "反馈进度", "反馈状态", "反馈有回复", "反馈处理", "feedback status", "tracking code", "my feedback"], "codePattern": "\\b[A-Fa-f0-9]{10}\\b" },
     { "id": "error_explain", "patterns": ["刚才", "出了什么问题", "什么错误", "红点", "what went wrong", "what happened", "red dot", "that error"], "requiresUnreadError": true },
     { "id": "feedback", "patterns": ["反馈", "提交bug", "报bug", "报个bug", "上报", "提个建议", "我有个建议", "希望能", "能不能加", "想要一个功能", "bug", "report a bug", "feature request", "i have a suggestion", "i wish", "please add"], "skipWhenHowQuestion": true },
+    { "id": "setting_jomi", "setting": "jomi", "patterns": ["离线模式", "在线模式", "ai模式", "ai 模式", "离线帮助模式", "jomi模式", "jomi 模式", "offline mode", "online mode", "ai mode"],
+      "values": { "online": ["在线", "ai", "online", "联网"], "offline": ["离线", "offline", "不用ai", "不用 ai", "不联网"] } },
+    { "id": "setting_capture", "setting": "capture", "patterns": ["共享屏幕", "屏幕共享", "分享屏幕", "录屏软件", "录屏时", "录屏的时候", "防录屏", "防截屏", "提示板隐藏", "隐藏提示板", "提示板会被", "看到提示板", "看得到提示板", "看见提示板", "面试官看到", "面试官看得到", "面试官能看到", "screen share", "screen sharing", "share my screen", "share the screen", "hide the prompt board", "hide the prompter", "prompt board visible", "hidden from capture", "can the interviewer see"],
+      "values": {
+        "on": ["隐藏", "不让", "看不到", "看不见", "不被", "不想被", "防", "不让对方看到", "不让面试官看到", "不被看到", "hide", "hidden", "invisible", "can't see", "cannot see"],
+        "off": ["取消隐藏", "不要隐藏", "不隐藏", "关闭隐藏", "关掉隐藏", "显示出来", "让对方看到", "让面试官看到", "可以被看到", "unhide", "stop hiding", "don't hide", "do not hide", "make it visible", "show it"]
+      } },
+    { "id": "setting_dock", "setting": "dock", "patterns": ["任务栏", "程序坞", "dock", "taskbar"],
+      "values": {
+        "on": ["隐藏", "不显示", "藏起来", "hide", "hidden"],
+        "off": ["不隐藏", "取消隐藏", "不要隐藏", "显示", "保留", "show", "keep", "don't hide", "do not hide", "unhide"]
+      } },
+    { "id": "setting_theme", "setting": "theme", "patterns": ["深色模式", "浅色模式", "暗色模式", "亮色模式", "暗黑模式", "夜间模式", "日间模式", "深色主题", "浅色主题", "黑色主题", "白色主题", "主题", "外观", "dark mode", "light mode", "dark theme", "light theme", "theme", "appearance"],
+      "values": { "dark": ["深色", "暗色", "暗黑", "黑色", "夜间", "dark", "black"], "light": ["浅色", "亮色", "白色", "日间", "light", "white"] } },
+    { "id": "setting_language", "setting": "language", "patterns": ["界面语言", "软件语言", "app语言", "app 语言", "显示语言", "切换成英文", "切换到英文", "切成英文", "换成英文", "改成英文", "英文界面", "切换成中文", "切换到中文", "切成中文", "换成中文", "改成中文", "中文界面", "switch to english", "switch to chinese", "change to english", "change to chinese", "change the language", "interface language", "app language", "display language"],
+      "values": { "zh": ["中文", "汉语", "chinese"], "en": ["英文", "英语", "english"] } },
+    { "id": "kb_add_text", "skipWhenHowQuestion": true, "codePattern": "(?:加|添加|加入|存|保存|放|记|录入)(?:到|进|入|在)[^\\n：:]{0,30}知识库|(?i:\\b(?:add|save|put)\\b[^\\n:]{0,60}\\bknowledge base)", "patterns": ["加到知识库", "添加到知识库", "加入知识库", "加进知识库", "存到知识库", "存进知识库", "保存到知识库", "放到知识库", "放进知识库", "记到知识库", "录入知识库", "到知识库", "进知识库", "知识库里加", "知识库里添加", "知识库里面加", "to my knowledge base", "to the knowledge base", "to knowledge base", "into my knowledge base", "into the knowledge base", "in my knowledge base"] },
     { "id": "schedule_list", "patterns": ["接下来", "有什么面试", "有哪些面试", "面试安排", "下一场", "最近的面试", "upcoming interview", "next interview", "my interviews"] },
+    { "id": "ai_coach", "needsAI": true, "patterns": ["需要准备什么", "该准备什么", "要准备什么", "准备些什么", "准备哪些", "怎么准备这场", "这场面试怎么准备", "面试技巧", "面试建议", "给我一些建议", "给点建议", "有什么建议", "突出什么", "重点准备", "会问什么", "可能会问", "what should i prepare", "interview tips", "tips for this", "what to highlight", "what will they ask", "advice for this interview", "how should i prepare for this"], "fallbackActions": ["open_page:interview"] },
     { "id": "prepare", "patterns": ["帮我准备", "准备一下", "开始准备", "help me prepare", "prepare for"], "skipWhenHowQuestion": true },
     { "id": "ai_import", "needsAI": true, "patterns": ["帮我整理资料", "帮我整理", "帮我导入", "帮我建知识库", "organize my files", "import these for me"], "fallbackActions": ["open_page:knowledge"] },
-    { "id": "ai_add_interview", "needsAI": true, "patterns": ["帮我添加面试", "帮我加一场", "帮我记一下", "这是面试邀请", "面试邀请", "职位描述", "岗位描述", "add this interview", "here is an interview invitation", "job description"], "fallbackActions": ["open_page:schedule"] },
+    { "id": "ai_add_interview", "needsAI": true, "patterns": ["帮我添加面试", "帮我加一场", "帮我记一下", "这是面试邀请", "面试邀请", "职位描述", "岗位描述", "有个面试", "有一个面试", "有一场面试", "有场面试", "约了面试", "约了一场面试", "收到面试", "add this interview", "here is an interview invitation", "job description", "i have an interview", "i've got an interview", "got an interview"], "fallbackActions": ["open_page:schedule"] },
     { "id": "ai_company_info", "needsAI": true, "patterns": ["公司介绍", "研究这家公司", "了解这家公司", "company research", "company information"], "fallbackActions": ["open_page:interview"] }
   ]
 }

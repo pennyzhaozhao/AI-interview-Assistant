@@ -55,10 +55,13 @@ public sealed class ScreenshotPromptTests
     }
 
     [Theory]
-    [InlineData("答案：B. 快速排序\n解析：快速排序平均 O(nlogn)。", "答案：B. 快速排序")]
-    [InlineData("Answer: B\n**Explanation:** because", "Answer: B")]
-    [InlineData("答案：B", "答案：B")]
+    // Answer-only mode shows just the option label: no "答案：" / "Answer:" and no option text.
+    [InlineData("答案：B. 快速排序\n解析：快速排序平均 O(nlogn)。", "B")]
+    [InlineData("Answer: B\n**Explanation:** because", "B")]
+    [InlineData("答案：B", "B")]
+    [InlineData("B. 快速排序", "B")]
+    [InlineData("答案：O(nlogn)", "O(nlogn)")]
     [InlineData("```python\n# Reason: two pointers\nx = 1\n```", "```python\n# Reason: two pointers\nx = 1\n```")]
-    public void Answer_only_mode_strips_a_stray_explanation(string raw, string expected) =>
+    public void Answer_only_mode_shows_only_the_answer(string raw, string expected) =>
         Assert.Equal(expected, InterviewPromptBuilder.DisplayableAnswer(raw, "python", answerOnly: true));
 }

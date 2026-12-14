@@ -3,7 +3,9 @@ import Observation
 import SwiftData
 
 /// App-wide Jomi state: the bundled help/spec files, the unread error (red dot), the chat and whether
-/// an interview is running (Jomi hides). Offline only: nothing here is sent to a model.
+/// an interview is running (Jomi hides). Offline mode answers from local help only; online mode (a configured model
+/// and the user's choice) also drafts interviews, sorts knowledge and gives interview advice. Every change to the
+/// user's data or settings happens only from a card or button the user clicked.
 @MainActor
 @Observable
 final class JomiCenter {
@@ -40,8 +42,14 @@ final class JomiCenter {
     /// The interview the chat is about (string UUID), nil for none.
     private(set) var linkedInterviewID: String?
     @ObservationIgnored private var linkInitialized = false
-    /// Whether an AI model is configured (only changes the header label in this version).
+    /// Whether an AI model is configured (set by the overlay from the API settings).
     var hasAI = false
+    /// The user switched Jomi to offline: no AI calls even when a model is configured.
+    var offline = UserDefaults.standard.bool(forKey: "jomi_offline") {
+        didSet { UserDefaults.standard.set(offline, forKey: "jomi_offline") }
+    }
+    /// Online mode: a model is configured and Jomi is not switched to offline.
+    var isOnline: Bool { hasAI && !offline }
     /// Bumped whenever a message is added, so the view can scroll to the bottom.
     private(set) var scrollToken = 0
 
@@ -209,6 +217,14 @@ final class JomiCenter {
         isThinking = true
         Task {
             let intent = agent.bundle.intents.route(clean, hasUnreadError: context.unreadErrorCode != nil)
+            if intent.id == "kb_add_text", let modelContext {
+                await draftKnowledgeText(clean, context: context, modelContext: modelContext)
+                return
+            }
+            if context.hasAI, intent.id == "ai_coach", let modelContext {
+                await coach(clean, context: context, modelContext: modelContext)
+                return
+            }
             if context.hasAI, intent.id == "ai_add_interview", let modelContext {
                 await draftInterview(clean, context: context, modelContext: modelContext)
                 return
@@ -268,6 +284,179 @@ final class JomiCenter {
         isThinking = false
     }
 
+    // MARK: - Online / offline and settings
+
+    /// Switches Jomi online or offline (header label, or a button Jomi offered).
+    func setMode(_ value: String) {
+        guard let agent else { return }
+        if value == "online", !hasAI {
+            addJomi(JomiMessage(text: t("mode.needsAPI"), actions: ["open_settings:api"]))
+            return
+        }
+        offline = value == "offline"
+        addJomi(agent.settingApplied("jomi", isOnline ? "online" : "offline", settingsContext()))
+    }
+
+    /// Current values of the settings Jomi may change. Defaults match the Settings page's @AppStorage defaults.
+    func currentSettings() -> [String: String] {
+        let defaults = UserDefaults.standard
+        let capture = defaults.object(forKey: AppPreferenceKey.hiddenFromScreenCapture) as? Bool ?? true
+        return [
+            "jomi": isOnline ? "online" : "offline",
+            "capture": capture ? "on" : "off",
+            "dock": defaults.bool(forKey: AppPreferenceKey.hideDockIcon) ? "on" : "off",
+            "theme": AppThemeMode.current == .light ? "light" : "dark",
+            "language": chinese ? "zh" : "en",
+        ]
+    }
+
+    /// Enough context for setting replies (language, platform, current values).
+    private func settingsContext() -> JomiContext {
+        var context = JomiContext()
+        context.chinese = chinese
+        context.hasAI = isOnline
+        context.aiConfigured = hasAI
+        context.platform = "macos"
+        context.settings = currentSettings()
+        return context
+    }
+
+    /// A setting the user confirmed with a button. The Settings page reads the same UserDefaults keys (@AppStorage).
+    private func applySetting(_ key: String, _ value: String) {
+        guard let agent, agent.isValidSetting(key, value) else { return }
+        let defaults = UserDefaults.standard
+        switch key {
+        case "jomi":
+            setMode(value)
+            return
+        case "capture":
+            defaults.set(value == "on", forKey: AppPreferenceKey.hiddenFromScreenCapture)
+        case "dock":
+            defaults.set(value == "on", forKey: AppPreferenceKey.hideDockIcon)
+        case "theme":
+            defaults.set(value == "light" ? AppThemeMode.light.rawValue : AppThemeMode.dark.rawValue, forKey: AppPreferenceKey.themeMode)
+        case "language":
+            defaults.set(value == "zh" ? AppLanguage.chinese.rawValue : AppLanguage.english.rawValue, forKey: AppPreferenceKey.language)
+        default:
+            return
+        }
+        // Read back after the change: a language switch answers in the new language.
+        addJomi(agent.settingApplied(key, value, settingsContext()))
+    }
+
+    // MARK: - Pasted text → knowledge base
+
+    private func draftKnowledgeText(_ text: String, context: JomiContext, modelContext: ModelContext) async {
+        defer { isThinking = false }
+        let split = JomiPhase3.splitKnowledgeText(text)
+        guard JomiPhase3.hasKnowledgeContent(split.content) else {
+            addJomi(JomiMessage(text: t("kbText.empty"), actions: ["open_page:knowledge"]))
+            return
+        }
+        let content = String(split.content.prefix(50_000))
+        let bases = (try? modelContext.fetch(FetchDescriptor<KnowledgeBase>())) ?? []
+        let summaries = bases.map { JomiKnowledgeSummary(id: $0.id.uuidString, name: $0.name, description: $0.desc) }
+        let title = JomiPhase3.knowledgeEntryTitle(content)
+        var target = JomiPhase3.matchKnowledgeBase(split.request, knowledgeBases: summaries)
+        var recommended = false
+        if target == nil, context.hasAI {
+            // Online: let the model pick from the knowledge-base names (it sees the title and the first 1,500 characters).
+            let preview = JomiImportFilePreview(id: "text", fileName: title, excerpt: content)
+            if let raw = try? await AIService.callAIModel(config: AIService.config(from: modelContext),
+                                                          systemPrompt: JomiPhase3.importSystemPrompt(knowledgeBases: summaries),
+                                                          question: JomiPhase3.filePrompt([preview]), maxTokens: 600),
+               let plan = try? JomiPhase3.parseImportPlan(raw, files: [preview], validKnowledgeBaseIDs: Set(summaries.map(\.id))),
+               let assignment = plan.assignments.first {
+                target = JomiKnowledgeTarget(id: assignment.targetKnowledgeBaseID, newName: assignment.newKnowledgeBaseName)
+                recommended = true
+            }
+        }
+        let linkedID = linkedInterviewID.flatMap(UUID.init(uuidString:))
+        let linked = linkedID.flatMap { id in (try? modelContext.fetch(FetchDescriptor<ScheduledInterview>()))?.first { $0.id == id } }
+        if target == nil {
+            let fallback = linked?.knowledgeBaseIds.lazy.compactMap { id in bases.first { $0.id == id } }.first ?? bases.first
+            target = JomiKnowledgeTarget(id: fallback?.id.uuidString, newName: fallback == nil ? "" : nil)
+        }
+        var linkedTitle: String?
+        if let linked { linkedTitle = JomiContextBuilder.title(linked) }
+        addJomi(JomiMessage(text: t("kbText.intro"), card: JomiCard(
+            kind: .kbText, interviewId: linked?.id.uuidString, interviewTitle: linkedTitle,
+            kbTargetId: target?.id, kbNewName: target?.newName ?? "", kbEntryTitle: title, kbEntryContent: content,
+            kbRecommended: recommended, kbBind: linked != nil), mood: JomiMood.listen.rawValue))
+    }
+
+    /// Returns a hint to show on the card, or nil when the text was added.
+    @discardableResult
+    func confirmKnowledgeText(_ messageID: String, modelContext: ModelContext) -> String? {
+        guard let card = messages.first(where: { $0.id == messageID })?.card, card.state == .draft else { return nil }
+        let content = (card.kbEntryContent ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !content.isEmpty else { return t("kbText.empty") }
+        let bases = (try? modelContext.fetch(FetchDescriptor<KnowledgeBase>())) ?? []
+        var base = card.kbTargetId.flatMap(UUID.init(uuidString:)).flatMap { id in bases.first { $0.id == id } }
+        if base == nil {
+            let name = (card.kbNewName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return t("kbText.needName") }
+            base = bases.first { $0.name.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(name) == .orderedSame }
+            if base == nil {
+                let created = KnowledgeBase(name: name, desc: "")
+                modelContext.insert(created)
+                base = created
+            }
+        }
+        guard let base else { return nil }
+        let title = (card.kbEntryTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let entry = KnowledgeEntry(title: title.isEmpty ? JomiPhase3.knowledgeEntryTitle(content) : title,
+                                   content: content, source: "jomi", isEnabled: true, knowledgeBase: base)
+        entry.kindRaw = KnowledgeEntryKind.material
+        modelContext.insert(entry)
+        base.entries.append(entry)
+        base.updatedAt = .now
+        if card.kbBind, let id = card.interviewId.flatMap(UUID.init(uuidString:)),
+           let interview = try? modelContext.fetch(FetchDescriptor<ScheduledInterview>()).first(where: { $0.id == id }),
+           !interview.knowledgeBaseIds.contains(base.id) {
+            interview.knowledgeBaseIds.append(base.id)
+            interview.updatedAt = .now
+        }
+        do {
+            try modelContext.save()
+            updateCard(messageID) { $0.state = .done }
+            addJomi(JomiMessage(text: t("kbText.done", base.name), actions: ["open_page:knowledge"], mood: JomiMood.success.rawValue))
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    // MARK: - Interview advice (online)
+
+    private func coach(_ question: String, context: JomiContext, modelContext: ModelContext) async {
+        defer { isThinking = false }
+        let linkedID = linkedInterviewID.flatMap(UUID.init(uuidString:))
+        let interview = linkedID.flatMap { id in (try? modelContext.fetch(FetchDescriptor<ScheduledInterview>()))?.first { $0.id == id } }
+        // No linked interview: a pasted job description is enough; a short question is not.
+        if interview == nil, question.count < 60 {
+            addJomi(JomiMessage(text: t("coach.needInterview"), actions: ["open_page:schedule"]))
+            return
+        }
+        let all = (try? modelContext.fetch(FetchDescriptor<KnowledgeBase>())) ?? []
+        var bases = interview.map { item in all.filter { item.knowledgeBaseIds.contains($0.id) } } ?? all
+        if bases.isEmpty { bases = all }
+        let input = JomiCoachInput(
+            question: question, company: interview?.company ?? "", role: interview?.role ?? "", round: interview?.round ?? "",
+            jobDescription: interview?.jobDescription ?? question, companyInfo: interview?.companyInfo ?? "",
+            knowledgeBases: bases.map { JomiCoachKnowledge(name: $0.name, description: $0.desc, skills: $0.skills) })
+        do {
+            let raw = try await AIService.callAIModel(config: AIService.config(from: modelContext),
+                                                      systemPrompt: JomiPhase3.coachSystemPrompt(chinese: context.chinese),
+                                                      question: JomiPhase3.coachUserPrompt(input), maxTokens: 1600)
+            let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { throw NSError(domain: "Jomi", code: 3, userInfo: [NSLocalizedDescriptionKey: context.chinese ? "模型没有返回内容" : "The model returned nothing"]) }
+            addJomi(JomiMessage(text: text, source: t("coach.source"), actions: ["open_page:interview"]))
+        } catch {
+            addJomi(JomiMessage(text: t("coach.failed", error.localizedDescription), mood: JomiMood.oops.rawValue))
+        }
+    }
+
     func showArticle(id: String, label: String, _ context: JomiContext) {
         add(.user(label))
         if let message = agent?.article(id: id, context) { addJomi(message) }
@@ -282,6 +471,10 @@ final class JomiCenter {
     }
 
     func run(_ action: String, from message: JomiMessage, _ context: JomiContext) {
+        if let setting = JomiAgent.parseSettingAction(action) {
+            applySetting(setting.key, setting.value)
+            return
+        }
         switch action {
         case "feedback_draft", "feedback_report":
             if let agent { addJomi(agent.feedbackDraft(message.feedbackPrefill ?? "", context)) }
@@ -358,7 +551,9 @@ final class JomiCenter {
             UserDefaults.standard.set(interview.id.uuidString, forKey: AppPreferenceKey.currentScheduledInterviewId)
             followCurrentInterview(interview.id.uuidString)
             updateCard(messageID) { $0.state = .done }
-            addJomi(JomiMessage(text: t("interview.created"), actions: ["open_page:schedule", "open_page:interview"], mood: JomiMood.success.rawValue))
+            addJomi(JomiMessage(text: t("interview.created"), actions: ["open_page:schedule", "open_page:interview"],
+                                suggestions: isOnline ? [JomiSuggestion(label: t("coach.ask"), query: t("coach.ask"))] : [],
+                                mood: JomiMood.success.rawValue))
             if card.calendarSync {
                 let bases = (try? modelContext.fetch(FetchDescriptor<KnowledgeBase>())) ?? []
                 let names = bases.filter { ids.contains($0.id) }.map(\.name)
@@ -588,7 +783,10 @@ enum JomiContextBuilder {
         }
         var context = JomiContext()
         context.chinese = center.chinese
-        context.hasAI = center.hasAI
+        context.hasAI = center.isOnline
+        context.aiConfigured = center.hasAI
+        context.platform = "macos"
+        context.settings = center.currentSettings()
         context.unreadErrorCode = center.unreadErrorCode
         context.unreadErrorDetail = center.unreadErrorDetail
         context.linked = linked

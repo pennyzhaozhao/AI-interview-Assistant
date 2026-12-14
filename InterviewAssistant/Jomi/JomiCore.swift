@@ -270,6 +270,8 @@ struct JomiStrings {
 
     func keys(chinese: Bool) -> [String] { Array((chinese ? zh : en).keys) }
 
+    func has(_ key: String) -> Bool { zh[key] != nil || en[key] != nil }
+
     func get(_ key: String, chinese: Bool, _ args: [String] = []) -> String {
         var value = (chinese ? zh[key] : en[key]) ?? en[key] ?? key
         for (index, arg) in args.enumerated() { value = value.replacingOccurrences(of: "{\(index)}", with: arg) }
@@ -356,6 +358,10 @@ struct JomiIntent: Equatable {
     let id: String
     var code: String? = nil
     var fallbackActions: [String] = []
+    /// For a settings request: the setting key (jomi, capture, dock, theme, language).
+    var setting: String? = nil
+    /// The value the user asked for, or nil when they only asked about it.
+    var value: String? = nil
     static let help = JomiIntent(id: "help")
 }
 
@@ -370,8 +376,11 @@ struct JomiIntentRouter {
         let skipWhenHowQuestion: Bool?
         let needsAI: Bool?
         let fallbackActions: [String]?
+        let setting: String?
+        let values: [String: [String]]?
     }
-    private struct File: Decodable { let howWords: [String]; let intents: [Rule] }
+    private struct SettingWords: Decodable { let question: [String]?; let command: [String]? }
+    private struct File: Decodable { let howWords: [String]; let settingWords: SettingWords?; let intents: [Rule] }
 
     private struct Prepared {
         let rule: Rule
@@ -381,10 +390,15 @@ struct JomiIntentRouter {
 
     private let rules: [Prepared]
     private let howWords: [String]
+    // Kept with their spaces: "will " must not match "willing".
+    private let questionWords: [String]
+    private let commandWords: [String]
 
     init(json: Data) throws {
         let file = try JSONDecoder().decode(File.self, from: json)
         howWords = file.howWords.filter { !$0.isEmpty }
+        questionWords = (file.settingWords?.question ?? []).map { $0.lowercased() }.filter { !$0.isEmpty }
+        commandWords = (file.settingWords?.command ?? []).map { $0.lowercased() }.filter { !$0.isEmpty }
         rules = file.intents.map { rule in
             Prepared(rule: rule,
                      patterns: rule.patterns.map(JomiText.normalize).filter { !$0.isEmpty },
@@ -399,8 +413,24 @@ struct JomiIntentRouter {
         return value
     }
 
+    /// The request part of a message: its first line, up to a colon ("加到 Java 知识库：HashMap 是什么？" → "加到 Java 知识库").
+    static func head(_ text: String) -> String {
+        var head = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let newline = head.firstIndex(where: { $0 == "\n" || $0 == "\r\n" }) { head = String(head[..<newline]) }
+        let characters = Array(head)
+        for index in characters.indices {
+            let character = characters[index]
+            let isURL = index + 2 < characters.count && characters[index + 1] == "/" && characters[index + 2] == "/"
+            if character == "：" || (character == ":" && !isURL) {
+                return index == 0 ? head : String(characters[..<index])
+            }
+        }
+        return head
+    }
+
+    /// "How / where / why" in the request part only: pasted content may well contain "是什么".
     func isHowQuestion(_ text: String) -> Bool {
-        let padded = " " + Self.clean(text) + " "
+        let padded = " " + Self.clean(Self.head(text)) + " "
         return howWords.contains { padded.contains($0) }
     }
 
@@ -421,9 +451,50 @@ struct JomiIntentRouter {
             let matched = code != nil || (rule.exact == true
                 ? item.patterns.contains(clean)
                 : item.patterns.contains { Self.contains(clean, $0) })
-            if matched { return JomiIntent(id: rule.id, code: code, fallbackActions: rule.fallbackActions ?? []) }
+            if matched {
+                return JomiIntent(id: rule.id, code: code, fallbackActions: rule.fallbackActions ?? [],
+                                  setting: rule.setting, value: rule.setting == nil ? nil : wantedValue(rule, text))
+            }
         }
         return .help
+    }
+
+    /// The values a setting can take.
+    func settingValues(_ setting: String) -> [String] {
+        (rules.first { $0.rule.setting == setting }?.rule.values ?? [:]).keys.sorted()
+    }
+
+    /// The value a settings request asks for: the value whose longest word appears in the text ("取消隐藏" beats "隐藏").
+    /// Nil when no value word appears, or when the text is only a question ("共享屏幕会被看到吗？").
+    private func wantedValue(_ rule: Rule, _ text: String) -> String? {
+        guard let values = rule.values, !values.isEmpty else { return nil }
+        let lower = " " + JomiText.normalize(text) + " "
+        let asking = questionWords.contains { lower.contains($0) }
+        let commanding = commandWords.contains { lower.contains($0) }
+        if asking && !commanding { return nil }
+        var best: String?
+        var bestLength = 0
+        for value in values.keys.sorted() {
+            for word in values[value] ?? [] {
+                let clean = JomiText.normalize(word)
+                if !clean.isEmpty, clean.count > bestLength, Self.containsWord(lower, clean) { best = value; bestLength = clean.count }
+            }
+        }
+        return best
+    }
+
+    /// Like `contains`, but only ASCII letters and digits break a word ("ai" matches in "ai模式").
+    private static func containsWord(_ text: String, _ word: String) -> Bool {
+        if JomiText.containsCJK(word) { return text.contains(word) }
+        func ascii(_ character: Character) -> Bool { character.isASCII && (character.isLetter || character.isNumber) }
+        var searchStart = text.startIndex
+        while let range = text.range(of: word, range: searchStart..<text.endIndex) {
+            let before = range.lowerBound == text.startIndex || !ascii(text[text.index(before: range.lowerBound)])
+            let after = range.upperBound == text.endIndex || !ascii(text[range.upperBound])
+            if before && after { return true }
+            searchStart = text.index(after: range.lowerBound)
+        }
+        return false
     }
 
     /// ASCII patterns must match whole words ("bug" not in "debug"); CJK patterns match anywhere.
@@ -633,7 +704,7 @@ struct JomiSuggestion: Codable, Hashable, Sendable {
     var query: String?
 }
 
-enum JomiCardKind: String, Codable, Sendable { case feedback, prepare, interview, kbImport, companyInfo }
+enum JomiCardKind: String, Codable, Sendable { case feedback, prepare, interview, kbImport, companyInfo, kbText }
 
 enum JomiCardState: String, Codable, Sendable { case draft, sending, sent, failed, cancelled, done }
 
@@ -653,22 +724,34 @@ struct JomiCard: Codable, Hashable, Sendable {
     var importPlan: JomiImportPlan?
     var companyInfoMarkdown: String?
     var sourceURL: String?
+    // kbText: pasted text for a knowledge base. kbTargetId nil means "new knowledge base named kbNewName".
+    var kbTargetId: String?
+    var kbNewName: String?
+    var kbEntryTitle: String?
+    var kbEntryContent: String?
+    var kbRecommended = false
+    var kbBind = false
 
     init(kind: JomiCardKind = .feedback, state: JomiCardState = .draft, issue: String = "", includeLogs: Bool = true,
          resultCode: String? = nil, interviewId: String? = nil, interviewTitle: String? = nil,
          interviewDraft: JomiInterviewDraft? = nil, calendarSync: Bool = true, hasConflict: Bool = false,
          importFiles: [JomiImportFilePreview]? = nil, importPlan: JomiImportPlan? = nil,
-         companyInfoMarkdown: String? = nil, sourceURL: String? = nil) {
+         companyInfoMarkdown: String? = nil, sourceURL: String? = nil,
+         kbTargetId: String? = nil, kbNewName: String? = nil, kbEntryTitle: String? = nil, kbEntryContent: String? = nil,
+         kbRecommended: Bool = false, kbBind: Bool = false) {
         self.kind = kind; self.state = state; self.issue = issue; self.includeLogs = includeLogs
         self.resultCode = resultCode; self.interviewId = interviewId; self.interviewTitle = interviewTitle
         self.interviewDraft = interviewDraft; self.calendarSync = calendarSync; self.hasConflict = hasConflict
         self.importFiles = importFiles; self.importPlan = importPlan
         self.companyInfoMarkdown = companyInfoMarkdown; self.sourceURL = sourceURL
+        self.kbTargetId = kbTargetId; self.kbNewName = kbNewName; self.kbEntryTitle = kbEntryTitle
+        self.kbEntryContent = kbEntryContent; self.kbRecommended = kbRecommended; self.kbBind = kbBind
     }
 
     private enum CodingKeys: String, CodingKey {
         case kind, state, issue, includeLogs, resultCode, interviewId, interviewTitle, interviewDraft,
-             calendarSync, hasConflict, importFiles, importPlan, companyInfoMarkdown, sourceURL
+             calendarSync, hasConflict, importFiles, importPlan, companyInfoMarkdown, sourceURL,
+             kbTargetId, kbNewName, kbEntryTitle, kbEntryContent, kbRecommended, kbBind
     }
 
     init(from decoder: Decoder) throws {
@@ -687,6 +770,12 @@ struct JomiCard: Codable, Hashable, Sendable {
         importPlan = try box.decodeIfPresent(JomiImportPlan.self, forKey: .importPlan)
         companyInfoMarkdown = try box.decodeIfPresent(String.self, forKey: .companyInfoMarkdown)
         sourceURL = try box.decodeIfPresent(String.self, forKey: .sourceURL)
+        kbTargetId = try box.decodeIfPresent(String.self, forKey: .kbTargetId)
+        kbNewName = try box.decodeIfPresent(String.self, forKey: .kbNewName)
+        kbEntryTitle = try box.decodeIfPresent(String.self, forKey: .kbEntryTitle)
+        kbEntryContent = try box.decodeIfPresent(String.self, forKey: .kbEntryContent)
+        kbRecommended = try box.decodeIfPresent(Bool.self, forKey: .kbRecommended) ?? false
+        kbBind = try box.decodeIfPresent(Bool.self, forKey: .kbBind) ?? false
     }
 }
 
@@ -732,7 +821,14 @@ struct JomiFeedbackInfo: Sendable {
 /// What Jomi may know about the app when answering. Never API keys, logs or knowledge-base content.
 struct JomiContext: Sendable {
     var chinese = false
+    /// Online mode: an AI model is configured and the user has not switched Jomi to offline.
     var hasAI = false
+    /// An AI model is configured (whether or not Jomi is in online mode).
+    var aiConfigured = false
+    /// "windows" or "macos": some setting names differ (taskbar / Dock).
+    var platform = "macos"
+    /// Current values of the settings Jomi may change. Missing keys are unsupported.
+    var settings: [String: String] = [:]
     var unreadErrorCode: String?
     var unreadErrorDetail: String?
     var linked: JomiInterviewInfo?
@@ -759,7 +855,81 @@ final class JomiAgent: @unchecked Sendable {
 
     func help(_ chinese: Bool) -> HelpRetriever { chinese ? zh : en }
 
-    func actionLabel(_ action: String, chinese: Bool) -> String { t("action." + action, chinese) }
+    func actionLabel(_ action: String, chinese: Bool) -> String {
+        if let setting = Self.parseSettingAction(action) {
+            return t("setting.button", chinese, settingValueLabel(setting.key, setting.value, chinese: chinese))
+        }
+        return t("action." + action, chinese)
+    }
+
+    // MARK: Settings
+
+    static let settingActionPrefix = "set_setting:"
+
+    static func settingAction(_ key: String, _ value: String) -> String { settingActionPrefix + key + ":" + value }
+
+    /// "set_setting:capture:on" → (capture, on); nil for other actions.
+    static func parseSettingAction(_ action: String) -> (key: String, value: String)? {
+        guard action.hasPrefix(settingActionPrefix) else { return nil }
+        let parts = action.dropFirst(settingActionPrefix.count).split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+        return (String(parts[0]), String(parts[1]))
+    }
+
+    func settingName(_ key: String, _ context: JomiContext) -> String {
+        key == "dock"
+            ? t("setting.dock.name", context.chinese, t("platform.dock." + context.platform, context.chinese))
+            : t("setting." + key + ".name", context.chinese)
+    }
+
+    func settingValueLabel(_ key: String, _ value: String, chinese: Bool) -> String { t("setting.value." + key + "." + value, chinese) }
+
+    func isValidSetting(_ key: String, _ value: String) -> Bool { bundle.intents.settingValues(key).contains(value) }
+
+    private func settingNote(_ key: String, _ value: String, _ context: JomiContext) -> String {
+        let noteKey = "setting.note." + key + "." + value
+        guard bundle.strings.has(noteKey) else { return "" }
+        return "\n\n" + t(noteKey, context.chinese, t("platform.dock." + context.platform, context.chinese))
+    }
+
+    /// Reply to "hide the prompt board when I share my screen", "switch to dark mode", "go offline"…
+    /// Nothing changes here: a change is offered as a button (set_setting:key:value) the user clicks.
+    func setting(_ key: String, wanted requested: String?, text: String, _ context: JomiContext) -> JomiMessage {
+        let chinese = context.chinese
+        guard let current = context.settings[key] else { return answerHelp(text, context) }
+        let values = bundle.intents.settingValues(key)
+        let other = values.first { $0 != current } ?? current
+        let name = settingName(key, context)
+        let wanted = requested.flatMap { values.contains($0) ? $0 : nil }
+        if key == "jomi", (wanted ?? other) == "online", wanted != current, !context.aiConfigured {
+            return JomiMessage(text: t("mode.needsAPI", chinese), actions: ["open_settings:api"])
+        }
+        guard let wanted else {
+            return JomiMessage(text: t("setting.status", chinese, name, settingValueLabel(key, current, chinese: chinese)) + settingNote(key, current, context),
+                               actions: [Self.settingAction(key, other)])
+        }
+        if wanted == current {
+            return JomiMessage(text: t("setting.already", chinese, name, settingValueLabel(key, current, chinese: chinese)) + settingNote(key, current, context),
+                               mood: JomiMood.success.rawValue)
+        }
+        return JomiMessage(
+            text: t("setting.confirm", chinese, name, settingValueLabel(key, current, chinese: chinese), settingValueLabel(key, wanted, chinese: chinese)),
+            actions: [Self.settingAction(key, wanted)], mood: JomiMood.listen.rawValue)
+    }
+
+    /// Confirmation after the app applied a setting the user clicked.
+    func settingApplied(_ key: String, _ value: String, _ context: JomiContext) -> JomiMessage {
+        JomiMessage(text: t("setting.done", context.chinese, settingName(key, context), settingValueLabel(key, value, chinese: context.chinese))
+                        + settingNote(key, value, context),
+                    mood: JomiMood.success.rawValue)
+    }
+
+    /// An online-only request while offline: offer to go online (when a model is set up) and the manual route.
+    func needsAI(_ fallbackActions: [String], _ context: JomiContext) -> JomiMessage {
+        context.aiConfigured
+            ? JomiMessage(text: t("needsAI.offline", context.chinese), actions: [Self.settingAction("jomi", "online")] + fallbackActions)
+            : JomiMessage(text: t("needsAI", context.chinese), actions: ["open_settings:api"] + fallbackActions)
+    }
 
     func welcome(_ context: JomiContext) -> JomiMessage {
         if let code = context.unreadErrorCode, bundle.errors.get(code) != nil {
@@ -790,6 +960,7 @@ final class JomiAgent: @unchecked Sendable {
     func respond(_ text: String, _ context: JomiContext) -> JomiMessage {
         let chinese = context.chinese
         let intent = bundle.intents.route(text, hasUnreadError: context.unreadErrorCode != nil)
+        if let key = intent.setting { return setting(key, wanted: intent.value, text: text, context) }
         switch intent.id {
         case "greeting":
             return JomiMessage(text: t("greeting", chinese), suggestions: quickReplies(context, interviewFirst: context.linked != nil))
@@ -808,7 +979,7 @@ final class JomiAgent: @unchecked Sendable {
             return prepare(context)
         default:
             if intent.id.hasPrefix("ai_"), !intent.fallbackActions.isEmpty {
-                return JomiMessage(text: t("needsAI", chinese), actions: intent.fallbackActions)
+                return needsAI(intent.fallbackActions, context)
             }
             return answerHelp(text, context)
         }

@@ -42,6 +42,8 @@ public sealed class JomiTests
             "'Windows platform/shared' differs from the repository's shared/. Refresh it (see Windows platform/shared/README.md).");
     }
 
+    internal static JomiBundle SharedJomiBundle => Bundle;
+
     private static JomiContext Context(bool chinese = true, string? error = null, JomiInterviewInfo? linked = null, IReadOnlyList<JomiInterviewInfo>? upcoming = null,
         IReadOnlyList<JomiFeedbackInfo>? feedback = null) => new()
     {
@@ -278,7 +280,7 @@ public sealed class JomiTests
     {
         var reply = Agent.Respond("帮我整理资料", Context());
         Assert.Equal(Agent.T("needsAI", true), reply.Text);
-        Assert.Equal(["open_page:knowledge"], reply.Actions);
+        Assert.Equal(["open_settings:api", "open_page:knowledge"], reply.Actions);
     }
 
     [Fact]

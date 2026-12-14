@@ -29,7 +29,7 @@ public sealed class MainViewModel : ObservableObject
         _settings = settings;
         var schedule = new ScheduleViewModel();
         _schedule = schedule;
-        Jomi = new JomiViewModel { PrepareInterview = PrepareInterview };
+        Jomi = new JomiViewModel { PrepareInterview = PrepareInterview, ApplyAppSetting = ApplyJomiSetting };
         home.InterviewStarted += session =>
         {
             history.Refresh();
@@ -182,7 +182,29 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private void PrepareInterview(Guid id)
+    /// <summary>A setting the user confirmed in Jomi. Goes through the Settings page so its controls stay in sync.</summary>
+    private bool ApplyJomiSetting(string key, string value)
+    {
+        switch (key)
+        {
+            case "capture":
+                _settings.HidePrompterFromCapture = value == "on";
+                return true;
+            case "dock":
+                _settings.HideTaskbarIconDuringInterview = value == "on";
+                return true;
+            case "theme":
+                _settings.Theme = value == "light" ? "Light" : "Dark";
+                return true;
+            case "language":
+                _settings.Language = value == "zh" ? "简体中文" : "English";
+                return true;
+            default:
+                return false;
+        }
+    }
+
+        private void PrepareInterview(Guid id)
     {
         var interview = AppServices.Current.DataStore.Data.ScheduledInterviews.FirstOrDefault(item => item.Id == id);
         if (interview is null) return;
