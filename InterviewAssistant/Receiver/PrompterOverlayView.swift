@@ -352,10 +352,20 @@ struct PrompterOverlayView: View {
                         isPreparing: false
                     )
                 } else {
-                    Text(coordinator.mode == .director ? L.t("Waiting for answer") : L.t("Waiting for AI answer..."))
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(Color(hex: prompterFontColor).opacity(0.46))
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(coordinator.mode == .director ? L.t("Waiting for answer") : L.t("Waiting for AI answer..."))
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(Color(hex: prompterFontColor).opacity(0.46))
+                        // What the recognizer is doing: listening, speech ignored as the candidate's own answer,
+                        // or a permission / input-device error. Without it a silent microphone looks like a hang.
+                        if coordinator.mode != .director, !speechStatusLine.isEmpty {
+                            Text(speechStatusLine)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(Color(hex: prompterFontColor).opacity(0.55))
+                                .lineLimit(2)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .padding(.horizontal, 20)
@@ -1897,6 +1907,11 @@ struct PrompterOverlayView: View {
 
     private var keywordBackground: Color {
         isLightTheme ? Color.white.opacity(0.28) : Color.white.opacity(0.10)
+    }
+
+    private var speechStatusLine: String {
+        guard coordinator.aiEnabled || coordinator.isStartingAI else { return "" }
+        return coordinator.speechStatusText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var isRecording: Bool {
