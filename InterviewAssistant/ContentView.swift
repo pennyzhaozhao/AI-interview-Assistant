@@ -142,6 +142,12 @@ struct ContentView: View {
             case "history": selection = .history
             default: selection = .interview
             }
+        case "open_kb":
+            JomiCenter.shared.pendingKnowledgeBaseID = UUID(uuidString: target)
+            selection = .knowledge
+        case "open_interview":
+            JomiCenter.shared.pendingInterviewID = UUID(uuidString: target)
+            selection = .schedule
         case "open_settings":
             JomiCenter.shared.pendingSettingsSection = target
             selection = .settings

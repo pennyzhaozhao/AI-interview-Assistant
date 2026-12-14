@@ -64,6 +64,8 @@ struct ScheduleView: View {
             }
         }
         .animation(.easeInOut(duration: 0.22), value: editor?.id)
+        .onAppear { showJomiRequestedInterview() }
+        .onChange(of: JomiCenter.shared.pendingInterviewID) { _, _ in showJomiRequestedInterview() }
         .alert(L.t("Delete Interview"), isPresented: Binding(get: { interviewToDelete != nil }, set: { if !$0 { interviewToDelete = nil } })) {
             Button(L.t("Cancel"), role: .cancel) { interviewToDelete = nil }
             Button(L.t("Delete"), role: .destructive) {
@@ -417,6 +419,15 @@ private struct ScheduleRow: View {
         case .passed, .offer: .appGreen
         case .failed, .withdrawn: .appDanger
         }
+    }
+}
+
+extension ScheduleView {
+    /// Jomi: "帮我看看百度的面试" opens that interview.
+    fileprivate func showJomiRequestedInterview() {
+        guard let id = JomiCenter.shared.pendingInterviewID else { return }
+        JomiCenter.shared.pendingInterviewID = nil
+        if let interview = interviews.first(where: { $0.id == id }) { editor = .edit(interview) }
     }
 }
 

@@ -431,7 +431,20 @@ struct JomiIntentRouter {
     /// "How / where / why" in the request part only: pasted content may well contain "是什么".
     func isHowQuestion(_ text: String) -> Bool {
         let padded = " " + Self.clean(Self.head(text)) + " "
-        return howWords.contains { padded.contains($0) }
+        return howWords.contains { Self.hasHowWord(padded, $0) }
+    }
+
+    /// English how-words need a word start: "show me" is not "how ".
+    private static func hasHowWord(_ padded: String, _ word: String) -> Bool {
+        guard let first = word.unicodeScalars.first, first.isASCII, CharacterSet.letters.contains(first) else { return padded.contains(word) }
+        var searchStart = padded.startIndex
+        while let range = padded.range(of: word, range: searchStart..<padded.endIndex) {
+            if range.lowerBound == padded.startIndex { return true }
+            let before = padded[padded.index(before: range.lowerBound)]
+            if !(before.isASCII && (before.isLetter || before.isNumber)) { return true }
+            searchStart = padded.index(after: range.lowerBound)
+        }
+        return false
     }
 
     func route(_ text: String, hasUnreadError: Bool) -> JomiIntent {
@@ -704,7 +717,7 @@ struct JomiSuggestion: Codable, Hashable, Sendable {
     var query: String?
 }
 
-enum JomiCardKind: String, Codable, Sendable { case feedback, prepare, interview, kbImport, companyInfo, kbText }
+enum JomiCardKind: String, Codable, Sendable { case feedback, prepare, interview, kbImport, companyInfo, kbText, kbCreate }
 
 enum JomiCardState: String, Codable, Sendable { case draft, sending, sent, failed, cancelled, done }
 
@@ -731,6 +744,10 @@ struct JomiCard: Codable, Hashable, Sendable {
     var kbEntryContent: String?
     var kbRecommended = false
     var kbBind = false
+    /// kbCreate: the name is kbNewName.
+    var kbDescription: String?
+    /// interview: the text the draft was read from, so a follow-up ("是百度公司的") can refine it.
+    var draftSource: String?
 
     init(kind: JomiCardKind = .feedback, state: JomiCardState = .draft, issue: String = "", includeLogs: Bool = true,
          resultCode: String? = nil, interviewId: String? = nil, interviewTitle: String? = nil,
@@ -738,7 +755,7 @@ struct JomiCard: Codable, Hashable, Sendable {
          importFiles: [JomiImportFilePreview]? = nil, importPlan: JomiImportPlan? = nil,
          companyInfoMarkdown: String? = nil, sourceURL: String? = nil,
          kbTargetId: String? = nil, kbNewName: String? = nil, kbEntryTitle: String? = nil, kbEntryContent: String? = nil,
-         kbRecommended: Bool = false, kbBind: Bool = false) {
+         kbRecommended: Bool = false, kbBind: Bool = false, kbDescription: String? = nil, draftSource: String? = nil) {
         self.kind = kind; self.state = state; self.issue = issue; self.includeLogs = includeLogs
         self.resultCode = resultCode; self.interviewId = interviewId; self.interviewTitle = interviewTitle
         self.interviewDraft = interviewDraft; self.calendarSync = calendarSync; self.hasConflict = hasConflict
@@ -746,12 +763,13 @@ struct JomiCard: Codable, Hashable, Sendable {
         self.companyInfoMarkdown = companyInfoMarkdown; self.sourceURL = sourceURL
         self.kbTargetId = kbTargetId; self.kbNewName = kbNewName; self.kbEntryTitle = kbEntryTitle
         self.kbEntryContent = kbEntryContent; self.kbRecommended = kbRecommended; self.kbBind = kbBind
+        self.kbDescription = kbDescription; self.draftSource = draftSource
     }
 
     private enum CodingKeys: String, CodingKey {
         case kind, state, issue, includeLogs, resultCode, interviewId, interviewTitle, interviewDraft,
              calendarSync, hasConflict, importFiles, importPlan, companyInfoMarkdown, sourceURL,
-             kbTargetId, kbNewName, kbEntryTitle, kbEntryContent, kbRecommended, kbBind
+             kbTargetId, kbNewName, kbEntryTitle, kbEntryContent, kbRecommended, kbBind, kbDescription, draftSource
     }
 
     init(from decoder: Decoder) throws {
@@ -776,6 +794,8 @@ struct JomiCard: Codable, Hashable, Sendable {
         kbEntryContent = try box.decodeIfPresent(String.self, forKey: .kbEntryContent)
         kbRecommended = try box.decodeIfPresent(Bool.self, forKey: .kbRecommended) ?? false
         kbBind = try box.decodeIfPresent(Bool.self, forKey: .kbBind) ?? false
+        kbDescription = try box.decodeIfPresent(String.self, forKey: .kbDescription)
+        draftSource = try box.decodeIfPresent(String.self, forKey: .draftSource)
     }
 }
 
@@ -795,13 +815,18 @@ struct JomiMessage: Codable, Identifiable, Hashable, Sendable {
     var createdAt = Date()
     /// Sprite mood when this message appears. Not persisted.
     var mood: String = JomiMood.speak.rawValue
+    /// What Jomi did to reach this reply ("理解你的意思：…", "请 AI 模型思考…"), shown folded under it.
+    var steps: [String]?
+    var thinkSeconds: Double?
+    /// The live "thinking" bubble while Jomi works. Never saved.
+    var isPending = false
 
     var isUser: Bool { role == "user" }
 
     static func user(_ text: String) -> JomiMessage { JomiMessage(role: "user", text: text) }
 
     private enum CodingKeys: String, CodingKey {
-        case id, role, text, source, actions, suggestions, card, feedbackPrefill, createdAt
+        case id, role, text, source, actions, suggestions, card, feedbackPrefill, createdAt, steps, thinkSeconds
     }
 }
 
@@ -858,6 +883,10 @@ final class JomiAgent: @unchecked Sendable {
     func actionLabel(_ action: String, chinese: Bool) -> String {
         if let setting = Self.parseSettingAction(action) {
             return t("setting.button", chinese, settingValueLabel(setting.key, setting.value, chinese: chinese))
+        }
+        // "open_kb:<id>" / "open_interview:<id>": one label per kind.
+        if let colon = action.firstIndex(of: ":"), ["open_kb", "open_interview"].contains(String(action[..<colon])) {
+            return t("action." + action[..<colon], chinese)
         }
         return t("action." + action, chinese)
     }

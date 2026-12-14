@@ -155,7 +155,6 @@ private struct JomiChatPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            linkRow
             Divider().overlay(Color.appBorder)
             messageList
             Divider().overlay(Color.appBorder)
@@ -193,7 +192,8 @@ private struct JomiChatPanel: View {
                     .font(.appCaptionMedium.weight(.semibold))
                 // Online / offline switch: click to toggle.
                 Button {
-                    refreshMode()
+                    // The API may have been set up since the panel opened.
+                    center.hasAI = KnowledgeAssistant.isAIConfigured(AIService.config(from: modelContext))
                     center.setMode(center.isOnline ? "offline" : "online")
                 } label: {
                     HStack(spacing: 5) {
@@ -237,39 +237,6 @@ private struct JomiChatPanel: View {
         .help(tip)
     }
 
-    private struct LinkOption: Identifiable {
-        let id: String
-        let title: String
-    }
-
-    private var linkOptions: [LinkOption] {
-        JomiContextBuilder.upcoming(interviews).map { LinkOption(id: $0.id.uuidString, title: JomiContextBuilder.title($0)) }
-    }
-
-    private var linkRow: some View {
-        let options = linkOptions
-        let selected = center.linkedInterviewID.flatMap { id in options.first { $0.id.caseInsensitiveCompare(id) == .orderedSame }?.id }
-        let binding = Binding<String?>(
-            get: { selected },
-            set: { value in center.selectLink(value, title: options.first { $0.id == value }?.title) })
-        return HStack(spacing: 8) {
-            Text(center.t("context.label"))
-                .font(.appSmall)
-                .foregroundStyle(Color.appMuted)
-            Picker("", selection: binding) {
-                Text(center.t("context.none")).tag(String?.none)
-                ForEach(options) { option in
-                    Text(option.title).tag(String?.some(option.id))
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 10)
-    }
-
     private var messageList: some View {
         ScrollViewReader { reader in
             ScrollView {
@@ -279,17 +246,30 @@ private struct JomiChatPanel: View {
                             .id(message.id)
                     }
                     if center.isThinking {
-                        HStack(spacing: 6) {
-                            ProgressView().controlSize(.small)
-                            Text("…").foregroundStyle(Color.appMuted)
+                        // Live thinking: what Jomi is doing right now.
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.small)
+                                Text(center.t("think.working")).font(.appSmall.weight(.semibold)).foregroundStyle(Color.appMuted)
+                            }
+                            ForEach(Array(center.thinkingSteps.enumerated()), id: \.offset) { _, step in
+                                Text("• " + step).font(.appSmall).foregroundStyle(Color.appMuted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(Color.appField)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .id("thinking")
                     }
                 }
                 .padding(14)
             }
             .onChange(of: center.scrollToken) { _, _ in
-                if let last = center.messages.last {
+                if center.isThinking {
+                    withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo("thinking", anchor: .bottom) }
+                } else if let last = center.messages.last {
                     withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(last.id, anchor: .bottom) }
                 }
             }
@@ -354,6 +334,42 @@ private struct JomiChatPanel: View {
 
 // MARK: - Messages
 
+/// Jomi's steps behind a reply ("已思考 2.3 秒 · 4 步"), folded until clicked.
+private struct JomiStepsView: View {
+    let steps: [String]
+    let seconds: Double?
+    @State private var expanded = false
+    private var center: JomiCenter { JomiCenter.shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .semibold))
+                    Text(center.t("think.title", String(format: "%.1f", seconds ?? 0), String(steps.count)))
+                        .font(.system(size: 11))
+                }
+                .foregroundStyle(Color.appMuted)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if expanded {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
+                        Text(step).font(.system(size: 11)).foregroundStyle(Color.appMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.leading, 8)
+                .overlay(alignment: .leading) { Rectangle().fill(Color.appBorder).frame(width: 2) }
+                .padding(.leading, 4)
+            }
+        }
+    }
+}
+
 private struct JomiMessageRow: View {
     let message: JomiMessage
     let interviews: [ScheduledInterview]
@@ -377,6 +393,9 @@ private struct JomiMessageRow: View {
             }
         } else {
             VStack(alignment: .leading, spacing: 8) {
+                if let steps = message.steps, !steps.isEmpty {
+                    JomiStepsView(steps: steps, seconds: message.thinkSeconds)
+                }
                 if !message.text.isEmpty {
                     Text(JomiMarkdown.render(message.text))
                         .font(.appCaption)
@@ -457,6 +476,7 @@ private struct JomiCardView: View {
             case .kbImport: knowledgeImport
             case .companyInfo: companyInfo
             case .kbText: knowledgeText
+            case .kbCreate: knowledgeCreate
             }
         }
         .padding(10)
@@ -474,6 +494,31 @@ private struct JomiCardView: View {
         case .kbImport: center.t("kb.planTitle")
         case .companyInfo: center.t("company.confirm")
         case .kbText: center.t("kbText.title")
+        case .kbCreate: center.t("kbCreate.title")
+        }
+    }
+
+    /// New knowledge base: name and optional description, created on confirm.
+    @ViewBuilder
+    private var knowledgeCreate: some View {
+        if card.state == .draft {
+            Text(center.t("kbCreate.name")).font(.appSmall).foregroundStyle(Color.appMuted)
+            TextField(center.t("kbCreate.name"), text: Binding(
+                get: { card.kbNewName ?? "" }, set: { value in center.updateCard(messageID) { $0.kbNewName = value } }))
+                .textFieldStyle(.roundedBorder)
+            Text(center.t("kbCreate.description")).font(.appSmall).foregroundStyle(Color.appMuted)
+            TextField(center.t("kbCreate.description"), text: Binding(
+                get: { card.kbDescription ?? "" }, set: { value in center.updateCard(messageID) { $0.kbDescription = value } }))
+                .textFieldStyle(.roundedBorder)
+            if let hint { Text(hint).font(.appSmall).foregroundStyle(Color.appDanger) }
+            HStack {
+                Button(center.t("kbCreate.confirm")) { hint = center.confirmKnowledgeBase(messageID, modelContext: modelContext) }
+                    .buttonStyle(.borderedProminent)
+                Button(center.t("feedback.cancel")) { center.cancelCard(messageID) }.buttonStyle(.bordered)
+            }.controlSize(.small)
+        } else {
+            Text(card.kbNewName ?? "").font(.appSmall)
+            status
         }
     }
 
@@ -506,11 +551,6 @@ private struct JomiCardView: View {
                 .padding(4)
                 .background(Color.appField)
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            if card.interviewId != nil {
-                Toggle(center.t("kbText.bind", card.interviewTitle ?? ""), isOn: Binding(
-                    get: { card.kbBind }, set: { value in center.updateCard(messageID) { $0.kbBind = value } }))
-                    .font(.appSmall).toggleStyle(.checkbox)
-            }
             if let hint { Text(hint).font(.appSmall).foregroundStyle(Color.appDanger) }
             HStack {
                 Button(center.t("kbText.confirm")) { hint = center.confirmKnowledgeText(messageID, modelContext: modelContext) }
@@ -582,14 +622,30 @@ private struct JomiCardView: View {
     @ViewBuilder
     private var knowledgeImport: some View {
         if let plan = card.importPlan {
+            let bases = knowledgeBases
             ForEach(plan.assignments, id: \.fileID) { item in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(card.importFiles?.first(where: { $0.id == item.fileID })?.fileName ?? item.fileID).font(.appSmall.weight(.semibold))
-                    Text(item.newKnowledgeBaseName ?? item.targetKnowledgeBaseID ?? "").font(.system(size: 10)).foregroundStyle(Color.appMuted)
+                    let newName = (item.newKnowledgeBaseName ?? "").trimmingCharacters(in: .whitespaces)
+                    if card.state == .draft {
+                        Picker(center.t("kbImport.fileTarget"), selection: Binding<String>(
+                            get: { item.targetKnowledgeBaseID.flatMap { id in bases.first { $0.id.uuidString.caseInsensitiveCompare(id) == .orderedSame }?.id.uuidString } ?? "" },
+                            set: { value in
+                                center.updateCard(messageID) { card in
+                                    guard let index = card.importPlan?.assignments.firstIndex(where: { $0.fileID == item.fileID }) else { return }
+                                    card.importPlan?.assignments[index].targetKnowledgeBaseID = value.isEmpty ? nil : value
+                                }
+                            })) {
+                            ForEach(bases) { base in Text(base.name).tag(base.id.uuidString) }
+                            if !newName.isEmpty { Text(center.t("kbImport.newBase", newName)).tag("") }
+                        }
+                        .font(.appSmall)
+                    } else {
+                        let name = item.targetKnowledgeBaseID.flatMap { id in bases.first { $0.id.uuidString == id }?.name } ?? newName
+                        Text(name).font(.system(size: 10)).foregroundStyle(Color.appMuted)
+                    }
                 }
             }
-            Toggle(center.t("kb.bindCurrent"), isOn: Binding(get: { plan.bindToCurrentInterview }, set: { value in center.updateCard(messageID) { $0.importPlan?.bindToCurrentInterview = value } }))
-                .font(.appSmall)
             if card.state == .draft {
                 HStack {
                     Button(center.t("kb.confirmImport")) { center.confirmKnowledgeImport(messageID, modelContext: modelContext) }.buttonStyle(.borderedProminent)
