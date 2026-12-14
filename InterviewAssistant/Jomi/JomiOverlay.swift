@@ -155,7 +155,6 @@ private struct JomiChatPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            linkRow
             Divider().overlay(Color.appBorder)
             messageList
             Divider().overlay(Color.appBorder)
@@ -238,39 +237,6 @@ private struct JomiChatPanel: View {
         .help(tip)
     }
 
-    private struct LinkOption: Identifiable {
-        let id: String
-        let title: String
-    }
-
-    private var linkOptions: [LinkOption] {
-        JomiContextBuilder.upcoming(interviews).map { LinkOption(id: $0.id.uuidString, title: JomiContextBuilder.title($0)) }
-    }
-
-    private var linkRow: some View {
-        let options = linkOptions
-        let selected = center.linkedInterviewID.flatMap { id in options.first { $0.id.caseInsensitiveCompare(id) == .orderedSame }?.id }
-        let binding = Binding<String?>(
-            get: { selected },
-            set: { value in center.selectLink(value, title: options.first { $0.id == value }?.title) })
-        return HStack(spacing: 8) {
-            Text(center.t("context.label"))
-                .font(.appSmall)
-                .foregroundStyle(Color.appMuted)
-            Picker("", selection: binding) {
-                Text(center.t("context.none")).tag(String?.none)
-                ForEach(options) { option in
-                    Text(option.title).tag(String?.some(option.id))
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 10)
-    }
-
     private var messageList: some View {
         ScrollViewReader { reader in
             ScrollView {
@@ -280,17 +246,30 @@ private struct JomiChatPanel: View {
                             .id(message.id)
                     }
                     if center.isThinking {
-                        HStack(spacing: 6) {
-                            ProgressView().controlSize(.small)
-                            Text("…").foregroundStyle(Color.appMuted)
+                        // Live thinking: what Jomi is doing right now.
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.small)
+                                Text(center.t("think.working")).font(.appSmall.weight(.semibold)).foregroundStyle(Color.appMuted)
+                            }
+                            ForEach(Array(center.thinkingSteps.enumerated()), id: \.offset) { _, step in
+                                Text("• " + step).font(.appSmall).foregroundStyle(Color.appMuted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(Color.appField)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .id("thinking")
                     }
                 }
                 .padding(14)
             }
             .onChange(of: center.scrollToken) { _, _ in
-                if let last = center.messages.last {
+                if center.isThinking {
+                    withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo("thinking", anchor: .bottom) }
+                } else if let last = center.messages.last {
                     withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(last.id, anchor: .bottom) }
                 }
             }
@@ -355,6 +334,42 @@ private struct JomiChatPanel: View {
 
 // MARK: - Messages
 
+/// Jomi's steps behind a reply ("已思考 2.3 秒 · 4 步"), folded until clicked.
+private struct JomiStepsView: View {
+    let steps: [String]
+    let seconds: Double?
+    @State private var expanded = false
+    private var center: JomiCenter { JomiCenter.shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .semibold))
+                    Text(center.t("think.title", String(format: "%.1f", seconds ?? 0), String(steps.count)))
+                        .font(.system(size: 11))
+                }
+                .foregroundStyle(Color.appMuted)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if expanded {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
+                        Text(step).font(.system(size: 11)).foregroundStyle(Color.appMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.leading, 8)
+                .overlay(alignment: .leading) { Rectangle().fill(Color.appBorder).frame(width: 2) }
+                .padding(.leading, 4)
+            }
+        }
+    }
+}
+
 private struct JomiMessageRow: View {
     let message: JomiMessage
     let interviews: [ScheduledInterview]
@@ -378,6 +393,9 @@ private struct JomiMessageRow: View {
             }
         } else {
             VStack(alignment: .leading, spacing: 8) {
+                if let steps = message.steps, !steps.isEmpty {
+                    JomiStepsView(steps: steps, seconds: message.thinkSeconds)
+                }
                 if !message.text.isEmpty {
                     Text(JomiMarkdown.render(message.text))
                         .font(.appCaption)

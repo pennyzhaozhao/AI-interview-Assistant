@@ -127,6 +127,12 @@ public sealed class ScheduleViewModel : PageViewModel
         LoadKnowledgeChoices([]); OnPropertyChanged(nameof(EditorTitle)); OnPropertyChanged(nameof(WarningText)); IsEditorOpen = true;
     }
 
+    /// <summary>Opens one interview in the editor (Jomi: "帮我看看百度的面试").</summary>
+    public void ShowInterview(Guid id)
+    {
+        if (_store.Data.ScheduledInterviews.FirstOrDefault(item => item.Id == id) is { } value) OpenEdit(value);
+    }
+
     private void OpenEdit(ScheduledInterviewModel value)
     {
         _editingId = value.Id; Company = value.Company; Role = value.Role; Round = value.Round; Status = value.Status;

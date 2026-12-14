@@ -91,6 +91,11 @@ public sealed class JomiMessage
     /// <summary>Sprite mood when this message appears. Not persisted.</summary>
     [JsonIgnore] public string Mood { get; set; } = JomiMoods.Speak;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.Now;
+    /// <summary>What Jomi did to reach this reply ("理解你的意思：…", "请 AI 模型思考…"), shown folded under it.</summary>
+    public List<string> Steps { get; set; } = [];
+    public double? ThinkSeconds { get; set; }
+    /// <summary>The live "thinking" bubble while Jomi works. Never saved.</summary>
+    [JsonIgnore] public bool IsPending { get; set; }
 
     [JsonIgnore] public bool IsUser => Role == "user";
 
@@ -144,6 +149,9 @@ public sealed class JomiAgent
     public string ActionLabel(string action, bool chinese)
     {
         if (ParseSettingAction(action) is { } setting) return T("setting.button", chinese, SettingValueLabel(setting.Key, setting.Value, chinese));
+        // "open_kb:<id>" / "open_interview:<id>": one label per kind.
+        var colon = action.IndexOf(':');
+        if (colon > 0 && action[..colon] is "open_kb" or "open_interview") return T("action." + action[..colon], chinese);
         return T("action." + action, chinese);
     }
 

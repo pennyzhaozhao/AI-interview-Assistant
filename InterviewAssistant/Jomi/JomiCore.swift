@@ -431,7 +431,20 @@ struct JomiIntentRouter {
     /// "How / where / why" in the request part only: pasted content may well contain "是什么".
     func isHowQuestion(_ text: String) -> Bool {
         let padded = " " + Self.clean(Self.head(text)) + " "
-        return howWords.contains { padded.contains($0) }
+        return howWords.contains { Self.hasHowWord(padded, $0) }
+    }
+
+    /// English how-words need a word start: "show me" is not "how ".
+    private static func hasHowWord(_ padded: String, _ word: String) -> Bool {
+        guard let first = word.unicodeScalars.first, first.isASCII, CharacterSet.letters.contains(first) else { return padded.contains(word) }
+        var searchStart = padded.startIndex
+        while let range = padded.range(of: word, range: searchStart..<padded.endIndex) {
+            if range.lowerBound == padded.startIndex { return true }
+            let before = padded[padded.index(before: range.lowerBound)]
+            if !(before.isASCII && (before.isLetter || before.isNumber)) { return true }
+            searchStart = padded.index(after: range.lowerBound)
+        }
+        return false
     }
 
     func route(_ text: String, hasUnreadError: Bool) -> JomiIntent {
@@ -802,13 +815,18 @@ struct JomiMessage: Codable, Identifiable, Hashable, Sendable {
     var createdAt = Date()
     /// Sprite mood when this message appears. Not persisted.
     var mood: String = JomiMood.speak.rawValue
+    /// What Jomi did to reach this reply ("理解你的意思：…", "请 AI 模型思考…"), shown folded under it.
+    var steps: [String]?
+    var thinkSeconds: Double?
+    /// The live "thinking" bubble while Jomi works. Never saved.
+    var isPending = false
 
     var isUser: Bool { role == "user" }
 
     static func user(_ text: String) -> JomiMessage { JomiMessage(role: "user", text: text) }
 
     private enum CodingKeys: String, CodingKey {
-        case id, role, text, source, actions, suggestions, card, feedbackPrefill, createdAt
+        case id, role, text, source, actions, suggestions, card, feedbackPrefill, createdAt, steps, thinkSeconds
     }
 }
 
@@ -865,6 +883,10 @@ final class JomiAgent: @unchecked Sendable {
     func actionLabel(_ action: String, chinese: Bool) -> String {
         if let setting = Self.parseSettingAction(action) {
             return t("setting.button", chinese, settingValueLabel(setting.key, setting.value, chinese: chinese))
+        }
+        // "open_kb:<id>" / "open_interview:<id>": one label per kind.
+        if let colon = action.firstIndex(of: ":"), ["open_kb", "open_interview"].contains(String(action[..<colon])) {
+            return t("action." + action[..<colon], chinese)
         }
         return t("action." + action, chinese)
     }

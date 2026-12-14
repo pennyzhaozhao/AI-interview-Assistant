@@ -5,6 +5,7 @@
              Focusable="False">
     <UserControl.Resources>
         <infra:BoolVisibilityConverter x:Key="JomiShow" />
+        <BooleanToVisibilityConverter x:Key="JomiStepsShow" />
         <infra:BoolVisibilityConverter x:Key="JomiHide" Invert="True" />
 
         <!-- Small transparent icon button for the panel header. -->
@@ -158,17 +159,6 @@
                     </Grid>
                 </Border>
 
-                <!-- Linked interview (like choosing a project). -->
-                <Grid Grid.Row="1" Margin="14,10,14,4">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="{Binding LinkLabel}" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                    <ComboBox Grid.Column="1" ItemsSource="{Binding LinkOptions}" SelectedItem="{Binding SelectedLink}" Style="{StaticResource ComboBoxStyle}"
-                              Height="34" FontSize="12.5" />
-                </Grid>
-
                 <!-- Messages. -->
                 <ScrollViewer x:Name="MessagesScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="14,6,10,6">
                     <ItemsControl ItemsSource="{Binding Messages}">
@@ -182,7 +172,50 @@
                                     </Border>
                                     <!-- Jomi: left, with source, actions, suggestions and an optional card. -->
                                     <StackPanel Visibility="{Binding IsUser, Converter={StaticResource JomiHide}}" HorizontalAlignment="Stretch" Margin="0,0,28,0">
-                                        <Border Background="{DynamicResource InputBrush}" CornerRadius="14,14,14,4" Padding="12,9" HorizontalAlignment="Left">
+                                        <!-- Live thinking: what Jomi is doing right now. -->
+                                        <Border Visibility="{Binding IsPending, Converter={StaticResource JomiShow}}" Background="{DynamicResource InputBrush}"
+                                                CornerRadius="14,14,14,4" Padding="12,9" HorizontalAlignment="Left" MinWidth="160">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding ThinkingText}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                <ItemsControl ItemsSource="{Binding Steps}" Margin="0,4,0,0">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding StringFormat='• {0}'}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,1" />
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                        </Border>
+                                        <!-- Steps behind a finished reply, folded. -->
+                                        <StackPanel Visibility="{Binding HasSteps, Converter={StaticResource JomiShow}}" Margin="2,0,0,4">
+                                            <ToggleButton x:Name="StepsToggle" Cursor="Hand" HorizontalAlignment="Left" Focusable="False">
+                                                <ToggleButton.Template>
+                                                    <ControlTemplate TargetType="ToggleButton">
+                                                        <StackPanel Orientation="Horizontal" Background="Transparent">
+                                                            <TextBlock x:Name="Arrow" Text="▸ " FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                            <ContentPresenter />
+                                                        </StackPanel>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsChecked" Value="True">
+                                                                <Setter TargetName="Arrow" Property="Text" Value="▾ " />
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </ToggleButton.Template>
+                                                <TextBlock Text="{Binding StepsTitle}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                            </ToggleButton>
+                                            <Border Visibility="{Binding IsChecked, ElementName=StepsToggle, Converter={StaticResource JomiStepsShow}}"
+                                                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="2,0,0,0" Padding="8,2,0,2" Margin="5,3,0,0">
+                                                <ItemsControl ItemsSource="{Binding Steps}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,1" />
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </Border>
+                                        </StackPanel>
+                                        <Border Visibility="{Binding HasText, Converter={StaticResource JomiShow}}" Background="{DynamicResource InputBrush}" CornerRadius="14,14,14,4" Padding="12,9" HorizontalAlignment="Left">
                                             <TextBlock infra:JomiMarkdown.Text="{Binding Text}" FontSize="13.5" TextWrapping="Wrap" LineHeight="20" />
                                         </Border>
                                         <TextBlock Text="{Binding Source}" Visibility="{Binding HasSource, Converter={StaticResource JomiShow}}"
@@ -327,7 +360,7 @@
                                  Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource TextPrimaryBrush}" PreviewKeyDown="InputBox_PreviewKeyDown" />
                         <TextBlock Text="{Binding Placeholder}" IsHitTestVisible="False" Margin="15,0,0,0" VerticalAlignment="Center" FontSize="13.5"
                                    Foreground="{DynamicResource TextSecondaryBrush}" Visibility="{Binding InputText, Converter={StaticResource JomiHide}}" />
-                        <Button Grid.Column="1" Command="{Binding SelectFilesCommand}" ToolTip="{Binding LinkLabel}" Width="28" Height="34" Margin="0,0,42,0" VerticalAlignment="Bottom"
+                        <Button Grid.Column="1" Command="{Binding SelectFilesCommand}" ToolTip="{Binding AttachTip}" Width="28" Height="34" Margin="0,0,42,0" VerticalAlignment="Bottom"
                                 Style="{StaticResource JomiHeaderButton}"><TextBlock Text="&#xE723;" Style="{StaticResource FluentIconStyle}" FontSize="14" /></Button>
                         <Button Grid.Column="1" Command="{Binding SendCommand}" ToolTip="{Binding SendText}" Width="34" Height="34" Margin="0,0,6,0" VerticalAlignment="Bottom"
                                 Style="{StaticResource JomiHeaderButton}" Foreground="{DynamicResource PrimaryBrush}">

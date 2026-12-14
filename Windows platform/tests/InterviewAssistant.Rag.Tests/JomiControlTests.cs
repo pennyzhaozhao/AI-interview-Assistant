@@ -185,7 +185,7 @@ public sealed class JomiControlTests
     [InlineData("怎么新建知识库", "help")]
     [InlineData("create a knowledge base called System Design", "kb_create")]
     [InlineData("add a knowledge base for data analysis", "kb_create")]
-    [InlineData("打开知识库", "help")]
+    [InlineData("打开知识库", "open_item")]
     public void Creating_a_knowledge_base_routes(string text, string expected)
     {
         Assert.Equal(expected, Bundle.Intents.Route(text, hasUnreadError: false).Id);
@@ -268,4 +268,61 @@ public sealed class JomiControlTests
 
     [Fact]
     public void ChatPromptKnowsAboutFiles() => Assert.Contains("📎", JomiPhase3.ChatSystemPrompt(true));
+
+    [Theory]
+    [InlineData("帮我看看百度的面试")]
+    [InlineData("打开 data analysis 知识库")]
+    [InlineData("帮我找一下 Java 知识库")]
+    [InlineData("show me the Google interview")]
+    [InlineData("open my data analysis knowledge base")]
+    public void OpenRequestsRouteToOpenItem(string text) => Assert.Equal("open_item", Bundle.Intents.Route(text, hasUnreadError: false).Id);
+
+    [Theory]
+    [InlineData("怎么打开知识库")]
+    [InlineData("帮我看看百度面试需要准备什么")]
+    public void OpenRequestsLeaveQuestionsAlone(string text) => Assert.NotEqual("open_item", Bundle.Intents.Route(text, hasUnreadError: false).Id);
+
+    private static readonly DateTimeOffset Now = new(2026, 12, 14, 10, 0, 0, TimeSpan.FromHours(8));
+    private static readonly List<JomiInterviewSummary> Interviews =
+    [
+        new("i1", "百度", "数据分析师", Now.AddDays(1)),
+        new("i2", "Google", "Software Engineer", Now.AddDays(3)),
+        new("i3", "百度", "产品经理", Now.AddDays(-30)),
+    ];
+    private static readonly List<JomiKnowledgeSummary> Bases = [new("k1", "Java", ""), new("k2", "Data Analysis", "")];
+
+    [Fact]
+    public void OpenTargetFindsItemsByName()
+    {
+        Assert.Equal(new JomiOpenTarget("interview", "i1"), JomiPhase3.OpenTarget("帮我看看百度的面试", Interviews, Bases, Now));
+        Assert.Equal(new JomiOpenTarget("interview", "i2"), JomiPhase3.OpenTarget("show me the google interview", Interviews, Bases, Now));
+        Assert.Equal(new JomiOpenTarget("kb", "k2"), JomiPhase3.OpenTarget("打开 data analysis 知识库", Interviews, Bases, Now));
+        Assert.Equal(new JomiOpenTarget("kb", null), JomiPhase3.OpenTarget("打开 Go 知识库", Interviews, Bases, Now));
+        Assert.Equal(new JomiOpenTarget("interview", null), JomiPhase3.OpenTarget("看看字节的面试", Interviews, Bases, Now));
+        Assert.Equal("i1", JomiPhase3.MatchInterview("百度那场准备得怎么样", Interviews, Now));
+        Assert.Null(JomiPhase3.MatchInterview("随便聊聊", Interviews, Now));
+    }
+
+    [Theory]
+    [InlineData("确认", true)]
+    [InlineData("好的！", true)]
+    [InlineData("OK", true)]
+    [InlineData("确认导入吧", true)]
+    [InlineData("确认一下我的面试时间", false)]
+    public void ConfirmWords(string text, bool expected) => Assert.Equal(expected, JomiPhase3.IsConfirmWord(text));
+
+    [Fact]
+    public void FileRequestsAreNotPastedText()
+    {
+        Assert.True(JomiPhase3.RefersToFile("把刚刚的pdf加入到 data analysis 的知识库"));
+        Assert.True(JomiPhase3.RefersToFile("add my resume to the Java knowledge base"));
+        Assert.False(JomiPhase3.RefersToFile("加到 Java 知识库：HashMap 的底层是数组加链表"));
+    }
+
+    [Fact]
+    public void ChatNeverFakesActions()
+    {
+        Assert.Equal("请点击确认。", JomiPhase3.CleanChatReply("请点击确认。\n\n[card: kbImport, confirm]"));
+        Assert.Contains("Never say or imply", JomiPhase3.ChatSystemPrompt(true));
+    }
 }
