@@ -739,8 +739,7 @@ struct PrompterOverlayView: View {
             } else {
                 audioMode = .microphone
                 storedAudioMode = audioMode.rawValue
-                coordinator.setAudioSource(.microphone)
-                if !coordinator.aiEnabled { await coordinator.toggleAI() }
+                await coordinator.activateAudioSource(.microphone)
             }
             return
         }
@@ -752,13 +751,11 @@ struct PrompterOverlayView: View {
         case .system:
             audioMode = .microphone
             storedAudioMode = audioMode.rawValue
-            coordinator.setAudioSource(.microphone)
-            if !coordinator.aiEnabled { await coordinator.toggleAI() }
+            await coordinator.activateAudioSource(.microphone)
         case .muted:
             audioMode = .system
             storedAudioMode = audioMode.rawValue
-            coordinator.setAudioSource(.system)
-            if !coordinator.aiEnabled { await coordinator.toggleAI() }
+            await coordinator.activateAudioSource(.system)
         }
     }
 
@@ -1952,11 +1949,9 @@ struct PrompterOverlayView: View {
 
     private func setAudio(_ source: AudioSource) {
         Task { @MainActor in
-            coordinator.disableAI()
             audioMode = source == .microphone ? .microphone : .system
             storedAudioMode = audioMode.rawValue
-            coordinator.setAudioSource(source)
-            await coordinator.toggleAI()
+            await coordinator.activateAudioSource(source)
         }
     }
 

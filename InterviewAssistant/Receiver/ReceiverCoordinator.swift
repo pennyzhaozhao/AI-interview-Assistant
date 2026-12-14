@@ -104,6 +104,9 @@ final class ReceiverCoordinator {
     var knowledgeBases: [KnowledgeBase] = []
     var modelContext: ModelContext?
     private var activeASRProvider: ASRProvider?
+    /// Invalidates an in-flight audio-route activation when the user mutes or
+    /// selects another route while the previous recognizer is still starting.
+    private var audioRouteGeneration = 0
     private var activeOrPreferredASRProvider: ASRProvider {
         activeASRProvider ?? currentASRProvider
     }
@@ -223,6 +226,8 @@ final class ReceiverCoordinator {
     }
 
     func stop() {
+        audioRouteGeneration += 1
+        aiEnabled = false
         cancelPendingSpeechTurn()
         pendingSpeechQuestion = ""
         pendingSpeechHasStrongQuestionSignal = false
@@ -312,6 +317,7 @@ final class ReceiverCoordinator {
     /// Unlike `toggleAI`, this is deliberately idempotent so the explicit muted
     /// mode can always enforce silence.
     func disableAI() {
+        audioRouteGeneration += 1
         aiEnabled = false
         cancelPendingSpeechTurn()
         pendingSpeechQuestion = ""
@@ -621,16 +627,38 @@ final class ReceiverCoordinator {
         volcanoSpeech.languageCode = effectiveSpeechLanguageCode
     }
 
-    func toggleAudioSource() {
-        audioSource = audioSource == .microphone ? .system : .microphone
-        speech.audioSource = audioSource
-        volcanoSpeech.audioSource = audioSource
+    func toggleAudioSource() async {
+        let nextSource: AudioSource = audioSource == .microphone ? .system : .microphone
+        await activateAudioSource(nextSource)
     }
 
     func setAudioSource(_ source: AudioSource) {
         audioSource = source
         speech.audioSource = source
         volcanoSpeech.audioSource = source
+    }
+
+    /// Activates a concrete input route. Changing `audioSource` alone is not
+    /// enough: both recognizers choose their capture implementation only when
+    /// `start()` runs, so a live ScreenCaptureKit route would otherwise keep
+    /// feeding system audio after the UI had switched to Microphone (and vice
+    /// versa).
+    func activateAudioSource(_ source: AudioSource) async {
+        disableAI()
+        setAudioSource(source)
+        let generation = audioRouteGeneration
+
+        // A previous asynchronous start may still be waiting on permission,
+        // WebSocket setup, or ScreenCaptureKit. Let it observe `aiEnabled ==
+        // false` and finish tearing down before opening the new route.
+        while isStartingAI, generation == audioRouteGeneration {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+
+        guard generation == audioRouteGeneration,
+              audioSource == source,
+              !aiEnabled else { return }
+        await toggleAI()
     }
 
     func forceTriggerSpeech() {
@@ -731,11 +759,9 @@ final class ReceiverCoordinator {
             case "session:exit":
                 NotificationCenter.default.post(name: PrompterHotkey.exitDualDeviceMode.notification, object: nil)
             case "audio:microphone":
-                setAudioSource(.microphone)
-                if !aiEnabled { Task { await toggleAI() } }
+                Task { await activateAudioSource(.microphone) }
             case "audio:system":
-                setAudioSource(.system)
-                if !aiEnabled { Task { await toggleAI() } }
+                Task { await activateAudioSource(.system) }
             case "audio:muted": disableAI()
             default: break
             }
