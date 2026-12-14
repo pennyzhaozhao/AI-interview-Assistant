@@ -312,6 +312,8 @@ final class ReceiverCoordinator {
     /// Unlike `toggleAI`, this is deliberately idempotent so the explicit muted
     /// mode can always enforce silence.
     func disableAI() {
+        audioSourceRestartTask?.cancel()
+        audioSourceRestartTask = nil
         aiEnabled = false
         cancelPendingSpeechTurn()
         pendingSpeechQuestion = ""
@@ -622,15 +624,34 @@ final class ReceiverCoordinator {
     }
 
     func toggleAudioSource() {
-        audioSource = audioSource == .microphone ? .system : .microphone
-        speech.audioSource = audioSource
-        volcanoSpeech.audioSource = audioSource
+        setAudioSource(audioSource == .microphone ? .system : .microphone)
     }
 
+    /// Switches between the microphone and system audio. The recognizers pick their capture route only when
+    /// they start, so a switch while listening restarts them; otherwise switching from system audio to the
+    /// microphone kept capturing system audio and the microphone was never heard.
     func setAudioSource(_ source: AudioSource) {
+        let changed = source != audioSource
         audioSource = source
         speech.audioSource = source
         volcanoSpeech.audioSource = source
+        guard changed, aiEnabled || isStartingAI else { return }
+        disableAI()
+        audioSourceRestartTask?.cancel()
+        audioSourceRestartTask = Task { @MainActor [weak self] in
+            await self?.startAIIfNeeded()
+        }
+    }
+
+    /// Starts listening unless it is already on, waiting for a start that is still in progress to finish first
+    /// (`toggleAI` ignores calls while starting, and would stop listening if it were already on).
+    func startAIIfNeeded() async {
+        while isStartingAI {
+            try? await Task.sleep(for: .milliseconds(50))
+            if Task.isCancelled { return }
+        }
+        guard !Task.isCancelled, !aiEnabled else { return }
+        await toggleAI()
     }
 
     func forceTriggerSpeech() {
@@ -732,10 +753,10 @@ final class ReceiverCoordinator {
                 NotificationCenter.default.post(name: PrompterHotkey.exitDualDeviceMode.notification, object: nil)
             case "audio:microphone":
                 setAudioSource(.microphone)
-                if !aiEnabled { Task { await toggleAI() } }
+                Task { await startAIIfNeeded() }
             case "audio:system":
                 setAudioSource(.system)
-                if !aiEnabled { Task { await toggleAI() } }
+                Task { await startAIIfNeeded() }
             case "audio:muted": disableAI()
             default: break
             }
@@ -1069,6 +1090,9 @@ final class ReceiverCoordinator {
             lastUpdatedAt = .now
         }
     }
+
+    /// Restart of the recognizers after the audio source changed while listening.
+    @ObservationIgnored private var audioSourceRestartTask: Task<Void, Never>?
 
     /// Language switches the interviewer made ("接下来用英文") and, in Auto mode, the language they last spoke.
     @ObservationIgnored private var answerLanguageState = KnowledgeContextBuilder.AnswerLanguageState()
