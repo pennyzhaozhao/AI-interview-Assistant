@@ -144,7 +144,7 @@ public sealed class SettingsViewModel : PageViewModel
     public IReadOnlyList<string> Themes { get; } = ["Dark", "Light"];
     /// <summary>Display names, localized like the macOS MockInterviewLanguage titles. Order matches SpeechLanguageCodes.</summary>
     public ObservableCollection<string> SpeechLanguages { get; } = [];
-    private static readonly string[] SpeechLanguageCodes = ["followApp", "zh-Hans", "en"];
+    private static readonly string[] SpeechLanguageCodes = ["followApp", "auto", "zh-Hans", "en"];
     /// <summary>Resume upload: ask / always AI / original only. Order matches ResumeAIModeCodes.</summary>
     public ObservableCollection<string> ResumeAIModeNames { get; } = [];
     private static readonly string[] ResumeAIModeCodes = [ResumeAIModes.Ask, ResumeAIModes.AI, ResumeAIModes.Raw];
@@ -372,7 +372,7 @@ public sealed class SettingsViewModel : PageViewModel
     {
         _refreshingSpeechLanguages = true;
         var chinese = LocalizationManager.Instance.IsChinese;
-        string[] names = chinese ? ["跟随 App 语言", "中文", "English"] : ["Follow App Language", "Chinese", "English"];
+        string[] names = chinese ? ["跟随 App 语言", "自动（跟随面试官，中英）", "中文", "English"] : ["Follow App Language", "Auto (follow interviewer, Chinese/English)", "Chinese", "English"];
         if (!SpeechLanguages.SequenceEqual(names))
         {
             SpeechLanguages.Clear();
@@ -407,6 +407,7 @@ public sealed class SettingsViewModel : PageViewModel
     private static string NormalizeSpeechLanguage(string? value) => value switch
     {
         "en" => "en",
+        "auto" => "auto",
         "zh-Hans" or "zh-CN" or "zh" => "zh-Hans",
         _ => "followApp"
     };

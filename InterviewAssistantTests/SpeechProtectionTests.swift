@@ -141,21 +141,49 @@ final class SpeechProtectionTests: XCTestCase {
         XCTAssertNil(KnowledgeContextBuilder.requestedAnswerLanguage(in: "你的英语水平怎么样"))
     }
 
+    private func resolve(_ configured: String, _ question: String, _ state: inout KnowledgeContextBuilder.AnswerLanguageState) -> KnowledgeContextBuilder.ResolvedAnswerLanguage {
+        KnowledgeContextBuilder.resolveAnswerLanguage(configured: configured, question: question, state: &state, fallback: "zh-CN")
+    }
+
     func testInterviewerLanguageSwitchSticksUntilSwitchedBack() {
-        var sticky: String?
-        var resolved = KnowledgeContextBuilder.resolveAnswerLanguage(configured: "zh-CN", question: "请用英文做个自我介绍", sessionOverride: &sticky)
-        XCTAssertEqual(resolved.languageCode, "en-US")
-        XCTAssertNil(sticky)
-        resolved = KnowledgeContextBuilder.resolveAnswerLanguage(configured: "zh-CN", question: "接下来我们用英文聊吧", sessionOverride: &sticky)
-        XCTAssertEqual(sticky, "en-US")
-        resolved = KnowledgeContextBuilder.resolveAnswerLanguage(configured: "zh-CN", question: "说说你最有挑战的项目", sessionOverride: &sticky)
-        XCTAssertEqual(resolved.languageCode, "en-US")
-        resolved = KnowledgeContextBuilder.resolveAnswerLanguage(configured: "zh-CN", question: "好，我们切回中文", sessionOverride: &sticky)
-        XCTAssertEqual(resolved.languageCode, "zh-CN")
-        XCTAssertNil(sticky)
+        var state = KnowledgeContextBuilder.AnswerLanguageState()
+        XCTAssertEqual(resolve("zh-CN", "请用英文做个自我介绍", &state).languageCode, "en-US")
+        XCTAssertNil(state.sessionOverride)
+        XCTAssertEqual(resolve("zh-CN", "接下来我们用英文聊吧", &state).languageCode, "en-US")
+        XCTAssertEqual(state.sessionOverride, "en-US")
+        XCTAssertEqual(resolve("zh-CN", "说说你最有挑战的项目", &state).languageCode, "en-US")
+        XCTAssertEqual(resolve("zh-CN", "好，我们切回中文", &state).languageCode, "zh-CN")
+        XCTAssertNil(state.sessionOverride)
         let mandate = KnowledgeContextBuilder.outputLanguageMandate(answerLanguage: "en-US", explicitlyRequested: true)
         XCTAssertFalse(mandate.contains("must still be Chinese"))
         XCTAssertTrue(KnowledgeContextBuilder.outputLanguageMandate(answerLanguage: "zh-CN").contains("Only exception"))
+    }
+
+    func testSpokenLanguageDetection() {
+        XCTAssertEqual(KnowledgeContextBuilder.spokenLanguage(of: "讲一下你的 React 项目"), "zh-CN")
+        XCTAssertEqual(KnowledgeContextBuilder.spokenLanguage(of: "Tell me about yourself."), "en-US")
+        XCTAssertEqual(KnowledgeContextBuilder.spokenLanguage(of: "Tell me about your time at 腾讯"), "en-US")
+        XCTAssertNil(KnowledgeContextBuilder.spokenLanguage(of: "OK"))
+        XCTAssertNil(KnowledgeContextBuilder.spokenLanguage(of: "Why?"))
+    }
+
+    func testAutoModeFollowsTheInterviewer() {
+        var state = KnowledgeContextBuilder.AnswerLanguageState()
+        let auto = KnowledgeContextBuilder.autoAnswerLanguage
+        let english = resolve(auto, "Could you walk me through your last project?", &state)
+        XCTAssertEqual(english.languageCode, "en-US")
+        XCTAssertTrue(english.followsInterviewer)
+        XCTAssertEqual(resolve(auto, "Why?", &state).languageCode, "en-US")
+        XCTAssertEqual(resolve(auto, "那你讲一下你的 Kubernetes 经验", &state).languageCode, "zh-CN")
+        XCTAssertEqual(resolve(auto, "OK", &state).languageCode, "zh-CN")
+        XCTAssertEqual(resolve(auto, "请用英文做个自我介绍", &state).languageCode, "en-US")
+        XCTAssertTrue(KnowledgeContextBuilder.outputLanguageMandate(english).contains("language the interviewer is speaking"))
+
+        var screenshotState = KnowledgeContextBuilder.AnswerLanguageState()
+        _ = KnowledgeContextBuilder.resolveAnswerLanguage(
+            configured: auto, question: "Switch to English from now on.", state: &screenshotState, fallback: "zh-CN", updateState: false)
+        XCTAssertEqual(screenshotState, KnowledgeContextBuilder.AnswerLanguageState())
+        XCTAssertEqual(MockInterviewLanguage.auto.speechCode(appLanguage: .chinese), "zh-CN")
     }
 
     func testScreenshotMultipleChoiceDetection() {

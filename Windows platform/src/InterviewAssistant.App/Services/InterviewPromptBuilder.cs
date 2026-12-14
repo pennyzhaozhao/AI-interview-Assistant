@@ -14,23 +14,47 @@ public static class InterviewPromptBuilder
 {
     // ───────────────────────── language ─────────────────────────
 
+    /// <summary>Settings › Interviewer Language value for "Auto (follow interviewer)": answer in the language the
+    /// interviewer is speaking (Chinese or English).</summary>
+    public const string AutoInterviewerLanguage = "auto";
+
+    /// <summary>The answer language code for "follow the interviewer" (same value as <see cref="AutoInterviewerLanguage"/>).</summary>
+    public const string AutoAnswerLanguageCode = "auto";
+
+    public static bool IsAutoInterviewerLanguage(AppPreferences preferences) =>
+        string.Equals(preferences.InterviewerLanguage, AutoInterviewerLanguage, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
-    /// Resolves Settings › Interviewer Language ("zh-Hans" / "en" / "followApp")
-    /// to the answer language code used by the macOS app ("zh-CN" or "en-US").
+    /// Resolves Settings › Interviewer Language ("zh-Hans" / "en" / "followApp" / "auto")
+    /// to the answer language code used by the macOS app ("zh-CN" or "en-US"). "auto" resolves to the app
+    /// language here; use <see cref="ConfiguredAnswerLanguageCode"/> to keep it.
     /// </summary>
     public static string AnswerLanguageCode(AppPreferences preferences)
     {
         var configured = preferences.InterviewerLanguage ?? "followApp";
-        var effective = configured.Equals("followApp", StringComparison.OrdinalIgnoreCase) ? preferences.Language : configured;
+        var effective = configured.Equals("followApp", StringComparison.OrdinalIgnoreCase) || configured.Equals(AutoInterviewerLanguage, StringComparison.OrdinalIgnoreCase)
+            ? preferences.Language
+            : configured;
         return (effective ?? "").StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? "zh-CN" : "en-US";
     }
+
+    /// <summary>"zh-CN", "en-US", or <see cref="AutoAnswerLanguageCode"/> when the answer follows the interviewer.</summary>
+    public static string ConfiguredAnswerLanguageCode(AppPreferences preferences) =>
+        IsAutoInterviewerLanguage(preferences) ? AutoAnswerLanguageCode : AnswerLanguageCode(preferences);
 
     public static bool IsChinese(string answerLanguageCode) => answerLanguageCode == "zh-CN";
 
     /// <param name="explicitlyRequested">True when the interviewer asked for this language (see
     /// <see cref="DetectRequestedAnswerLanguage"/>); the default-language exception is then not needed.</param>
-    public static string OutputLanguageMandate(string answerLanguageCode, bool explicitlyRequested = false)
+    /// <param name="followsInterviewer">True in Auto mode, where the language is the one the interviewer is speaking.</param>
+    public static string OutputLanguageMandate(string answerLanguageCode, bool explicitlyRequested = false, bool followsInterviewer = false)
     {
+        if (followsInterviewer && !explicitlyRequested)
+            return IsChinese(answerLanguageCode)
+                ? "\n\nOUTPUT LANGUAGE (MANDATORY): Answer in the language the interviewer is speaking, which is Chinese for this question. Use Simplified Chinese for the entire answer; technical terms and product names may keep their usual English form."
+                  + " Only exception: if the interviewer explicitly asks the candidate to answer in another language, answer in that language."
+                : "\n\nOUTPUT LANGUAGE (MANDATORY): Answer in the language the interviewer is speaking, which is English for this question. Use English for the entire answer, even if the candidate's background material is in Chinese."
+                  + " Only exception: if the interviewer explicitly asks the candidate to answer in another language, answer in that language.";
         if (explicitlyRequested)
             return IsChinese(answerLanguageCode)
                 ? "\n\nOUTPUT LANGUAGE (MANDATORY): The interviewer asked the candidate to answer in Chinese. Use Simplified Chinese for the entire answer."
@@ -78,21 +102,65 @@ public static class InterviewPromptBuilder
         return new AnswerLanguageRequest(english ? "en-US" : "zh-CN", PersistentSwitch.IsMatch(question));
     }
 
+    private static readonly System.Text.RegularExpressions.Regex HanCharacter = new(@"[\u3400-\u4DBF\u4E00-\u9FFF]", System.Text.RegularExpressions.RegexOptions.Compiled);
+    private static readonly System.Text.RegularExpressions.Regex LatinWord = new(@"[A-Za-z]+(?:'[A-Za-z]+)?", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// The language the interviewer is speaking in this text: "zh-CN", "en-US", or null when it is too short to
+    /// tell (such as "OK" or "Why?"). Chinese with English technical terms ("讲一下你的 React 项目") is Chinese;
+    /// English with a Chinese name ("Tell me about your time at 腾讯") is English.
+    /// </summary>
+    public static string? DetectSpokenLanguage(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var han = HanCharacter.Matches(text).Count;
+        var words = LatinWord.Matches(text).Count;
+        if (han >= 2 && han >= words) return "zh-CN";
+        if (words >= 3 && words > han) return "en-US";
+        return null;
+    }
+
+    /// <summary>The language of one answer and why it was chosen.</summary>
+    public readonly record struct ResolvedAnswerLanguage(string LanguageCode, bool ExplicitlyRequested, bool FollowsInterviewer);
+
+    /// <summary>Per-interview language state: a language the interviewer switched to for the rest of the interview,
+    /// and in Auto mode the language of the last question whose language was clear.</summary>
+    public sealed class AnswerLanguageState
+    {
+        public string? SessionOverride { get; set; }
+        public string? LastSpokenLanguage { get; set; }
+    }
+
     /// <summary>
     /// The answer language for one question: an explicit request in the question wins, then a language the
-    /// interviewer switched to earlier (<paramref name="sessionOverride"/>), then the configured language.
-    /// Updates <paramref name="sessionOverride"/> when the interviewer switches for the rest of the interview.
+    /// interviewer switched to earlier, then the configured language. With <paramref name="configuredCode"/> =
+    /// <see cref="AutoAnswerLanguageCode"/> the configured language is the one the interviewer is speaking; a
+    /// question too short to tell keeps the previous question's language, or <paramref name="fallbackCode"/>.
+    /// Pass <paramref name="updateState"/> = false for screenshot text, which never switches the interview's language.
     /// </summary>
-    public static (string LanguageCode, bool ExplicitlyRequested) ResolveAnswerLanguage(string configuredCode, string? question, ref string? sessionOverride)
+    public static ResolvedAnswerLanguage ResolveAnswerLanguage(string configuredCode, string? question, AnswerLanguageState state, string fallbackCode, bool updateState = true)
     {
+        var follows = configuredCode == AutoAnswerLanguageCode;
+        var baseCode = configuredCode;
+        if (follows)
+        {
+            var spoken = DetectSpokenLanguage(question);
+            baseCode = spoken ?? state.LastSpokenLanguage ?? fallbackCode;
+            if (spoken is not null && updateState) state.LastSpokenLanguage = spoken;
+        }
         var request = DetectRequestedAnswerLanguage(question);
         if (request is { } found)
         {
-            if (found.Persistent) sessionOverride = found.LanguageCode == configuredCode ? null : found.LanguageCode;
-            return (found.LanguageCode, true);
+            if (found.Persistent && updateState) state.SessionOverride = found.LanguageCode == baseCode ? null : found.LanguageCode;
+            return new(found.LanguageCode, true, follows);
         }
-        return sessionOverride is { } sticky ? (sticky, true) : (configuredCode, false);
+        if (state.SessionOverride is { } sticky) return new(sticky, true, follows);
+        return new(baseCode, false, follows);
     }
+
+    /// <summary>The output-language rule for a resolved answer language.</summary>
+    public static string OutputLanguageMandate(ResolvedAnswerLanguage language) =>
+        OutputLanguageMandate(language.LanguageCode, language.ExplicitlyRequested, language.FollowsInterviewer);
 
     // ───────────────────────── answer-only mode ─────────────────────────
 

@@ -26,8 +26,8 @@ public partial class PrompterWindow : Window
     private const double MessageFontSize = 15;
     private readonly AppDataStore _store = AppServices.Current.DataStore;
     private readonly InterviewSessionModel _session;
-    /// <summary>A language the interviewer switched to for the rest of the interview ("接下来用英文"), or null.</summary>
-    private string? _answerLanguageOverride;
+    /// <summary>Language switches the interviewer made ("接下来用英文") and, in Auto mode, the language they last spoke.</summary>
+    private readonly InterviewPromptBuilder.AnswerLanguageState _answerLanguageState = new();
     private readonly SpeechRecognitionService _speechRecognition = new();
     private readonly SpeechRecognitionService _candidateContextRecognition = new();
     private readonly SemaphoreSlim _speechSubmissionGate = new(1, 1);
@@ -329,7 +329,7 @@ public partial class PrompterWindow : Window
             // has already arrived. Keep that answer instead of replacing it with an error card.
             if (string.IsNullOrWhiteSpace(turn.Answer))
             {
-                turn.Answer = InterviewPromptBuilder.IsChinese(AnswerLanguageCode())
+                turn.Answer = InterviewPromptBuilder.IsChinese(_lastAnswerLanguageCode ?? AnswerLanguageCode())
                     ? $"暂时无法生成回答建议，请稍后重试或截取更清晰的题目区域。\n\n{exception.Message}"
                     : $"I could not generate a suggestion yet. Please try again or capture a clearer question area.\n\n{exception.Message}";
             }
@@ -569,6 +569,9 @@ public partial class PrompterWindow : Window
 
     private string AnswerLanguageCode() => InterviewPromptBuilder.AnswerLanguageCode(_store.Data.Preferences);
 
+    /// <summary>The language of the latest answer (Auto mode can differ from the configured one), for status messages.</summary>
+    private string? _lastAnswerLanguageCode;
+
     /// <summary>
     /// Same prompt selection as the macOS ReceiverCoordinator (askAI / askScreenshotQuestion). Knowledge comes from
     /// local retrieval: a compact core profile plus passages retrieved for this question, never the whole knowledge base.
@@ -576,11 +579,13 @@ public partial class PrompterWindow : Window
     private async Task<(string System, string User, int MaxTokens)> BuildPromptsAsync(string question, bool fromScreenshot, CancellationToken cancellationToken)
     {
         var data = _store.Data;
-        // An explicit interviewer request ("用英文做个自我介绍") overrides the configured language.
-        // Only the interviewer's spoken words can switch the language for the rest of the interview, not screenshot text.
-        var languageOverride = _answerLanguageOverride;
-        var (language, languageRequested) = InterviewPromptBuilder.ResolveAnswerLanguage(AnswerLanguageCode(), question, ref languageOverride);
-        if (!fromScreenshot) _answerLanguageOverride = languageOverride;
+        // An explicit interviewer request ("用英文做个自我介绍") overrides the configured language; in Auto mode the
+        // answer follows the language the interviewer is speaking. Screenshot text never changes the interview's language.
+        var resolvedLanguage = InterviewPromptBuilder.ResolveAnswerLanguage(
+            InterviewPromptBuilder.ConfiguredAnswerLanguageCode(_store.Data.Preferences), question, _answerLanguageState,
+            AnswerLanguageCode(), updateState: !fromScreenshot);
+        var language = resolvedLanguage.LanguageCode;
+        _lastAnswerLanguageCode = language;
         var context = InterviewPromptBuilder.BuildCandidateContext(_session, data.Workspace);
         // "Answer only (no explanation)" from the interview options. BuildCandidateContext prefers the
         // workspace job description, so the choice is read from the session itself.
@@ -621,7 +626,7 @@ public partial class PrompterWindow : Window
         }
         system = InterviewPromptBuilder.AppendCustomInstructions(system, data.KnowledgeBases, activeIds);
         system += CandidateAnswerContextPromptBlock();
-        system += InterviewPromptBuilder.OutputLanguageMandate(language, languageRequested);
+        system += InterviewPromptBuilder.OutputLanguageMandate(resolvedLanguage);
         // Prepared answers outrank the generic templates and go last so they take precedence over the
         // answer-length guidance; leave room for a long prepared answer.
         if (!fromScreenshot && preparedAnswers.Count == 0) system = InterviewPromptBuilder.AppendCommonReference(system, question);
@@ -808,7 +813,9 @@ public partial class PrompterWindow : Window
             try { ocr = await ocrTask; } catch { }
         }
 
-        var language = InterviewPromptBuilder.IsChinese(AnswerLanguageCode()) ? "Simplified Chinese" : "English";
+        var language = InterviewPromptBuilder.IsAutoInterviewerLanguage(_store.Data.Preferences)
+            ? "the same language as the question"
+            : InterviewPromptBuilder.IsChinese(AnswerLanguageCode()) ? "Simplified Chinese" : "English";
         var instruction = $"""
             Transcribe the complete question shown in this screenshot, including its question stem and every answer option.
             Return only the faithfully reconstructed question text; do not answer it, summarize it, or infer that it is a skills checklist.
@@ -1137,6 +1144,7 @@ public partial class PrompterWindow : Window
     private string SpeechLanguageCode()
     {
         var configured = _store.Data.Preferences.InterviewerLanguage;
+        // "auto": Doubao recognizes Chinese and English together; Windows speech falls back to the app language.
         if (!configured.Equals("followApp", StringComparison.OrdinalIgnoreCase)) return configured;
         return _store.Data.Preferences.Language.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? "zh-Hans" : "en";
     }
