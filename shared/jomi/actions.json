@@ -6,6 +6,8 @@
     { "id": "open_page:schedule", "confirm": false },
     { "id": "open_page:knowledge", "confirm": false },
     { "id": "open_page:history", "confirm": false },
+    { "id": "open_interview:<id>", "confirm": false, "note": "Opens one scheduled interview in the schedule editor. Navigation only." },
+    { "id": "open_kb:<id>", "confirm": false, "note": "Selects one knowledge base on the Knowledge Base page. Navigation only." },
     { "id": "open_settings:api", "confirm": false },
     { "id": "open_settings:shortcuts", "confirm": false },
     { "id": "open_settings:storage", "confirm": false },

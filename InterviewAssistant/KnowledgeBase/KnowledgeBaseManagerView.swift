@@ -88,8 +88,13 @@ struct KnowledgeBaseManagerView: View {
         }
         .background(Color.clear)
         .foregroundStyle(Color.appText)
-        .onAppear { selected = selected ?? visibleBases.first; loadSelected() }
+        .onAppear {
+            selected = selected ?? visibleBases.first
+            showJomiRequestedBase()
+            loadSelected()
+        }
         .onChange(of: selected) { _, _ in loadSelected() }
+        .onChange(of: JomiCenter.shared.pendingKnowledgeBaseID) { _, _ in showJomiRequestedBase() }
         .onChange(of: searchText) { _, _ in
             selectedBaseIDs = selectedBaseIDs.filter { id in
                 filteredBases.contains { $0.id == id }
@@ -1216,6 +1221,16 @@ struct KnowledgeBaseManagerView: View {
             $0.name.localizedCaseInsensitiveContains(query) ||
             $0.desc.localizedCaseInsensitiveContains(query)
         }
+    }
+
+    /// Jomi: "打开 data analysis 知识库".
+    private func showJomiRequestedBase() {
+        guard let id = JomiCenter.shared.pendingKnowledgeBaseID else { return }
+        JomiCenter.shared.pendingKnowledgeBaseID = nil
+        guard let base = bases.first(where: { $0.id == id }) else { return }
+        searchText = ""
+        isSelectingBases = false
+        selected = base
     }
 
     private var visibleBases: [KnowledgeBase] {

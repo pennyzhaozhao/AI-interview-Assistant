@@ -173,6 +173,14 @@ public sealed class MainViewModel : ObservableObject
                 _settings.RequestSection(target);
                 SelectedItem = NavigationItems.First(item => ReferenceEquals(item.Page, _settings));
                 return true;
+            case "open_kb" when Guid.TryParse(target, out var kbId):
+                SelectedItem = NavigationItems.First(item => ReferenceEquals(item.Page, _knowledge));
+                _knowledge.FocusKnowledgeBase(kbId);
+                return true;
+            case "open_interview" when Guid.TryParse(target, out var interviewId):
+                SelectedItem = NavigationItems.First(item => ReferenceEquals(item.Page, _schedule));
+                _schedule.ShowInterview(interviewId);
+                return true;
             case "check_updates":
                 _settings.RequestSection("about");
                 SelectedItem = NavigationItems.First(item => ReferenceEquals(item.Page, _settings));

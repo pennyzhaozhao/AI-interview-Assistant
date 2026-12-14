@@ -221,7 +221,16 @@ public sealed class JomiIntentRouter
     public bool IsHowQuestion(string text)
     {
         var padded = " " + Clean(Head(text)) + " ";
-        return _howWords.Any(word => padded.Contains(word, StringComparison.Ordinal));
+        return _howWords.Any(word => HasHowWord(padded, word));
+    }
+
+    /// <summary>English how-words need a word start: "show me" is not "how ".</summary>
+    private static bool HasHowWord(string padded, string word)
+    {
+        if (word.Length == 0 || !char.IsAsciiLetter(word[0])) return padded.Contains(word, StringComparison.Ordinal);
+        for (var i = padded.IndexOf(word, StringComparison.Ordinal); i >= 0; i = padded.IndexOf(word, i + 1, StringComparison.Ordinal))
+            if (i == 0 || !char.IsAsciiLetterOrDigit(padded[i - 1])) return true;
+        return false;
     }
 
     public JomiIntent Route(string text, bool hasUnreadError)
