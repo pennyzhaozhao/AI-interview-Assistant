@@ -193,7 +193,8 @@ private struct JomiChatPanel: View {
                     .font(.appCaptionMedium.weight(.semibold))
                 // Online / offline switch: click to toggle.
                 Button {
-                    refreshMode()
+                    // The API may have been set up since the panel opened.
+                    center.hasAI = KnowledgeAssistant.isAIConfigured(AIService.config(from: modelContext))
                     center.setMode(center.isOnline ? "offline" : "online")
                 } label: {
                     HStack(spacing: 5) {
