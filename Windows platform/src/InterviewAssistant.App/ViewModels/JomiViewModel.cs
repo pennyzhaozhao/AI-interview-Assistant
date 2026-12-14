@@ -18,7 +18,11 @@ public sealed record JomiLinkOption(Guid? Id, string Title)
     public override string ToString() => Title;
 }
 
-/// <summary>The floating Jomi sprite and its chat panel. Offline only in this version: nothing is sent to a model.</summary>
+/// <summary>
+/// The floating Jomi sprite and its chat panel. Offline mode answers from local help only; online mode (a configured
+/// model and the user's choice) also drafts interviews, sorts knowledge and gives interview advice. Every change to the
+/// user's data or settings happens only from a card or button the user clicked.
+/// </summary>
 public sealed class JomiViewModel : ObservableObject
 {
     private static readonly Dictionary<string, ImageSource> Sprites = new(StringComparer.Ordinal);
@@ -49,6 +53,7 @@ public sealed class JomiViewModel : ObservableObject
         ToggleExpandCommand = new RelayCommand(() => IsExpanded = !IsExpanded);
         CloseCommand = new RelayCommand(Close);
         SelectFilesCommand = new RelayCommand(() => _ = SelectFilesAsync(), () => IsAIMode && !_isThinking);
+        ToggleModeCommand = new RelayCommand(() => SetMode(IsAIMode ? "offline" : "online"));
         _isExpanded = _store.Data.Preferences.JomiExpanded;
         RefreshLinkOptions();
         // Newer help from the server, a little after start-up (also checked each time the chat opens).
@@ -62,6 +67,10 @@ public sealed class JomiViewModel : ObservableObject
     public ICommand ToggleExpandCommand { get; }
     public ICommand CloseCommand { get; }
     public ICommand SelectFilesCommand { get; }
+    public ICommand ToggleModeCommand { get; }
+
+    /// <summary>Applies an app setting Jomi offers (capture, dock, theme, language). Returns false if it could not.</summary>
+    public Func<string, string, bool>? ApplyAppSetting { get; set; }
 
     /// <summary>Runs a navigation action id (open_page:…, open_settings:…, open_system:…, check_updates).</summary>
     public Action<string>? Navigate { get; set; }
@@ -110,7 +119,9 @@ public sealed class JomiViewModel : ObservableObject
     public bool IsHidden => _center.IsHidden;
     public bool HasBadge => _center.UnreadErrorCode is not null || _center.FeedbackUpdate is not null;
     public bool ShowTip => !IsOpen;
-    public bool IsAIMode => KnowledgeAssistant.IsAIConfigured();
+    /// <summary>Online mode: a model is configured and the user has not switched Jomi to offline.</summary>
+    public bool IsAIMode => AIConfigured && !_store.Data.Preferences.JomiOffline;
+    private static bool AIConfigured => KnowledgeAssistant.IsAIConfigured();
 
     public string Mood
     {
@@ -141,7 +152,8 @@ public sealed class JomiViewModel : ObservableObject
     // Texts (all from shared/jomi/strings.json).
     public string TipText => HasBadge ? T("tip.error") : T("tip.idle");
     public string ModeLabel => IsAIMode ? T("mode.ai") : T("mode.offline");
-    public string FooterText => T("footer.keys") + " · " + T("footer.offline");
+    public string FooterText => T("footer.keys") + " · " + T(IsAIMode ? "footer.online" : "footer.offline");
+    public string ModeTip => T("mode.toggleTip");
     public string Placeholder => T("input.placeholder");
     public string SendText => T("input.send");
     public string NewChatTip => T("header.new");
@@ -169,6 +181,7 @@ public sealed class JomiViewModel : ObservableObject
     public void Open()
     {
         EnsureLoaded();
+        RefreshMode();   // the API may have been set up since the last open
         IsOpen = true;
         _ = _center.CheckContentUpdateAsync();
         if (_center.UnreadErrorCode is { } code)
@@ -220,7 +233,9 @@ public sealed class JomiViewModel : ObservableObject
         try
         {
             var intent = Agent.Bundle.Intents.Route(clean, _center.UnreadErrorCode is not null);
-            if (IsAIMode && intent.Id == "ai_add_interview") reply = await DraftInterviewAsync(clean);
+            if (intent.Id == "kb_add_text") reply = await DraftKnowledgeTextAsync(clean);
+            else if (IsAIMode && intent.Id == "ai_coach") reply = await CoachAsync(clean);
+            else if (IsAIMode && intent.Id == "ai_add_interview") reply = await DraftInterviewAsync(clean);
             else if (IsAIMode && intent.Id == "ai_company_info") reply = await DraftCompanyInfoAsync(clean);
             else reply = Agent.Respond(clean, Context());
         }
@@ -309,6 +324,164 @@ public sealed class JomiViewModel : ObservableObject
         }
     }
 
+    // ───────────── Online / offline ─────────────
+
+    /// <summary>Switches Jomi online or offline (header label, or a button Jomi offered).</summary>
+    public void SetMode(string value)
+    {
+        if (value == "online" && !AIConfigured)
+        {
+            AddJomi(new JomiMessage { Text = T("mode.needsAPI"), Actions = ["open_settings:api"] });
+            return;
+        }
+        _store.Data.Preferences.JomiOffline = value == "offline";
+        _store.ScheduleSave();
+        RefreshMode();
+        AddJomi(Agent.SettingApplied("jomi", IsAIMode ? "online" : "offline", Context()));
+    }
+
+    private void ApplySetting(string key, string value)
+    {
+        if (!Agent.IsValidSetting(key, value)) return;
+        if (key == "jomi") { SetMode(value); return; }
+        bool applied;
+        string? error = null;
+        try { applied = ApplyAppSetting?.Invoke(key, value) == true; }
+        catch (Exception exception) { applied = false; error = exception.Message; }
+        // Context() after the change: a language switch answers in the new language.
+        var context = Context();
+        AddJomi(applied
+            ? Agent.SettingApplied(key, value, context)
+            : new JomiMessage { Text = T("setting.failed", Agent.SettingName(key, context), error ?? "—"), Mood = JomiMoods.Oops });
+    }
+
+    private Dictionary<string, string> CurrentSettings()
+    {
+        var preferences = _store.Data.Preferences;
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["jomi"] = IsAIMode ? "online" : "offline",
+            ["capture"] = preferences.HidePrompterFromCapture ? "on" : "off",
+            ["dock"] = preferences.HideTaskbarIconDuringInterview ? "on" : "off",
+            ["theme"] = string.Equals(preferences.Theme, "light", StringComparison.OrdinalIgnoreCase) ? "light" : "dark",
+            ["language"] = Chinese ? "zh" : "en",
+        };
+    }
+
+    // ───────────── Pasted text → knowledge base ─────────────
+
+    private async Task<JomiMessage> DraftKnowledgeTextAsync(string text)
+    {
+        var (request, content) = JomiPhase3.SplitKnowledgeText(text);
+        if (!JomiPhase3.HasKnowledgeContent(content)) return new JomiMessage { Text = T("kbText.empty"), Actions = ["open_page:knowledge"] };
+        if (content.Length > 50_000) content = content[..50_000];
+        var summaries = _store.Data.KnowledgeBases.Select(x => new JomiKnowledgeSummary(x.Id.ToString(), x.Name, x.Description)).ToList();
+        var title = JomiPhase3.KnowledgeEntryTitle(content);
+        var target = JomiPhase3.MatchKnowledgeBase(request, summaries);
+        var recommended = false;
+        if (target is null && IsAIMode)
+        {
+            // Online: let the model pick from the knowledge-base names (it sees the title and the first 1,500 characters).
+            try
+            {
+                var preview = new JomiImportFilePreview("text", title, content);
+                var raw = await AppServices.Current.AI.CompleteAsync(AIConfigProvider.Current(), JomiPhase3.ImportSystemPrompt(summaries), JomiPhase3.FilePrompt([preview]), 600);
+                var assignment = JomiPhase3.ParseImportPlan(raw, [preview], summaries.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase)).Assignments[0];
+                target = new JomiKnowledgeTarget(assignment.TargetKnowledgeBaseID, assignment.NewKnowledgeBaseName);
+                recommended = true;
+            }
+            catch { /* The user can still pick the knowledge base on the card. */ }
+        }
+        var linked = SelectedLink?.Id is { } id ? _store.Data.ScheduledInterviews.FirstOrDefault(x => x.Id == id) : null;
+        if (target is null)
+        {
+            var fallback = linked?.KnowledgeBaseIds.Select(kbId => _store.Data.KnowledgeBases.FirstOrDefault(kb => kb.Id == kbId)).FirstOrDefault(kb => kb is not null)
+                ?? _store.Data.KnowledgeBases.FirstOrDefault();
+            target = new JomiKnowledgeTarget(fallback?.Id.ToString(), fallback is null ? "" : null);
+        }
+        return new JomiMessage
+        {
+            Text = T("kbText.intro"),
+            Mood = JomiMoods.Listen,
+            Card = new JomiCard
+            {
+                Kind = JomiCardKinds.KbText,
+                KbTargetId = target.Id,
+                KbNewName = target.NewName ?? "",
+                KbEntryTitle = title,
+                KbEntryContent = content,
+                KbRecommended = recommended,
+                KbBind = linked is not null,
+                InterviewId = linked?.Id.ToString(),
+                InterviewTitle = linked is null ? null : Title(linked),
+            },
+        };
+    }
+
+    public void ConfirmKnowledgeText(JomiCardViewModel card)
+    {
+        var model = card.Model;
+        var content = (model.KbEntryContent ?? "").Trim();
+        if (content.Length == 0) { card.Hint = T("kbText.empty"); return; }
+        var kb = Guid.TryParse(model.KbTargetId, out var targetId) ? _store.Data.KnowledgeBases.FirstOrDefault(x => x.Id == targetId) : null;
+        if (kb is null)
+        {
+            var name = (model.KbNewName ?? "").Trim();
+            if (name.Length == 0) { card.Hint = T("kbText.needName"); return; }
+            kb = _store.Data.KnowledgeBases.FirstOrDefault(x => string.Equals(x.Name.Trim(), name, StringComparison.OrdinalIgnoreCase));
+            if (kb is null)
+            {
+                kb = new KnowledgeBaseModel { Name = name };
+                _store.Data.KnowledgeBases.Add(kb);
+            }
+        }
+        card.Hint = "";
+        var title = (model.KbEntryTitle ?? "").Trim();
+        kb.Entries.Add(new KnowledgeEntryModel
+        {
+            Title = title.Length > 0 ? title : JomiPhase3.KnowledgeEntryTitle(content),
+            Content = content, Source = "jomi", Kind = KnowledgeEntryKinds.Material,
+        });
+        kb.UpdatedAt = DateTimeOffset.Now;
+        if (model.KbBind && Guid.TryParse(model.InterviewId, out var interviewId)
+            && _store.Data.ScheduledInterviews.FirstOrDefault(x => x.Id == interviewId) is { } interview
+            && !interview.KnowledgeBaseIds.Contains(kb.Id))
+        {
+            interview.KnowledgeBaseIds.Add(kb.Id);
+            interview.UpdatedAt = DateTimeOffset.Now;
+        }
+        _store.ScheduleSave();
+        card.State = JomiCardStates.Done;
+        AddJomi(new JomiMessage { Text = T("kbText.done", kb.Name), Actions = ["open_page:knowledge"], Mood = JomiMoods.Success });
+    }
+
+    // ───────────── Interview advice (online) ─────────────
+
+    private async Task<JomiMessage> CoachAsync(string question)
+    {
+        var interview = SelectedLink?.Id is { } id ? _store.Data.ScheduledInterviews.FirstOrDefault(x => x.Id == id) : null;
+        // No linked interview: a pasted job description is enough; a short question is not.
+        if (interview is null && question.Length < 60) return new JomiMessage { Text = T("coach.needInterview"), Actions = ["open_page:schedule"] };
+        var bases = interview is null
+            ? _store.Data.KnowledgeBases
+            : _store.Data.KnowledgeBases.Where(kb => interview.KnowledgeBaseIds.Contains(kb.Id)).ToList();
+        if (bases.Count == 0) bases = _store.Data.KnowledgeBases;
+        var input = new JomiCoachInput(
+            question, interview?.Company ?? "", interview?.Role ?? "", interview?.Round ?? "",
+            interview?.JobDescription ?? question, interview?.CompanyInfo ?? "",
+            bases.Select(kb => new JomiCoachKnowledge(kb.Name, kb.Description, kb.Skills)).ToList());
+        try
+        {
+            var raw = await AppServices.Current.AI.CompleteAsync(AIConfigProvider.Current(), JomiPhase3.CoachSystemPrompt(Chinese), JomiPhase3.CoachUserPrompt(input), 1600);
+            if (string.IsNullOrWhiteSpace(raw)) throw new InvalidDataException(Chinese ? "模型没有返回内容" : "The model returned nothing");
+            return new JomiMessage { Text = raw.Trim(), Source = T("coach.source"), Actions = ["open_page:interview"] };
+        }
+        catch (Exception error)
+        {
+            return new JomiMessage { Text = T("coach.failed", error.Message), Mood = JomiMoods.Oops };
+        }
+    }
+
     public void ShowArticle(string id, string label)
     {
         Add(JomiMessage.User(label));
@@ -317,6 +490,11 @@ public sealed class JomiViewModel : ObservableObject
 
     public void RunAction(string action, JomiMessageViewModel source)
     {
+        if (JomiAgent.ParseSettingAction(action) is { } setting)
+        {
+            ApplySetting(setting.Key, setting.Value);
+            return;
+        }
         switch (action)
         {
             case "feedback_draft":
@@ -394,7 +572,11 @@ public sealed class JomiViewModel : ObservableObject
         _store.Data.Preferences.CurrentScheduledInterviewId = interview.Id;
         _store.ScheduleSave();
         card.State = JomiCardStates.Done;
-        AddJomi(new JomiMessage { Text = T("interview.created"), Actions = ["open_page:schedule", "open_page:interview"], Mood = JomiMoods.Success });
+        AddJomi(new JomiMessage
+        {
+            Text = T("interview.created"), Actions = ["open_page:schedule", "open_page:interview"], Mood = JomiMoods.Success,
+            Suggestions = IsAIMode ? [new JomiSuggestion { Label = T("coach.ask"), Query = T("coach.ask") }] : [],
+        });
         RefreshLinkOptions();
     }
 
@@ -500,6 +682,9 @@ public sealed class JomiViewModel : ObservableObject
         {
             Chinese = Chinese,
             HasAI = IsAIMode,
+            AIConfigured = AIConfigured,
+            Platform = "windows",
+            Settings = CurrentSettings(),
             UnreadErrorCode = _center.UnreadErrorCode,
             UnreadErrorDetail = _center.UnreadErrorDetail,
             Linked = linked is null ? null : Info(linked),
@@ -543,12 +728,16 @@ public sealed class JomiViewModel : ObservableObject
 
     private void RefreshTexts()
     {
-        foreach (var name in new[] { nameof(TipText), nameof(ModeLabel), nameof(FooterText), nameof(Placeholder), nameof(SendText), nameof(NewChatTip), nameof(ExpandTip), nameof(CloseTip), nameof(LinkLabel) })
+        foreach (var name in new[] { nameof(TipText), nameof(ModeLabel), nameof(ModeTip), nameof(FooterText), nameof(Placeholder), nameof(SendText), nameof(NewChatTip), nameof(ExpandTip), nameof(CloseTip), nameof(LinkLabel) })
             OnPropertyChanged(name);
         RefreshLinkOptions();
     }
 
-    public void RefreshMode() => OnPropertyChanged(nameof(ModeLabel));
+    public void RefreshMode()
+    {
+        foreach (var name in new[] { nameof(ModeLabel), nameof(IsAIMode), nameof(FooterText) }) OnPropertyChanged(name);
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+    }
 
     private void Center_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -639,10 +828,15 @@ public sealed class JomiCardViewModel : ObservableObject
             .Select(kb => new JomiKnowledgeOptionViewModel(kb.Id, kb.Name, model.InterviewDraft?.RecommendedKnowledgeBaseIDs.Contains(kb.Id.ToString(), StringComparer.OrdinalIgnoreCase) == true, this)).ToList();
         SubmitCommand = new RelayCommand(() => _ = _owner.SubmitFeedbackAsync(this), () => IsDraft || State == JomiCardStates.Failed);
         CancelCommand = new RelayCommand(() => _owner.CancelCard(this), () => IsDraft || State == JomiCardStates.Failed);
-        ConfirmCommand = new RelayCommand(() => { if (IsInterview) _owner.ConfirmInterview(this); else if (IsCompanyInfo) _owner.ConfirmCompanyInfo(this); else if (IsKnowledgeImport) _owner.ConfirmKnowledgeImport(this); else _owner.ConfirmPrepare(this); }, () => IsDraft && (!IsInterview || CanCreateInterview));
+        var newBase = new JomiKbTargetOption(null, T("kbText.newBase"));
+        KbTargets = [.. AppServices.Current.DataStore.Data.KnowledgeBases.Select(kb => new JomiKbTargetOption(kb.Id.ToString(), kb.Name)), newBase];
+        _kbTarget = KbTargets.FirstOrDefault(option => option.Id is not null && string.Equals(option.Id, model.KbTargetId, StringComparison.OrdinalIgnoreCase)) ?? newBase;
+        ConfirmCommand = new RelayCommand(() => { if (IsKnowledgeText) _owner.ConfirmKnowledgeText(this); else if (IsInterview) _owner.ConfirmInterview(this); else if (IsCompanyInfo) _owner.ConfirmCompanyInfo(this); else if (IsKnowledgeImport) _owner.ConfirmKnowledgeImport(this); else _owner.ConfirmPrepare(this); }, () => IsDraft && (!IsInterview || CanCreateInterview));
     }
 
     public JomiCard Model { get; }
+    public IReadOnlyList<JomiKbTargetOption> KbTargets { get; }
+    private JomiKbTargetOption _kbTarget;
     public ICommand SubmitCommand { get; }
     public ICommand CancelCommand { get; }
     public ICommand ConfirmCommand { get; }
@@ -655,6 +849,7 @@ public sealed class JomiCardViewModel : ObservableObject
     public bool IsInterview => Model.Kind == JomiCardKinds.Interview;
     public bool IsCompanyInfo => Model.Kind == JomiCardKinds.CompanyInfo;
     public bool IsKnowledgeImport => Model.Kind == JomiCardKinds.KbImport;
+    public bool IsKnowledgeText => Model.Kind == JomiCardKinds.KbText;
     public bool IsDraft => Model.State == JomiCardStates.Draft;
     public bool IsEditable => IsDraft || Model.State == JomiCardStates.Failed;
     public bool ShowButtons => IsEditable;
@@ -704,13 +899,13 @@ public sealed class JomiCardViewModel : ObservableObject
     public string Hint { get => _hint; set { if (SetProperty(ref _hint, value)) OnPropertyChanged(nameof(HasHint)); } }
     public bool HasHint => _hint.Length > 0;
 
-    public string Title => IsFeedback ? T("feedback.title") : IsInterview ? T("interview.draftTitle") : IsCompanyInfo ? T("company.confirm") : IsKnowledgeImport ? T("kb.planTitle") : T("prepare.title");
+    public string Title => IsKnowledgeText ? T("kbText.title") : IsFeedback ? T("feedback.title") : IsInterview ? T("interview.draftTitle") : IsCompanyInfo ? T("company.confirm") : IsKnowledgeImport ? T("kb.planTitle") : T("prepare.title");
     public string Placeholder => T("feedback.placeholder");
     public string IncludeLogsText => T("feedback.includeLogs");
     public string PrivacyText => T("feedback.privacy");
     public string SubmitText => State == JomiCardStates.Sending ? T("feedback.sending") : T("feedback.send");
     public string CancelText => T("feedback.cancel");
-    public string ConfirmText => T(IsInterview ? "interview.confirm" : IsCompanyInfo ? "company.confirm" : IsKnowledgeImport ? "kb.confirmImport" : "prepare.ok");
+    public string ConfirmText => T(IsKnowledgeText ? "kbText.confirm" : IsInterview ? "interview.confirm" : IsCompanyInfo ? "company.confirm" : IsKnowledgeImport ? "kb.confirmImport" : "prepare.ok");
     public string InterviewTitle => Model.InterviewTitle ?? "";
     public bool CanCreateInterview => Model.InterviewDraft?.CanCreate == true;
     public bool HasConflict => Model.HasConflict;
@@ -727,6 +922,33 @@ public sealed class JomiCardViewModel : ObservableObject
     public string CompanySource => Model.SourceURL is { } source ? T("company.source", source) : "";
     public string ImportSummary => Model.ImportPlan is { } plan && Model.ImportFiles is { } files
         ? string.Join("\n", plan.Assignments.Select(x => $"• {files.FirstOrDefault(f => f.Id == x.FileID)?.FileName ?? x.FileID} → {x.NewKnowledgeBaseName ?? x.TargetKnowledgeBaseID}")) : "";
+
+    // Pasted text → knowledge base.
+    public JomiKbTargetOption KbTarget
+    {
+        get => _kbTarget;
+        set
+        {
+            if (value is null || !SetProperty(ref _kbTarget, value)) return;
+            Model.KbTargetId = value.Id;
+            Model.KbRecommended = false;
+            OnPropertyChanged(nameof(IsNewKnowledgeBase));
+            OnPropertyChanged(nameof(KbRecommendedText));
+            _owner.CardChanged();
+        }
+    }
+    public bool IsNewKnowledgeBase => _kbTarget.Id is null;
+    public string KbNewName { get => Model.KbNewName ?? ""; set { Model.KbNewName = value; OnPropertyChanged(); _owner.CardChanged(); } }
+    public string KbEntryTitle { get => Model.KbEntryTitle ?? ""; set { Model.KbEntryTitle = value; OnPropertyChanged(); _owner.CardChanged(); } }
+    public string KbEntryContent { get => Model.KbEntryContent ?? ""; set { Model.KbEntryContent = value; OnPropertyChanged(); _owner.CardChanged(); } }
+    public bool KbBind { get => Model.KbBind; set { Model.KbBind = value; OnPropertyChanged(); _owner.CardChanged(); } }
+    public bool HasKbBindTarget => !string.IsNullOrEmpty(Model.InterviewId) && IsKnowledgeText;
+    public string KbBindText => T("kbText.bind", Model.InterviewTitle ?? "");
+    public string KbTargetText => T("kbText.target") + (Model.KbRecommended ? T("kbText.recommended") : "");
+    public string KbRecommendedText => KbTargetText;
+    public string KbNewNameText => T("kbText.newName");
+    public string KbTitleText => T("kbText.entryTitle");
+    public string KbContentText => T("kbText.content");
 
     private void SetDraft(Action<JomiInterviewDraft> change)
     {
@@ -753,6 +975,11 @@ public sealed class JomiCardViewModel : ObservableObject
     };
 
     public bool HasStatus => StatusText.Length > 0;
+}
+
+public sealed record JomiKbTargetOption(string? Id, string Name)
+{
+    public override string ToString() => Name;
 }
 
 public sealed class JomiKnowledgeOptionViewModel : ObservableObject

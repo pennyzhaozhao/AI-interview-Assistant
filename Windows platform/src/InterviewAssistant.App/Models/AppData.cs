@@ -29,6 +29,8 @@ public sealed class AppPreferences
     public double JomiVerticalRatio { get; set; } = 1;
     public bool JomiExpanded { get; set; }
     public bool JomiAIFilePrivacyShown { get; set; }
+    /// <summary>The user switched Jomi to offline: no AI calls even when a model is configured.</summary>
+    public bool JomiOffline { get; set; }
     public string Language { get; set; } = "en";
     public string Theme { get; set; } = "dark";
     public string Provider { get; set; } = AIProvider.DeepSeek.ToString();

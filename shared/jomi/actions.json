@@ -27,13 +27,18 @@
     { "id": "bind_kbs", "confirm": true, "from": "card:interview" },
     { "id": "fetch_company_info", "confirm": false, "result": "card:companyInfo" },
     { "id": "save_company_info", "confirm": true, "from": "card:companyInfo" },
-    { "id": "get_feedback_status", "confirm": false }
+    { "id": "get_feedback_status", "confirm": false },
+    { "id": "set_setting:<key>:<value>", "confirm": true, "note": "Button under a settings reply. Keys: jomi (online/offline), capture (on/off), dock (on/off), theme (dark/light), language (zh/en)." },
+    { "id": "draft_kb_text", "confirm": false, "result": "card:kbText" },
+    { "id": "add_kb_text", "confirm": true, "from": "card:kbText" },
+    { "id": "coach_interview", "confirm": false, "note": "Online only. Sends the linked interview's company, role, round, JD and knowledge-base names and skills, never knowledge-base contents." }
   ],
   "cards": {
     "feedback": { "fields": { "issue": "string (editable, required, ≤ 2000 chars)", "includeLogs": "bool (default true)" }, "states": ["draft", "sending", "sent", "failed", "cancelled"], "result": { "code": "10 hex chars" } },
     "prepare": { "fields": { "interviewId": "string" }, "states": ["draft", "done", "cancelled"] },
     "interview": { "fields": { "draft": "strict interview JSON", "knowledgeBaseIds": "string[]", "calendarSync": "bool" }, "states": ["draft", "sending", "done", "failed", "cancelled"] },
     "kbImport": { "fields": { "plan": "local file plan JSON", "bindToCurrentInterview": "bool" }, "states": ["draft", "sending", "done", "failed", "cancelled"] },
+    "kbText": { "fields": { "target": "knowledge-base id or empty for new", "newName": "string", "title": "string", "content": "string (editable)", "bindToInterview": "bool" }, "states": ["draft", "done", "cancelled"] },
     "companyInfo": { "fields": { "interviewId": "string", "markdown": "string", "sourceURL": "https URL" }, "states": ["draft", "sending", "done", "failed", "cancelled"] }
   }
 }

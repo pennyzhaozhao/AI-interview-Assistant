@@ -191,9 +191,25 @@ private struct JomiChatPanel: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(center.t("name"))
                     .font(.appCaptionMedium.weight(.semibold))
-                Text(center.hasAI ? center.t("mode.ai") : center.t("mode.offline"))
-                    .font(.system(size: 11))
+                // Online / offline switch: click to toggle.
+                Button {
+                    refreshMode()
+                    center.setMode(center.isOnline ? "offline" : "online")
+                } label: {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(center.isOnline ? Color.appGreen : Color.appYellow)
+                            .frame(width: 6, height: 6)
+                        Text(center.isOnline ? center.t("mode.ai") : center.t("mode.offline"))
+                            .font(.system(size: 11))
+                        Image(systemName: "arrow.left.arrow.right")
+                            .font(.system(size: 8, weight: .semibold))
+                    }
                     .foregroundStyle(Color.appMuted)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(center.t("mode.toggleTip"))
             }
             Spacer()
             headerButton("square.and.pencil", center.t("header.new")) { center.newChat(context()) }
@@ -287,7 +303,7 @@ private struct JomiChatPanel: View {
         let input = Binding<String>(get: { center.inputText }, set: { center.inputText = $0 })
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .bottom, spacing: 8) {
-                if center.hasAI {
+                if center.isOnline {
                     Button { selectingFiles = true } label: { Image(systemName: "paperclip").frame(width: 28, height: 34) }
                         .buttonStyle(.plain).help(center.t("kb.planTitle"))
                 }
@@ -426,6 +442,7 @@ private struct JomiCardView: View {
 
     private var center: JomiCenter { JomiCenter.shared }
     private var editable: Bool { card.state == .draft || card.state == .failed }
+    @State private var hint: String?
     private var knowledgeBases: [KnowledgeBase] { (try? modelContext.fetch(FetchDescriptor<KnowledgeBase>())) ?? [] }
 
     var body: some View {
@@ -439,6 +456,7 @@ private struct JomiCardView: View {
             case .interview: interview
             case .kbImport: knowledgeImport
             case .companyInfo: companyInfo
+            case .kbText: knowledgeText
             }
         }
         .padding(10)
@@ -455,6 +473,53 @@ private struct JomiCardView: View {
         case .interview: center.t("interview.draftTitle")
         case .kbImport: center.t("kb.planTitle")
         case .companyInfo: center.t("company.confirm")
+        case .kbText: center.t("kbText.title")
+        }
+    }
+
+    /// Pasted text for a knowledge base: pick where it goes, edit, then confirm.
+    @ViewBuilder
+    private var knowledgeText: some View {
+        if card.state == .draft {
+            let bases = knowledgeBases
+            let target = Binding<String>(
+                get: { card.kbTargetId.flatMap { id in bases.first { $0.id.uuidString.caseInsensitiveCompare(id) == .orderedSame }?.id.uuidString } ?? "" },
+                set: { value in center.updateCard(messageID) { $0.kbTargetId = value.isEmpty ? nil : value; $0.kbRecommended = false } })
+            let text: (WritableKeyPath<JomiCard, String?>) -> Binding<String> = { keyPath in
+                Binding(get: { card[keyPath: keyPath] ?? "" }, set: { value in center.updateCard(messageID) { $0[keyPath: keyPath] = value } })
+            }
+            Picker(center.t("kbText.target") + (card.kbRecommended ? center.t("kbText.recommended") : ""), selection: target) {
+                ForEach(bases) { base in Text(base.name).tag(base.id.uuidString) }
+                Text(center.t("kbText.newBase")).tag("")
+            }
+            .font(.appSmall)
+            if target.wrappedValue.isEmpty {
+                TextField(center.t("kbText.newName"), text: text(\.kbNewName)).textFieldStyle(.roundedBorder)
+            }
+            Text(center.t("kbText.entryTitle")).font(.appSmall).foregroundStyle(Color.appMuted)
+            TextField(center.t("kbText.entryTitle"), text: text(\.kbEntryTitle)).textFieldStyle(.roundedBorder)
+            Text(center.t("kbText.content")).font(.appSmall).foregroundStyle(Color.appMuted)
+            TextEditor(text: text(\.kbEntryContent))
+                .font(.appCaption)
+                .scrollContentBackground(.hidden)
+                .frame(minHeight: 70, maxHeight: 160)
+                .padding(4)
+                .background(Color.appField)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            if card.interviewId != nil {
+                Toggle(center.t("kbText.bind", card.interviewTitle ?? ""), isOn: Binding(
+                    get: { card.kbBind }, set: { value in center.updateCard(messageID) { $0.kbBind = value } }))
+                    .font(.appSmall).toggleStyle(.checkbox)
+            }
+            if let hint { Text(hint).font(.appSmall).foregroundStyle(Color.appDanger) }
+            HStack {
+                Button(center.t("kbText.confirm")) { hint = center.confirmKnowledgeText(messageID, modelContext: modelContext) }
+                    .buttonStyle(.borderedProminent)
+                Button(center.t("feedback.cancel")) { center.cancelCard(messageID) }.buttonStyle(.bordered)
+            }.controlSize(.small)
+        } else {
+            Text(card.kbEntryTitle ?? "").font(.appSmall)
+            status
         }
     }
 

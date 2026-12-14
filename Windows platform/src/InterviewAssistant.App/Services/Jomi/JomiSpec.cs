@@ -30,6 +30,8 @@ public sealed class JomiStrings
 
     public IReadOnlyCollection<string> Keys(bool chinese) => (chinese ? _zh : _en).Keys;
 
+    public bool Has(string key) => _zh.ContainsKey(key) || _en.ContainsKey(key);
+
     public string Get(string key, bool chinese, params object[] args)
     {
         var table = chinese ? _zh : _en;
@@ -116,7 +118,9 @@ public sealed class JomiErrorCatalog
     }
 }
 
-public sealed record JomiIntent(string Id, string? Code = null, IReadOnlyList<string>? FallbackActions = null)
+/// <param name="Setting">For a settings request: the setting key (jomi, capture, dock, theme, language).</param>
+/// <param name="Value">The value the user asked for, or null when they only asked about it.</param>
+public sealed record JomiIntent(string Id, string? Code = null, IReadOnlyList<string>? FallbackActions = null, string? Setting = null, string? Value = null)
 {
     public static JomiIntent Help { get; } = new("help");
 }
@@ -124,16 +128,25 @@ public sealed record JomiIntent(string Id, string? Code = null, IReadOnlyList<st
 /// <summary>shared/jomi/intents.json: ordered keyword rules that run before help retrieval.</summary>
 public sealed class JomiIntentRouter
 {
-    private sealed record Rule(string Id, bool Exact, IReadOnlyList<string> Patterns, Regex? Code, bool RequiresUnreadError, bool SkipWhenHow, bool NeedsAI, IReadOnlyList<string> FallbackActions);
+    private sealed record Rule(string Id, bool Exact, IReadOnlyList<string> Patterns, Regex? Code, bool RequiresUnreadError, bool SkipWhenHow, bool NeedsAI, IReadOnlyList<string> FallbackActions,
+        string? Setting, IReadOnlyList<(string Value, IReadOnlyList<string> Words)> Values);
 
     private readonly List<Rule> _rules = [];
     private readonly List<string> _howWords;
+    private readonly List<string> _questionWords = [];
+    private readonly List<string> _commandWords = [];
 
     public JomiIntentRouter(string json)
     {
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
         _howWords = root.GetProperty("howWords").EnumerateArray().Select(value => value.GetString() ?? "").Where(value => value.Length > 0).ToList();
+        if (root.TryGetProperty("settingWords", out var settingWords))
+        {
+            // Kept with their spaces: "will " must not match "willing".
+            _questionWords = RawWords(settingWords, "question");
+            _commandWords = RawWords(settingWords, "command");
+        }
         foreach (var item in root.GetProperty("intents").EnumerateArray())
         {
             _rules.Add(new Rule(
@@ -144,8 +157,45 @@ public sealed class JomiIntentRouter
                 Bool(item, "requiresUnreadError"),
                 Bool(item, "skipWhenHowQuestion"),
                 Bool(item, "needsAI"),
-                item.TryGetProperty("fallbackActions", out var actions) ? actions.EnumerateArray().Select(value => value.GetString() ?? "").ToList() : []));
+                item.TryGetProperty("fallbackActions", out var actions) ? actions.EnumerateArray().Select(value => value.GetString() ?? "").ToList() : [],
+                item.TryGetProperty("setting", out var setting) ? setting.GetString() : null,
+                item.TryGetProperty("values", out var values) && values.ValueKind == JsonValueKind.Object
+                    ? values.EnumerateObject().Select(value => (value.Name, (IReadOnlyList<string>)Words(item.GetProperty("values"), value.Name))).ToList()
+                    : []));
         }
+    }
+
+    private static List<string> Words(JsonElement parent, string name) =>
+        parent.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Select(value => value.GetString() ?? "").Select(JomiText.Normalize).Where(value => value.Length > 0).ToList()
+            : [];
+
+    private static List<string> RawWords(JsonElement parent, string name) =>
+        parent.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Select(value => (value.GetString() ?? "").ToLowerInvariant()).Where(value => value.Length > 0).ToList()
+            : [];
+
+    /// <summary>The values a setting can take, in the order intents.json lists them.</summary>
+    public IReadOnlyList<string> SettingValues(string setting) =>
+        _rules.FirstOrDefault(rule => rule.Setting == setting)?.Values.Select(value => value.Value).ToList() ?? [];
+
+    /// <summary>
+    /// The value a settings request asks for: the value whose longest word appears in the text ("取消隐藏" beats "隐藏").
+    /// Null when no value word appears, or when the text is only a question ("共享屏幕会被看到吗？").
+    /// </summary>
+    private string? WantedValue(Rule rule, string text)
+    {
+        if (rule.Values.Count == 0) return null;
+        var lower = " " + JomiText.Normalize(text) + " ";
+        var asking = _questionWords.Any(word => lower.Contains(word, StringComparison.Ordinal));
+        var commanding = _commandWords.Any(word => lower.Contains(word, StringComparison.Ordinal));
+        if (asking && !commanding) return null;
+        string? best = null;
+        var bestLength = 0;
+        foreach (var (value, words) in rule.Values)
+            foreach (var word in words)
+                if (word.Length > bestLength && ContainsWord(lower, word)) { best = value; bestLength = word.Length; }
+        return best;
     }
 
     private static bool Bool(JsonElement item, string name) => item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
@@ -153,9 +203,24 @@ public sealed class JomiIntentRouter
     /// <summary>Lower-cased, trimmed, without trailing punctuation.</summary>
     public static string Clean(string text) => JomiText.Normalize(text).TrimEnd('?', '？', '!', '！', '.', '。', '~', '～', ',', '，', ' ');
 
+    /// <summary>The request part of a message: its first line, up to a colon ("加到 Java 知识库：HashMap 是什么？" → "加到 Java 知识库").</summary>
+    public static string Head(string text)
+    {
+        var head = text.Trim();
+        var newline = head.IndexOf('\n');
+        if (newline >= 0) head = head[..newline];
+        for (var index = 0; index < head.Length; index++)
+        {
+            if (head[index] == '：' || (head[index] == ':' && !(index + 2 < head.Length && head[index + 1] == '/' && head[index + 2] == '/')))
+                return index == 0 ? head : head[..index];
+        }
+        return head;
+    }
+
+    /// <summary>"How / where / why" in the request part only: pasted content may well contain "是什么".</summary>
     public bool IsHowQuestion(string text)
     {
-        var padded = " " + Clean(text) + " ";
+        var padded = " " + Clean(Head(text)) + " ";
         return _howWords.Any(word => padded.Contains(word, StringComparison.Ordinal));
     }
 
@@ -172,12 +237,28 @@ public sealed class JomiIntentRouter
             var matched = code is not null || (rule.Exact
                 ? rule.Patterns.Contains(clean)
                 : rule.Patterns.Any(pattern => Contains(clean, pattern)));
-            if (matched) return new JomiIntent(rule.Id, code, rule.FallbackActions);
+            if (matched) return new JomiIntent(rule.Id, code, rule.FallbackActions, rule.Setting, rule.Setting is null ? null : WantedValue(rule, text));
         }
         return JomiIntent.Help;
     }
 
     /// <summary>ASCII patterns must match whole words ("bug" not in "debug"); CJK patterns match anywhere.</summary>
+    /// <summary>Like <see cref="Contains"/>, but only ASCII letters and digits break a word ("ai" matches in "ai模式").</summary>
+    private static bool ContainsWord(string text, string word)
+    {
+        if (JomiText.ContainsCjk(word)) return text.Contains(word, StringComparison.Ordinal);
+        static bool Ascii(char character) => character < 128 && char.IsLetterOrDigit(character);
+        var index = 0;
+        while ((index = text.IndexOf(word, index, StringComparison.Ordinal)) >= 0)
+        {
+            var before = index == 0 || !Ascii(text[index - 1]);
+            var after = index + word.Length >= text.Length || !Ascii(text[index + word.Length]);
+            if (before && after) return true;
+            index++;
+        }
+        return false;
+    }
+
     private static bool Contains(string text, string pattern)
     {
         if (JomiText.ContainsCjk(pattern)) return text.Contains(pattern, StringComparison.Ordinal);
