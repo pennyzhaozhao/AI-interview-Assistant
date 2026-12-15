@@ -52,9 +52,12 @@ public sealed class SettingsViewModel : PageViewModel
     private string _speechResourceId = "volc.seedasr.sauc.duration";
     private string _speechStatus = "";
     private bool _isTesting;
+    private bool _isTestingVision;
     private bool _isTestingSpeech;
     private string _status = "";
+    private string _visionStatus = "";
     private StatusKind _statusKind;
+    private StatusKind _visionStatusKind;
     private StatusKind _speechStatusKind;
     private string _prompterBackgroundColor = "#000000";
     private string _prompterFontColor = "#FFFFFF";
@@ -70,6 +73,7 @@ public sealed class SettingsViewModel : PageViewModel
         SpeechRecognitionEngines = [];
         SaveCommand = new AsyncRelayCommand(SaveAsync);
         TestConnectionCommand = new AsyncRelayCommand(TestConnectionAsync, () => !IsTesting);
+        TestVisionCommand = new AsyncRelayCommand(TestVisionAsync, () => !IsTestingVision);
         TestSpeechConnectionCommand = new AsyncRelayCommand(TestSpeechConnectionAsync, () => !IsTestingSpeech);
         SaveSpeechCommand = new AsyncRelayCommand(SaveSpeechAsync);
         RefreshModelsCommand = new AsyncRelayCommand(() => RefreshModelsAsync(showResult: true), () => !IsRefreshingModels);
@@ -117,6 +121,7 @@ public sealed class SettingsViewModel : PageViewModel
     public ObservableCollection<string> Models { get; }
     public ICommand SaveCommand { get; }
     public ICommand TestConnectionCommand { get; }
+    public ICommand TestVisionCommand { get; }
     public ICommand RefreshModelsCommand { get; }
 
     private bool _isRefreshingModels;
@@ -596,10 +601,28 @@ public sealed class SettingsViewModel : PageViewModel
         private set { if (SetProperty(ref _isTesting, value)) CommandManager.InvalidateRequerySuggested(); }
     }
 
+    public bool IsTestingVision
+    {
+        get => _isTestingVision;
+        private set { if (SetProperty(ref _isTestingVision, value)) CommandManager.InvalidateRequerySuggested(); }
+    }
+
     public string Status
     {
         get => _status;
         private set => SetProperty(ref _status, value);
+    }
+
+    public string VisionStatus
+    {
+        get => _visionStatus;
+        private set => SetProperty(ref _visionStatus, value);
+    }
+
+    public StatusKind VisionStatusKind
+    {
+        get => _visionStatusKind;
+        private set => SetProperty(ref _visionStatusKind, value);
     }
 
     public async Task ClearLocalDataAsync()
@@ -720,6 +743,58 @@ public sealed class SettingsViewModel : PageViewModel
         finally
         {
             IsTesting = false;
+        }
+    }
+
+    private void SetVisionStatus(string text, StatusKind kind)
+    {
+        VisionStatus = text;
+        VisionStatusKind = kind;
+    }
+
+    /// <summary>
+    /// Sends a generated image with a known digit to the configured model and checks that it reads the
+    /// digit back. Separate from <see cref="TestConnectionAsync"/> so text-only models can still pass the
+    /// plain connection test while the vision result is reported on its own.
+    /// </summary>
+    private async Task TestVisionAsync()
+    {
+        IsTestingVision = true;
+        var chinese = LocalizationManager.Instance.IsChinese;
+        SetVisionStatus(chinese ? "正在测试图片理解…" : "Testing image understanding…", StatusKind.Testing);
+        try
+        {
+            PersistFields();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var answer = await AppServices.Current.AI.TestImageAsync(
+                CurrentConfig(),
+                Services.VisionTestImage.CreatePng(),
+                $"Read the single large digit in this image and reply with only that digit. Do not explain.",
+                timeout.Token);
+            var normalized = new string(answer.Where(character => char.IsDigit(character)).ToArray());
+            if (normalized == Services.VisionTestImage.ExpectedDigit)
+            {
+                SetVisionStatus(chinese
+                    ? $"{SelectedProvider.DisplayName} 可以理解图片：模型正确识别了测试图片中的数字 {Services.VisionTestImage.ExpectedDigit}。"
+                    : $"{SelectedProvider.DisplayName} understands images: the model read the test digit {Services.VisionTestImage.ExpectedDigit} correctly.", StatusKind.Success);
+            }
+            else
+            {
+                var preview = answer.Length > 120 ? answer[..120] + "…" : answer;
+                SetVisionStatus(chinese
+                    ? $"模型返回了内容但未正确识别测试数字（期望 {Services.VisionTestImage.ExpectedDigit}）：{preview}"
+                    : $"The model replied but did not read the test digit correctly (expected {Services.VisionTestImage.ExpectedDigit}): {preview}", StatusKind.Error);
+            }
+        }
+        catch (Exception exception)
+        {
+            SetVisionStatus(chinese
+                ? "当前模型或服务商不支持图片输入，或图片请求失败：" + exception.Message
+                : "This model or provider does not accept image input, or the image request failed: " + exception.Message, StatusKind.Error);
+        }
+        finally
+        {
+            IsTestingVision = false;
         }
     }
 
