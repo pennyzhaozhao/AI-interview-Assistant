@@ -36,6 +36,9 @@ public sealed class AppPreferences
     public string Provider { get; set; } = AIProvider.DeepSeek.ToString();
     public string MockInterviewLanguage { get; set; } = "followApp";
     public string InterviewerLanguage { get; set; } = "followApp";
+    public bool TranslateEnglishQuestions { get; set; }
+    public string QuestionTranslationSource { get; set; } = "en";
+    public string QuestionTranslationTarget { get; set; } = "zh-Hans";
     /// <summary>Default language used for coding questions. Shared with the prompt-board picker.</summary>
     public string CodeLanguage { get; set; } = "python";
     public bool HidePrompterFromCapture { get; set; } = true;

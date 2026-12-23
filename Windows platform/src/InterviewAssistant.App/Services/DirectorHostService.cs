@@ -133,6 +133,21 @@ public sealed class DirectorHostService : IAsyncDisposable
                 var path = target.Split('?')[0];
                 var body = Encoding.UTF8.GetString(request.Body);
 
+                if (method == "GET" && (path is "/companion/katex.js" or "/companion/read-aloud.js"))
+                {
+                    var resource = path == "/companion/katex.js" ? "Companion.KaTeX" : "Companion.ReadAloud";
+                    await using var asset = typeof(DirectorHostService).Assembly.GetManifestResourceStream(resource);
+                    if (asset is null)
+                    {
+                        await WriteResponseAsync(stream, "404 Not Found", "text/plain", "", cancellationToken);
+                        return;
+                    }
+                    using var buffer = new MemoryStream();
+                    await asset.CopyToAsync(buffer, cancellationToken);
+                    await WriteBinaryResponseAsync(stream, "200 OK", "application/javascript; charset=utf-8", buffer.ToArray(), cancellationToken);
+                    return;
+                }
+
                 if (path.StartsWith("/api/remote", StringComparison.OrdinalIgnoreCase))
                 {
                     await HandleRemoteAsync(client, stream, request, path, cancellationToken);
@@ -150,11 +165,18 @@ public sealed class DirectorHostService : IAsyncDisposable
                             Sequence = item.Sequence,
                             Kind = item.Kind,
                             QuestionID = item.QuestionID,
+                            Question = item.Question,
+                            QuestionTranslation = item.QuestionTranslation,
+                            TranslationSourceLanguage = item.TranslationSourceLanguage,
+                            TranslationTargetLanguage = item.TranslationTargetLanguage,
                             Text = item.Text,
+                            AudioMode = item.AudioMode,
                             Mode = item.Mode,
                             HostBoardOpen = item.HostBoardOpen,
                             CreatedAt = item.CreatedAt,
                             ImageMimeType = item.ImageMimeType,
+                            ImageGroupID = item.ImageGroupID,
+                            IsThinking = item.IsThinking,
                             ImageURL = item.ImageBase64 is null ? item.ImageURL : $"/api/image?id={item.QuestionID}"
                         }).ToList();
                     }
@@ -479,14 +501,17 @@ public sealed class DirectorHostService : IAsyncDisposable
     {
         var zh = AppServices.Current.DataStore.Data.Preferences.Language.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
         var title = zh ? "双机位助手" : "Companion Display";
-        var waiting = zh ? "等待 AI 回答…" : "Waiting for the AI answer…";
         return CompanionPage
-            .Replace("__TITLE__", title, StringComparison.Ordinal)
-            .Replace("__WAITING__", waiting, StringComparison.Ordinal)
+            .Replace("__EN__", zh ? "zh-CN" : "en", StringComparison.Ordinal)
+            .Replace("__COMPANION_DISPLAY__", title, StringComparison.Ordinal)
+            .Replace("__QUESTION__", zh ? "题目" : "QUESTION", StringComparison.Ordinal)
+            .Replace("__SCREENSHOT__", zh ? "截图" : "Screenshot", StringComparison.Ordinal)
+            .Replace("__ANSWER__", zh ? "回答" : "ANSWER", StringComparison.Ordinal)
+            .Replace("__THINKING__", zh ? "正在生成答案" : "Generating answer", StringComparison.Ordinal)
             .Replace("__MUTED__", zh ? "静音" : "Muted", StringComparison.Ordinal)
-            .Replace("__SYSTEM__", zh ? "系统声音" : "System", StringComparison.Ordinal)
-            .Replace("__MICROPHONE__", zh ? "麦克风" : "Mic", StringComparison.Ordinal)
-            .Replace("__EXIT__", zh ? "退出双机位模式" : "Exit dual-device mode", StringComparison.Ordinal);
+            .Replace("__SYSTEM_AUDIO__", zh ? "系统声音" : "System Audio", StringComparison.Ordinal)
+            .Replace("__MICROPHONE__", zh ? "麦克风" : "Microphone", StringComparison.Ordinal)
+            .Replace("__END_INTERVIEW__", zh ? "结束面试" : "End Interview", StringComparison.Ordinal);
     }
 
     private static string ControllerPageForCurrentLanguage()
@@ -514,7 +539,397 @@ public sealed class DirectorHostService : IAsyncDisposable
             .Replace("发送失败：", "Send failed: ");
     }
     private const string CompanionPage = """
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>__TITLE__</title><style>*{box-sizing:border-box}body{margin:0;background:#f5f7fc;color:#152038;font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:820px;margin:auto;padding:16px}.top{display:flex;justify-content:space-between;align-items:center}.card{background:#fff;border:1px solid #e1e7f1;border-radius:22px;padding:22px;margin-top:16px;box-shadow:0 12px 36px #20345b12}#answer{white-space:pre-wrap;font-size:20px;line-height:1.62;min-height:220px}.modes{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}button{border:0;border-radius:13px;padding:13px;background:#edf2fb;color:#43516a;font-weight:700}button.on{background:#326cff;color:#fff}.exit{width:100%;margin-top:12px;color:#c43c4d;background:#feecef}</style></head><body><main><div class="top"><h2>__TITLE__</h2><span id="status">__WAITING__</span></div><section class="card"><div id="answer">__WAITING__</div></section><section class="card modes"><button id="muted" onclick="audio('muted')">__MUTED__</button><button id="systemAudio" onclick="audio('systemAudio')">__SYSTEM__</button><button id="microphone" onclick="audio('microphone')">__MICROPHONE__</button></section><button class="exit" onclick="exitSession()">__EXIT__</button></main><script>let seq=0,mode='muted';async function poll(){try{let s=await(await fetch('/api/state?after='+seq,{cache:'no-store'})).json();for(let p of s.packets||[]){seq=Math.max(seq,p.sequence||0);if(p.kind==='answer')document.getElementById('answer').textContent=p.text||'__WAITING__';if(p.audioMode)mode=p.audioMode}document.querySelectorAll('.modes button').forEach(b=>b.classList.toggle('on',b.id===mode));document.getElementById('status').textContent=mode}catch(e){document.getElementById('status').textContent='Offline'}finally{setTimeout(poll,500)}}async function sendCommand(text){await fetch('/api/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'command',text})})}async function audio(m){await sendCommand('audio:'+m)}async function exitSession(){await sendCommand('session:exit');document.getElementById('status').textContent='Closed'}poll()</script></body></html>
+<!doctype html>
+<html lang="__EN__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__COMPANION_DISPLAY__</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#f5f7fc;color:#152038;font:16px -apple-system,BlinkMacSystemFont,sans-serif}
+main{max-width:920px;margin:auto;padding:18px}
+header{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#status{color:#168755;background:#e8f8ef;border-radius:999px;padding:7px 12px;font-weight:700}
+.card{background:#fff;border:1px solid #e1e7f1;border-radius:22px;padding:22px;margin:16px 0;box-shadow:0 12px 36px #20345b12}
+.label{color:#71809a;font-size:12px;font-weight:800;letter-spacing:.08em;margin-bottom:10px}
+#question,#answer{font-size:18px;line-height:1.62;overflow-wrap:anywhere}
+#question{white-space:pre-wrap}
+.question-card{padding:12px 16px}
+#question{max-height:4.8em;overflow:auto;font-size:15px}
+.shots{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity}
+.shots button{flex:none;padding:0;border:1px solid #e1e7f1;border-radius:8px;background:#f5f7fc;overflow:hidden;scroll-snap-align:start}
+.shots img{display:block;width:clamp(96px,25vw,168px);height:82px;object-fit:contain}
+dialog{border:0;border-radius:12px;max-width:94vw;padding:8px}
+dialog::backdrop{background:#000b}
+dialog img{display:block;max-width:90vw;max-height:85vh;object-fit:contain}
+.math-display{display:block;overflow-x:auto;padding:4px 0}
+#thinking{width:28px;height:28px;color:#2e3036;animation:spin 1s steps(8) infinite}
+#thinking svg{display:block;width:100%;height:100%}
+.read-aloud-controls{position:sticky;top:0;z-index:4;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:6px 0;margin:4px 0 12px;background:#fff;border-bottom:1px solid #e1e7f1}
+.read-aloud-controls button{min-height:36px;padding:5px 10px;border:1px solid #e1e7f1;border-radius:9px;background:#f4f7fc;color:#2e3036;font:inherit;font-size:13px;cursor:default}
+.question-translation{font-size:14px;line-height:1.45;color:#526782;margin-top:5px;overflow-wrap:anywhere}
+.translation-options{margin-top:8px;color:#526782;font-size:13px}
+.translation-options summary{width:fit-content;cursor:pointer}
+.translation-options>div{display:flex;align-items:end;flex-wrap:wrap;gap:8px;margin-top:8px}
+.translation-options label{display:grid;gap:3px}
+.translation-options select,.translation-options button{font:inherit;border:1px solid #e1e7f1;border-radius:7px;padding:5px;background:#f4f7fc;color:#152038}
+.translation-options button:disabled{opacity:.45}
+.read-aloud-controls button:disabled{opacity:.45}
+.read-aloud-controls svg{width:23px;height:23px;vertical-align:middle}
+.read-aloud-controls small{color:#56667e}
+.read-aloud-focus{padding:8px 10px;margin-bottom:8px;border-radius:8px;background:#fff0ad;color:#221d0b}
+::highlight(spoken-answer-sentence){background:#fff0ad;color:#805000}
+#answer{touch-action:manipulation}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#thinking{animation:none}}
+.code-card{position:relative;margin:14px 0;border:1px solid #e4e4e4;border-radius:22px;background:white;overflow:hidden}
+.code-scroll{overflow-x:auto;padding:48px 18px 18px}
+.code-scroll pre{margin:0;width:max-content;min-width:100%;font:13px/21px ui-monospace,SFMono-Regular,Menlo,monospace;color:#222;white-space:pre;tab-size:4}
+.line-no{display:inline-block;width:28px;margin-right:16px;text-align:right;color:#757575;user-select:none;-webkit-user-select:none}
+.keyword{color:#ae332a}.string{color:#096a98}.number{color:#235da8}.comment{color:#686f79}
+.copy-code{position:absolute;right:14px;top:14px;width:34px;height:34px;border:0;border-radius:8px;background:#fffffff5;color:#62666e;font-size:20px}
+.copy-code svg{width:19px;height:19px;vertical-align:middle}
+.copy-code.copied{color:#168755}
+#answer :not(pre)>code{font-family:ui-monospace,monospace;background:#eef2f8;padding:2px 5px;border-radius:5px}
+.modes{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+button{cursor:pointer}
+.modes button,#end{border:0;border-radius:13px;padding:13px;background:#edf2fb;color:#43516a;font-weight:700}
+.modes button[aria-pressed=true]{background:#326cff;color:#fff}
+.modes button:disabled,#end:disabled{opacity:.55}
+#end{width:100%;background:#feecef;color:#c83c4c}
+</style>
+</head>
+<body><main>
+<header><h2>__COMPANION_DISPLAY__</h2><span id="status" role="status"></span></header>
+<section class="card question-card"><div class="label">__QUESTION__</div>
+<div id="shots" class="shots" hidden></div><div id="question"></div><div id="question-translation" class="question-translation" lang="zh-CN" hidden></div>
+<details id="translation-options" class="translation-options" hidden><summary></summary><div>
+<label><span></span><select id="translation-source"></select></label>
+<label><span></span><select id="translation-target"></select></label>
+<button id="translation-apply" type="button"></button><small id="translation-status" role="status"></small>
+</div></details>
+</section>
+<section class="card"><div class="label">__ANSWER__</div><div id="thinking" role="status" aria-label="__THINKING__" hidden><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.25L12 2"/><path opacity=".87" d="M16.066 7.934L19.071 4.929"/><path opacity=".75" d="M17.75 12L22 12"/><path opacity=".63" d="M16.066 16.066L19.071 19.071"/><path opacity=".51" d="M12 17.75L12 22"/><path opacity=".39" d="M7.934 16.066L4.929 19.071"/><path opacity=".27" d="M6.25 12L2 12"/><path opacity=".15" d="M7.934 7.934L4.929 4.929"/></svg></div><div id="answer"></div></section>
+<section class="card modes">
+<button id="muted">__MUTED__</button>
+<button id="system">__SYSTEM_AUDIO__</button>
+<button id="microphone">__MICROPHONE__</button>
+</section>
+<button id="end">__END_INTERVIEW__</button>
+</main>
+<dialog id="image-preview"><img id="full-shot" alt=""></dialog>
+<script src="/companion/katex.js"></script>
+<script src="/companion/read-aloud.js"></script>
+<script>
+const zh = document.documentElement.lang === 'zh-CN';
+const get = id => document.getElementById(id);
+function bindTranslationOptions() {
+  const options = get('translation-options');
+  const source = get('translation-source'), target = get('translation-target');
+  const apply = get('translation-apply'), status = get('translation-status');
+  options.querySelector('summary').textContent = zh ? '问题翻译' : 'Question translation';
+  source.previousElementSibling.textContent = zh ? '原语言' : 'Source language';
+  target.previousElementSibling.textContent = zh ? '译成' : 'Target language';
+  apply.textContent = zh ? '应用' : 'Apply';
+  const languages = [
+    ['auto','自动识别','Auto-detect'], ['en','英文','English'], ['zh-Hans','简体中文','Simplified Chinese'],
+    ['zh-Hant','繁体中文','Traditional Chinese'], ['ja','日语','Japanese'], ['ko','韩语','Korean'],
+    ['fr','法语','French'], ['de','德语','German'], ['es','西班牙语','Spanish']
+  ];
+  for (const [id, chinese, english] of languages) {
+    if (['auto','en','zh-Hans'].includes(id)) source.add(new Option(zh ? chinese : english, id));
+    if (id !== 'auto') target.add(new Option(zh ? chinese : english, id));
+  }
+  let dirty = false, submitting = false, saved = '';
+  function updateButton() {
+    apply.disabled = submitting || !dirty || source.value === target.value;
+    status.textContent = source.value === target.value ? (zh ? '请选择不同的语言' : 'Choose two different languages') : '';
+  }
+  source.onchange = target.onchange = () => { dirty = true; updateButton(); };
+  apply.onclick = async () => {
+    submitting = true;
+    const pair = source.value + ':' + target.value;
+    updateButton();
+    try {
+      await command('translation:' + pair);
+      saved = pair;
+      dirty = false;
+      options.open = false;
+    } catch {
+      status.textContent = zh ? '未能保存，请重试' : 'Could not save. Try again.';
+    } finally {
+      submitting = false;
+      apply.disabled = !dirty || source.value === target.value;
+    }
+  };
+  return state => {
+    const from = state.translationSourceLanguage, to = state.translationTargetLanguage;
+    options.hidden = !(state.hostBoardOpen && from && to);
+    if (options.hidden) { dirty = false; options.open = false; saved = ''; return; }
+    if (!dirty && !submitting && saved !== from + ':' + to) {
+      source.value = from;
+      target.value = to;
+      saved = from + ':' + to;
+      updateButton();
+    }
+  };
+}
+const updateTranslationOptions = bindTranslationOptions();
+const readAloud = window.createAnswerReadAloud?.(get('answer'), zh);
+const buttons = [...document.querySelectorAll('.modes button')];
+const escapeHTML = value => value.replace(/[&<>]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[ch]));
+const COPY='<svg viewBox="0 0 24 24" fill="none"><path d="M3 7.5C3 4.9 4.9 3 7.5 3h3C13.1 3 15 4.9 15 7.5v3c0 2.6-1.9 4.5-4.5 4.5h-3C4.9 15 3 13.1 3 10.5zM9 13.5C9 10.9 10.9 9 13.5 9h3c2.6 0 4.5 1.9 4.5 4.5v3c0 2.6-1.9 4.5-4.5 4.5h-3C10.9 21 9 19.1 9 16.5z" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/></svg>',OK='<svg viewBox="0 0 24 24" fill="none"><path d="M3 10.98C3 9.35 3.35 9 4.98 9h1.79c.9 0 1.06-.16 1.78-1.1l1.97-3.98c.16-.32.58-1.17 1.36-1.48.77-.32 1.66 0 2 .12 1.13.4 1.48 1.06 1.36 2.14l-.28 2.71C14.85 8.57 15.18 9 16.39 9h.38c3.87 0 4.46 1.21 3.9 4.62l-.51 3.08C19.7 19.42 18.99 20 16.25 20H4.98C3.35 20 3 19.65 3 18.02zM8 9v11" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+let sequence = 0;
+const companionState = {};
+async function readState() {
+  const response = await fetch('/api/state?compact=1&after=' + sequence, {cache:'no-store'});
+  if (!response.ok) throw Error(response.status);
+  const state = await response.json();
+  companionState.hostBoardOpen = state.hostBoardOpen;
+  for (const packet of state.packets || []) {
+    sequence = Math.max(sequence, packet.sequence);
+    if (packet.audioMode) companionState.audioMode = packet.audioMode;
+    if (packet.isThinking != null) companionState.isThinking = packet.isThinking;
+    if (packet.kind === 'question') {
+      if (!packet.imageGroupID || packet.imageGroupID !== companionState.imageGroupID) {
+        companionState.imageGroupID = packet.imageGroupID;
+        companionState.imageURLs = [];
+      }
+      if (packet.imageURL) companionState.imageURLs.push(packet.imageURL);
+      companionState.question = packet.text;
+      companionState.questionTranslation = '';
+      companionState.text = '';
+    } else if (packet.kind === 'translationSettings') {
+      companionState.translationSourceLanguage = packet.translationSourceLanguage;
+      companionState.translationTargetLanguage = packet.translationTargetLanguage;
+      companionState.questionTranslation = '';
+    } else if (packet.kind === 'translation' && packet.question === companionState.question) {
+      companionState.questionTranslation = packet.questionTranslation;
+    } else if (packet.kind === 'answer') {
+      if (packet.question && packet.question !== companionState.question) {
+        companionState.imageURLs = [];
+        companionState.question = packet.question;
+        companionState.questionTranslation = '';
+      }
+      companionState.text = packet.text;
+    }
+  }
+  return companionState;
+}
+
+let lastAnswer, active = false, ended = false, pending = null, noticeUntil = 0;
+
+let currentImages = [];
+function showQuestion(state) {
+  const urls = state.imageURLs || (state.imageURL ? [state.imageURL] : []);
+  const gallery = get('shots'), question = get('question');
+  if (urls.length !== currentImages.length || urls.some((url, i) => url !== currentImages[i])) {
+    currentImages = urls;
+    gallery.replaceChildren(...urls.map((url, i) => {
+      const button = document.createElement('button');
+      const image = document.createElement('img');
+      image.alt = (zh ? '查看截图 ' : 'View screenshot ') + (i + 1);
+      image.src = url;
+      button.append(image);
+      button.onclick = () => {
+        get('full-shot').src = url;
+        get('image-preview').showModal();
+      };
+      return button;
+    }));
+  }
+  gallery.hidden = urls.length === 0;
+  question.hidden = urls.length > 0;
+  question.textContent = state.question || (zh ? '等待识别题目…' : 'Waiting for the question…');
+  const translation = get('question-translation');
+  translation.textContent = state.questionTranslation || '';
+  translation.lang = state.translationTargetLanguage || '';
+  translation.hidden = urls.length > 0 || !translation.textContent;
+}
+get('image-preview').onclick = () => get('image-preview').close();
+
+function renderProse(value) {
+  const fragments = [];
+  // Store inline code and formulas before applying Markdown formatting.
+  const tokens = /`[^`\n]+`|\\\[([\s\S]+?)\\\]|\\\((.+?)\\\)|\$\$([\s\S]+?)\$\$|(?<![\\$])\$(?![\s$])([^$\n]+?)\$(?![\d$])|\\begin\{([A-Za-z]+\*?)\}[\s\S]*?\\end\{\5\}/g;
+  const marked = value.replace(tokens, (raw, bracket, paren, dollarBlock, dollarInline, environment) => {
+    const source = bracket ?? paren ?? dollarBlock ?? dollarInline ?? (environment ? raw : undefined);
+    let html = '<code>' + escapeHTML(raw.slice(1, -1)) + '</code>';
+    if (source !== undefined) {
+      const displayMode = bracket !== undefined || dollarBlock !== undefined || !!environment;
+      html = '<span class="formula-source">' + escapeHTML(raw) + '</span>';
+      if (window.katex) {
+        try {
+          const math = window.katex.renderToString(source, {output:'mathml', displayMode, throwOnError:true, trust:false, maxExpand:500});
+          html = displayMode ? '<span class="math-display">' + math + '</span>' : math;
+        } catch {}
+      }
+    }
+    const index = fragments.push(html) - 1;
+    return '\u0001' + index + '\u0002';
+  });
+  return escapeHTML(marked)
+    .replace(/\*\*([^*]+)\*\*/g,'<strong></strong>')
+    .replace(/^### (.+)$/gm,'<h3></h3>')
+    .replace(/^## (.+)$/gm,'<h2></h2>')
+    .replace(/^# (.+)$/gm,'<h1></h1>')
+    .replace(/^[-*] (.+)$/gm,'• ')
+    .replace(/\n{3,}/g,'\n\n').replace(/\n/g,'<br>')
+    .replace(/\u0001(\d+)\u0002/g, (raw, i) => fragments[i] ?? raw);
+}
+
+function highlight(line) {
+  const tokens = /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\/\/.*|#.*)|\b(class|def|func|return|if|else|elif|for|while|let|var|public|private|static|import|from|in|try|catch|throw|throws|new|const|int|double|float|bool|void|true|false|null|None|self|this)\b|\b(\d+(?:\.\d+)?)\b/g;
+  let result = '', offset = 0;
+  for (const match of line.matchAll(tokens)) {
+    const style = match[1] ? 'string' : match[2] ? 'comment' : match[3] ? 'keyword' : 'number';
+    result += escapeHTML(line.slice(offset, match.index)) + '<span class="' + style + '">' + escapeHTML(match[0]) + '</span>';
+    offset = match.index + match[0].length;
+  }
+  return result + escapeHTML(line.slice(offset));
+}
+
+function renderAnswer(value, canRead) {
+  if (value === lastAnswer) return;
+  lastAnswer = value;
+  const answer = get('answer');
+  const positions = [...answer.querySelectorAll('.code-scroll')].map(el => [el.scrollLeft, el.scrollTop]);
+  const fragment = document.createDocumentFragment();
+  let prose = [], code = [], fence = null;
+  function flushProse() {
+    const div = document.createElement('div');
+    div.innerHTML = renderProse(prose.join('\n'));
+    if (prose.length) fragment.append(div);
+    prose = [];
+  }
+  function flushCode() {
+    const card = document.createElement('div');
+    card.className = 'code-card';
+    card.innerHTML = '<div class="code-scroll" tabindex="0"><pre></pre></div><button class="copy-code"></button>';
+    card.querySelector('pre').innerHTML = code.map((line, i) =>
+      '<span class="line-no" aria-hidden="true">' + (i+1) + '</span>' + highlight(line)).join('\n');
+    const button = card.querySelector('button');
+    const original = code.join('\n');
+    button.innerHTML = COPY;
+    button.setAttribute('aria-label', zh ? '复制代码' : 'Copy code');
+    button.onclick = () => copyCode(original, button);
+    fragment.append(card);
+    code = [];
+  }
+  for (const line of value.replace(/\r\n?/g, '\n').split('\n')) {
+    const marker = line.trimStart().match(/^(```+|~~~+)(.*)$/);
+    if (!fence && marker) {
+      flushProse();
+      fence = marker[1];
+    } else if (fence && marker && marker[1][0] === fence[0] &&
+               marker[1].length >= fence.length && !marker[2].trim()) {
+      flushCode();
+      fence = null;
+    } else {
+      (fence ? code : prose).push(line);
+    }
+  }
+  if (fence) flushCode(); else flushProse();
+  answer.replaceChildren(fragment);
+  readAloud?.update(canRead);
+  answer.querySelectorAll('.code-scroll').forEach((el, i) => {
+    if (positions[i]) [el.scrollLeft, el.scrollTop] = positions[i];
+  });
+}
+
+async function copyCode(value, button) {
+  let copied = false;
+  if (navigator.clipboard && window.isSecureContext) {
+    try { await navigator.clipboard.writeText(value); copied = true; } catch {}
+  } else {
+    const field = document.createElement('textarea');
+    field.value = value;
+    field.style.cssText = 'position:fixed;left:0;top:0;opacity:0;font-size:16px';
+    field.readOnly = true;
+    document.body.append(field);
+    field.select();
+    field.setSelectionRange(0, value.length);
+    try { copied = document.execCommand('copy'); } catch {}
+    field.remove();
+  }
+  if (!copied) return;
+  button.innerHTML = OK;
+  button.classList.add('copied');
+  setTimeout(() => { button.innerHTML = COPY; button.classList.remove('copied'); }, 1600);
+}
+
+const setStatus = value => { get('status').textContent = value; };
+function drawControls(mode) {
+  buttons.forEach(button => {
+    button.disabled = !active || pending !== null || ended;
+    button.setAttribute('aria-pressed', String(button.id === (pending || mode)));
+  });
+  get('end').disabled = !active || ended;
+}
+
+async function command(text) {
+  const response = await fetch('/api/send', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({kind:'command',text})
+  });
+  if (!response.ok) throw Error(response.status);
+}
+
+async function refresh() {
+  if (ended) return;
+  try {
+    const state = await readState();
+    if (ended) return;
+    active = state.hostBoardOpen === true;
+    showQuestion(state);
+    updateTranslationOptions(state);
+    get('thinking').hidden = !state.isThinking;
+    renderAnswer(state.isThinking ? '' : (state.text || (zh ? '等待 AI 回答…' : 'Waiting for the AI answer…')), active && !state.isThinking && !!state.text);
+    const mode = state.audioMode || 'muted';
+    if (pending === mode && !state.audioSwitching) { pending = null; noticeUntil = 0; }
+    if (pending && Date.now() > noticeUntil) {
+      pending = null;
+      noticeUntil = Date.now() + 3000;
+      setStatus(zh ? '音频切换未完成，请检查电脑权限' : 'Audio did not switch. Check permissions on the computer.');
+    }
+    drawControls(mode);
+    if (pending) setStatus(zh ? '正在切换音频…' : 'Switching audio…');
+    else if (Date.now() >= noticeUntil) setStatus(active ? (zh ? '正在面试中' : 'Interview in progress') :
+      (zh ? '等待电脑开始面试…' : 'Waiting for the computer to start…'));
+  } catch {
+    active = false;
+    readAloud?.stop();
+    drawControls('muted');
+    if (!ended) setStatus(zh ? '连接已断开' : 'Offline');
+  } finally {
+    if (!ended) setTimeout(refresh, 500);
+  }
+}
+buttons.forEach(button => button.onclick = async () => {
+  pending = button.id;
+  noticeUntil = Date.now() + 15000;
+  drawControls(button.id);
+  try { await command('audio:' + button.id); }
+  catch {
+    pending = null;
+    noticeUntil = Date.now() + 3000;
+    setStatus(zh ? '音频切换失败，请重试' : 'Audio switch failed. Try again.');
+  }
+});
+get('end').onclick = async () => {
+  try {
+    await command('session:exit');
+    ended = true;
+      readAloud?.stop();
+    drawControls('muted');
+    setStatus(zh ? '面试已结束' : 'Interview ended');
+  } catch { setStatus(zh ? '结束失败，请重试' : 'Could not end the interview. Try again.'); }
+};
+drawControls('muted');
+refresh();
+</script></body></html>
 """;
 
     private const string ControllerPage = """

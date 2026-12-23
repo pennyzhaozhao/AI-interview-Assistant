@@ -74,6 +74,7 @@
 		AA00000000000000000000A2 /* JomiOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000001A2 /* JomiOverlay.swift */; };
 		AA00000000000000000000A3 /* help in Resources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000001A3 /* help */; };
 		AA00000000000000000000A4 /* jomi in Resources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000001A4 /* jomi */; };
+		A30000000000000000000071 /* companion in Resources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000072 /* companion */; };
 		AA0000000000000000000038 /* ScheduleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000138 /* ScheduleView.swift */; };
 		AA0000000000000000000039 /* CalendarSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000139 /* CalendarSyncService.swift */; };
 /* End PBXBuildFile section */
@@ -159,6 +160,7 @@
 		AA00000000000000000001A2 /* JomiOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JomiOverlay.swift; sourceTree = "<group>"; };
 		AA00000000000000000001A3 /* help */ = {isa = PBXFileReference; lastKnownFileType = folder; name = help; path = shared/help; sourceTree = SOURCE_ROOT; };
 		AA00000000000000000001A4 /* jomi */ = {isa = PBXFileReference; lastKnownFileType = folder; name = jomi; path = shared/jomi; sourceTree = SOURCE_ROOT; };
+		A30000000000000000000072 /* companion */ = {isa = PBXFileReference; lastKnownFileType = folder; name = companion; path = "Windows platform/shared/companion"; sourceTree = SOURCE_ROOT; };
 		AA0000000000000000000138 /* ScheduleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleView.swift; sourceTree = "<group>"; };
 		AA0000000000000000000139 /* CalendarSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarSyncService.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -355,6 +357,7 @@
 				AA00000000000000000001A2 /* JomiOverlay.swift */,
 				AA00000000000000000001A3 /* help */,
 				AA00000000000000000001A4 /* jomi */,
+				A30000000000000000000072 /* companion */,
 			);
 			path = Jomi;
 			sourceTree = "<group>";
@@ -475,6 +478,7 @@
 				AA0000000000000000000016 /* Assets.xcassets in Resources */,
 				AA00000000000000000000A3 /* help in Resources */,
 				AA00000000000000000000A4 /* jomi in Resources */,
+				A30000000000000000000071 /* companion in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -726,7 +730,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = InterviewAssistant/Resources/InterviewAssistant.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = YJHNV22T7N;
@@ -739,7 +743,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.4.1;
+				MARKETING_VERSION = 1.4.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pennyzhaozhao.interviewassistant;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -759,7 +763,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = InterviewAssistant/Resources/InterviewAssistant.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = YJHNV22T7N;
@@ -773,7 +777,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.4.1;
+				MARKETING_VERSION = 1.4.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.pennyzhaozhao.interviewassistant;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";

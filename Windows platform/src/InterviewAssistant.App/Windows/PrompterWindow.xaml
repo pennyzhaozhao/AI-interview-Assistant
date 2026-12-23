@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:InterviewAssistant.Services"
         xmlns:infra="clr-namespace:InterviewAssistant.Infrastructure"
+        xmlns:local="clr-namespace:InterviewAssistant.Windows"
         Width="600" Height="240" MinWidth="80" MinHeight="37"
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True"
         Background="Transparent" ShowInTaskbar="False" ShowActivated="False"
@@ -31,17 +32,43 @@
             </Style.Triggers>
         </Style>
         <Style x:Key="IslandIcon" TargetType="TextBlock"><Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/><Setter Property="FontSize" Value="15"/><Setter Property="TextWrapping" Value="NoWrap"/><Setter Property="HorizontalAlignment" Value="Center"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+        <Style x:Key="ReadAloudButtonStyle" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource IslandPrimary}"/>
+            <Setter Property="Cursor" Value="Arrow"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="HitArea" Background="Transparent" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="HitArea" Property="Opacity" Value="0.78"/></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="HitArea" Property="Opacity" Value="0.78"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="HitArea" Property="Opacity" Value="0.55"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Grid>
         <Border x:Name="ExpandedIsland" Background="#E8000000" BorderBrush="#28FFFFFF" BorderThickness="1" CornerRadius="20">
             <Grid Margin="16,8,16,0">
-                <Grid.RowDefinitions><RowDefinition Height="38"/><RowDefinition Height="*"/><RowDefinition Height="48"/><RowDefinition Height="8"/></Grid.RowDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto" MinHeight="38"/><RowDefinition Height="*"/><RowDefinition Height="48"/><RowDefinition Height="8"/></Grid.RowDefinitions>
 
                 <Grid Grid.Row="0" Margin="10,0" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="130"/></Grid.ColumnDefinitions>
-                    <TextBlock x:Name="QuestionText" Text="Waiting for interview question..." Foreground="{DynamicResource IslandSecondary}" FontSize="12" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="QuestionText" Text="Waiting for interview question..." Foreground="{DynamicResource IslandSecondary}" FontSize="12" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="QuestionTranslationText" Visibility="Collapsed" Foreground="{DynamicResource IslandPrimary}" FontSize="12" TextWrapping="Wrap" MaxHeight="36" Margin="0,3,0,2"/>
+                    </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button x:Name="TranslationOptionsButton" Style="{StaticResource IslandButton}" Width="27" Height="25" Margin="0,0,8,0"
+                                Click="TranslationOptionsButton_Click" AutomationProperties.Name="Question translation">
+                            <Viewbox Width="16" Height="16"><Path Fill="{DynamicResource IslandPrimary}" Data="M213.333 682.667v42.666a85.333 85.333 0 0 0 78.934 85.12l6.4 0.214H384A42.667 42.667 0 0 1 384 896h-85.333A170.667 170.667 0 0 1 128 725.333v-42.666a42.667 42.667 0 0 1 85.333 0z m560.043-242.603l170.667 426.667A21.333 21.333 0 0 1 924.203 896h-45.995a21.333 21.333 0 0 1-19.797-13.397L812.544 768H638.037l-45.781 114.603A21.333 21.333 0 0 1 572.416 896h-45.91a21.333 21.333 0 0 1-19.797-29.27l170.667-426.666a21.333 21.333 0 0 1 19.797-13.397h56.406a21.333 21.333 0 0 1 19.84 13.397zM725.333 549.76l-53.205 132.907h106.325l-53.12-132.907z m-384-443.093v64h149.334A21.333 21.333 0 0 1 512 192v256a21.333 21.333 0 0 1-21.333 21.333H341.333V576A21.333 21.333 0 0 1 320 597.333h-42.667A21.333 21.333 0 0 1 256 576V469.333H106.667A21.333 21.333 0 0 1 85.333 448V192a21.333 21.333 0 0 1 21.334-21.333H256v-64a21.333 21.333 0 0 1 21.333-21.334H320a21.333 21.333 0 0 1 21.333 21.334z m384 21.333A170.667 170.667 0 0 1 896 298.667v42.666a42.667 42.667 0 0 1-85.333 0v-42.666a85.333 85.333 0 0 0-85.334-85.334H640A42.667 42.667 0 0 1 640 128h85.333zM256 256h-85.333v128H256V256z m170.667 0h-85.334v128h85.334V256z"/></Viewbox>
+                        </Button>
                         <Border x:Name="Wave1" Width="3" Height="5" CornerRadius="2" Background="{StaticResource IslandYellow}" Margin="2,0"/><Border x:Name="Wave2" Width="3" Height="11" CornerRadius="2" Background="{StaticResource IslandYellow}" Margin="2,0"/><Border x:Name="Wave3" Width="3" Height="17" CornerRadius="2" Background="{StaticResource IslandYellow}" Margin="2,0"/><Border x:Name="Wave4" Width="3" Height="9" CornerRadius="2" Background="{StaticResource IslandYellow}" Margin="2,0"/><Border x:Name="Wave5" Width="3" Height="14" CornerRadius="2" Background="{StaticResource IslandYellow}" Margin="2,0"/><Border x:Name="Wave6" Width="3" Height="6" CornerRadius="2" Background="{StaticResource IslandYellow}" Margin="2,0"/>
                     </StackPanel>
                 </Grid>
@@ -50,9 +77,12 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="38"/><ColumnDefinition Width="*"/><ColumnDefinition Width="38"/></Grid.ColumnDefinitions>
                     <Button x:Name="PreviousButton" Style="{StaticResource IslandButton}" Width="30" Height="30" Background="#14FFFFFF" Click="PreviousButton_Click" IsEnabled="False" VerticalAlignment="Center"><TextBlock Text="&#xE76B;" Style="{StaticResource IslandIcon}" Foreground="{StaticResource IslandYellow}"/></Button>
                     <Grid Grid.Column="1" Margin="8,5">
-                        <ScrollViewer x:Name="AnswerScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                            <StackPanel x:Name="AnswerContent" Margin="0,2,6,0"/>
-                        </ScrollViewer>
+                        <DockPanel>
+                            <local:AnswerReadAloudControl x:Name="AnswerReader" DockPanel.Dock="Top"/>
+                            <ScrollViewer x:Name="AnswerScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel x:Name="AnswerContent" Margin="0,2,6,0"/>
+                            </ScrollViewer>
+                        </DockPanel>
                         <StackPanel x:Name="PreparingPanel" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,4,0,0" Visibility="Collapsed">
                             <infra:ActivitySpinner Width="20" Height="20" SpokeCount="8" SpokeThickness="2" InnerRadiusRatio="0.42" SpokeBrush="{StaticResource IslandYellow}" VerticalAlignment="Center"/>
                             <TextBlock x:Name="PreparingText" Text="Preparing answer suggestion..." Foreground="{DynamicResource IslandSecondary}" FontSize="15" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"/>

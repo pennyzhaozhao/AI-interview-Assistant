@@ -15,10 +15,15 @@ public sealed class DirectorPacket
     public string Kind { get; set; } = "hello";
     public string? QuestionID { get; set; }
     public string? Question { get; set; }
+    public string? QuestionTranslation { get; set; }
+    public string? TranslationSourceLanguage { get; set; }
+    public string? TranslationTargetLanguage { get; set; }
     public string? Text { get; set; }
     public string? ImageBase64 { get; set; }
     public string? ImageMimeType { get; set; }
     public string? ImageURL { get; set; }
+    public string? ImageGroupID { get; set; }
+    public bool? IsThinking { get; set; }
     [JsonIgnore]
     public string? SourceImagePath { get; set; }
     public string? Mode { get; set; }

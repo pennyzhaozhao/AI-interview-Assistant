@@ -53,8 +53,11 @@ public sealed class AIService
         string systemPrompt,
         string question,
         int maxTokens = 900,
-        CancellationToken cancellationToken = default) =>
-        Observed(() => CompleteCoreAsync(config, systemPrompt, question, maxTokens, cancellationToken), cancellationToken);
+        CancellationToken cancellationToken = default,
+        bool reportsFailure = true) =>
+        reportsFailure
+            ? Observed(() => CompleteCoreAsync(config, systemPrompt, question, maxTokens, cancellationToken), cancellationToken)
+            : CompleteCoreAsync(config, systemPrompt, question, maxTokens, cancellationToken);
 
     private async Task<string> CompleteCoreAsync(
         AIConfig config,

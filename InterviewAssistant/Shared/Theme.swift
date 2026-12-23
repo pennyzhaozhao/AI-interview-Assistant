@@ -88,6 +88,9 @@ enum AppPreferenceKey {
     static let screenshotPresetRegion = "screenshot_preset_region"
     static let mockInterviewLanguage = "mock_interview_language"
     static let interviewerLanguage = "interviewer_language"
+    static let translateEnglishQuestions = "translate_english_questions"
+    static let questionTranslationSource = "question_translation_source"
+    static let questionTranslationTarget = "question_translation_target"
     static let codeLanguage = "code_language"
     static let asrProvider = "asr_provider"
     static let hiddenFromScreenCapture = "hidden_from_screen_capture"
@@ -115,6 +118,37 @@ enum AppPreferenceKey {
     /// Resume upload: "ask" each time, always "ai", or "raw" (original text only). See ResumeAIMode.
     static let resumeAIProcessing = "resume_ai_processing"
     static let currentScheduledInterviewId = "current_scheduled_interview_id"
+}
+
+enum QuestionTranslationLanguage: String, CaseIterable {
+    case auto, en, simplifiedChinese = "zh-Hans", traditionalChinese = "zh-Hant", ja, ko, fr, de, es
+
+    static let targets = allCases.filter { $0 != .auto }
+    static let sources: [Self] = [.auto, .en, .simplifiedChinese]
+
+    var name: String {
+        switch self {
+        case .auto: "Auto-detect"
+        case .en: "English"
+        case .simplifiedChinese: "Simplified Chinese"
+        case .traditionalChinese: "Traditional Chinese"
+        case .ja: "Japanese"
+        case .ko: "Korean"
+        case .fr: "French"
+        case .de: "German"
+        case .es: "Spanish"
+        }
+    }
+
+    static var source: Self {
+        let saved = UserDefaults.standard.string(forKey: AppPreferenceKey.questionTranslationSource)
+        return sources.first { $0.rawValue == saved } ?? .en
+    }
+
+    static var target: Self {
+        let value = Self(rawValue: UserDefaults.standard.string(forKey: AppPreferenceKey.questionTranslationTarget) ?? "")
+        return value.flatMap { $0 == .auto ? nil : $0 } ?? .simplifiedChinese
+    }
 }
 
 /// How an uploaded resume is processed. Same values as Windows `ResumeAIModes`.
@@ -242,6 +276,17 @@ enum L {
         "Enabled for interviews": "用于面试",
         "Enabled for this interview": "已用于本次面试",
         "End Interview": "结束面试",
+        "Read current sentence": "朗读当前句",
+        "Stop reading": "停止朗读",
+        "Previous sentence": "上一句",
+        "Replay sentence": "重听当前句",
+        "Next sentence": "下一句",
+        "Slow speed": "慢速",
+        "Normal speed": "正常语速",
+        "Read from the beginning": "从头朗读",
+        "Pause reading": "暂停朗读",
+        "Start or resume reading": "开始或继续朗读",
+        "English voice unavailable": "无法朗读，请检查系统是否安装了英语语音。",
         "Enter prompt...": "输入提示内容...",
         "Enter this IP on the interview receiver.": "在面试接收端输入这个 IP。",
         "Finish Analysis": "完成分析",
@@ -668,6 +713,11 @@ enum L {
         "Double-click to view image": "双击查看大图",
         "Edit the transcript before submitting. No AI help is shown during mock interviews.": "提交前可以编辑语音转写稿。模拟面试过程中不会显示 AI 帮助回答。",
         "Formal Interview": "正式面试",
+        "Interview in progress": "正在面试中",
+        "The user is already interviewing (%@). End the current interview before starting another one.": "用户正在面试中（%@）。请先结束当前面试，再开始新的面试。",
+        "Dual-device mode — Scan to Connect": "双机位模式——扫码连接",
+        "Dual-device mode — Floating Text": "双机位模式——浮动文字",
+        "Dual-device mode — Remote Control": "双机位模式——远程控制",
         "Generating...": "正在生成...",
         "Generating mock interview questions from your role, JD, and selected knowledge bases.": "正在根据你的岗位、JD 和选中的知识库生成模拟面试题。",
         "History Type": "历史类型",
@@ -677,6 +727,19 @@ enum L {
         "Interviewer": "面试官",
         "Interviewer Language": "面试官语言",
         "Interviewer Speech Language": "面试官语音语言",
+        "Show Chinese translation of English questions": "英文问题显示中文翻译",
+        "Question translation": "问题翻译",
+        "Source language": "原语言",
+        "Target language": "译成",
+        "Auto-detect": "自动识别",
+        "Simplified Chinese": "简体中文",
+        "Traditional Chinese": "繁体中文",
+        "Japanese": "日语",
+        "Korean": "韩语",
+        "French": "法语",
+        "German": "德语",
+        "Spanish": "西班牙语",
+        "Uses your configured AI to translate completed questions.": "使用已配置的 AI 翻译面试官说完的问题。",
         "Mock": "模拟",
         "Mock Interview": "模拟面试",
         "Mock Interview Complete": "模拟面试完成",
