@@ -248,7 +248,7 @@ public sealed class LocalizationManager : INotifyPropertyChanged
         ["Host a prompt board or connect as a controller"] = "开启提示板，或作为控制端连接", ["Start"] = "开始", ["Connect"] = "连接", ["Clear"] = "清空", ["Send"] = "发送",
         ["API Configuration"] = "API 配置", ["Configure speech recognition and the LLM separately. Credentials stay on this device, and requests go directly to the selected provider."] = "语音识别与 LLM 分开配置。所有凭证仅保存在本机，请求直接发送给对应服务商。",
         ["Speech Recognition"] = "语音识别", ["Used to transcribe the interviewer in real time. Volcano requires an App ID and Access Token; Windows on-device recognition requires no credentials."] = "用于实时识别面试官语音。豆包语音识别使用 App ID 与 Access Token；Windows 本地识别无需凭证。",
-        ["Recognition Engine"] = "识别引擎", ["Recognition Model"] = "识别模型", ["Test Connection"] = "测试连接", ["Provider"] = "服务商", ["Select where responses should be generated."] = "选择回答由哪个服务生成。",
+        ["Recognition Engine"] = "识别引擎", ["Recognition Model"] = "识别模型", ["Test Connection"] = "测试连接", ["Test Image Understanding"] = "测试图片理解", ["Provider"] = "服务商", ["Select where responses should be generated."] = "选择回答由哪个服务生成。",
         ["Model"] = "模型", ["Current model"] = "当前模型", ["Choose a supported model or enter a custom model identifier."] = "选择支持的模型，或输入自定义模型标识。", ["Connection"] = "连接", ["The API key is kept in Windows Credential Manager and is sent only to the selected provider."] = "API Key 保存在 Windows 凭据管理器中，仅发送给所选服务商。",
         ["SPEAKER RECOGNITION"] = "声纹识别",
         ["The 2.0 hourly plan is recommended. Create an app in the Volcano console and enable the matching model."] = "推荐选择 2.0 小时版。请在豆包语音控制台创建应用并开通对应模型。",

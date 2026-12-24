@@ -118,16 +118,32 @@ public sealed class AIService
         string imagePath,
         string instruction,
         CancellationToken cancellationToken = default) =>
-        Observed(() => AnalyzeImageCoreAsync(config, imagePath, instruction, cancellationToken), cancellationToken);
+        Observed(async () =>
+        {
+            var bytes = await File.ReadAllBytesAsync(imagePath, cancellationToken);
+            return await AnalyzeImageBytesAsync(config, bytes, instruction, cancellationToken);
+        }, cancellationToken);
 
-    private async Task<string> AnalyzeImageCoreAsync(
+    /// <summary>
+    /// Image-understanding test from Settings. Like <see cref="AnalyzeImageAsync(string, string, string, CancellationToken)"/>
+    /// but failures are not reported through <see cref="RequestFailed"/>: connection tests are user-initiated and
+    /// must not raise Jomi's error badge (matches <see cref="TestConnectionAsync"/>).
+    /// </summary>
+    public Task<string> TestImageAsync(
         AIConfig config,
-        string imagePath,
+        byte[] imageBytes,
+        string instruction,
+        CancellationToken cancellationToken = default) =>
+        AnalyzeImageBytesAsync(config, imageBytes, instruction, cancellationToken);
+
+    private async Task<string> AnalyzeImageBytesAsync(
+        AIConfig config,
+        byte[] imageBytes,
         string instruction,
         CancellationToken cancellationToken)
     {
         Validate(config);
-        var base64 = Convert.ToBase64String(await File.ReadAllBytesAsync(imagePath, cancellationToken));
+        var base64 = Convert.ToBase64String(imageBytes);
         return config.Provider switch
         {
             AIProvider.Claude => await AnalyzeClaudeImageAsync(config, base64, instruction, cancellationToken),
