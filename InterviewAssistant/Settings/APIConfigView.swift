@@ -126,14 +126,6 @@ struct APIConfigView: View {
                     .buttonStyle(AppButtonStyle())
                     .disabled(isTestingASR)
 
-                    #if os(macOS)
-                    Button(testingImage ? L.t("Testing...") : L.t("Test Image Understanding")) {
-                        Task { await testImage() }
-                    }
-                    .buttonStyle(AppButtonStyle())
-                    .disabled(testingImage)
-                    #endif
-
                     Spacer()
 
                     Button(L.t("Save")) { saveASRConfiguration() }
@@ -235,6 +227,14 @@ struct APIConfigView: View {
                         Task { await testConnection() }
                     }
                     .buttonStyle(AppButtonStyle())
+
+                    #if os(macOS)
+                    Button(testingImage ? L.t("Testing...") : L.t("Test Image Understanding")) {
+                        Task { await testImage() }
+                    }
+                    .buttonStyle(AppButtonStyle())
+                    .disabled(testingImage)
+                    #endif
 
                     Spacer()
 
