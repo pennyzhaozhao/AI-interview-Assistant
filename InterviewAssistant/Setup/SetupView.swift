@@ -5,7 +5,44 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
+
+private struct SetupLinkCopyButton: View {
+    let url: String
+    let displayText: String
+    @State private var copyFeedbackID: UUID?
+
+    var body: some View {
+        Button {
+            #if os(macOS)
+            NSPasteboard.general.clearContents()
+            guard NSPasteboard.general.setString(url, forType: .string) else { return }
+            #else
+            UIPasteboard.general.string = url
+            #endif
+            copyFeedbackID = UUID()
+        } label: {
+            HStack(spacing: 5) {
+                Text(displayText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: copyFeedbackID == nil ? "doc.on.doc" : "hand.thumbsup")
+            }
+            .font(.system(.caption, design: .monospaced))
+            .foregroundStyle(Color.appPrimary)
+        }
+        .buttonStyle(.plain)
+        .help(L.t("Click to copy"))
+        .task(id: copyFeedbackID) { [feedbackID = copyFeedbackID] in
+            guard let feedbackID else { return }
+            do { try await Task.sleep(for: .seconds(2)) }
+            catch { return }
+            if copyFeedbackID == feedbackID { copyFeedbackID = nil }
+        }
+    }
+}
 
 struct SetupView: View {
     @Environment(\.modelContext) private var modelContext
@@ -41,6 +78,7 @@ struct SetupView: View {
     @State private var selectedModel = AIProvider.productionDefault.defaultModel
     @State private var showMockOptions = false
     @State private var showFormalOptions = false
+    @State private var showActiveInterviewAlert = false
     @State private var formalUsesDualDevice = true
     @State private var dualMethod = 0
     @State private var dualAnswerOnly = false
@@ -52,7 +90,6 @@ struct SetupView: View {
     #if os(macOS)
     @State private var dualPreviewScreenPosition: CGPoint?
     @State private var formalDirectorServer: TCPLineServer?
-    @State private var remoteURLCopied = false
     #endif
     @State private var receiverAudioPolicy: PrompterAudioPolicy = .standard
     @AppStorage(AppPreferenceKey.interviewerLanguage) private var interviewerLanguageRaw = MockInterviewLanguage.followApp.rawValue
@@ -122,6 +159,16 @@ struct SetupView: View {
             }
         }
         .sheet(isPresented: $showFormalOptions) { formalOptionsSheet }
+        #if os(macOS)
+        .alert(L.t("Interview in progress"), isPresented: $showActiveInterviewAlert) {
+            Button(L.t("End Interview"), role: .destructive) {
+                NotificationCenter.default.post(name: PrompterHotkey.exitDualDeviceMode.notification, object: nil)
+            }
+            Button(L.t("Cancel"), role: .cancel) {}
+        } message: {
+            Text(String(format: L.t("The user is already interviewing (%@). End the current interview before starting another one."), InterviewWindowPresence.activeMode))
+        }
+        #endif
         .overlay(alignment: .top) {
             if !prepareToast.isEmpty {
                 Label(prepareToast, systemImage: "checkmark.circle.fill")
@@ -211,6 +258,12 @@ struct SetupView: View {
 
     private var startButton: some View {
         Button {
+            #if os(macOS)
+            guard !InterviewWindowPresence.hasOpenBoards else {
+                showActiveInterviewAlert = true
+                return
+            }
+            #endif
             prepareFormalOptions()
         } label: {
             HStack(spacing: 8) {
@@ -229,7 +282,6 @@ struct SetupView: View {
 
     private func prepareFormalOptions() {
         #if os(macOS)
-        remoteURLCopied = false
         formalDirectorServer?.stop()
         let server = TCPLineServer()
         server.start()
@@ -324,7 +376,7 @@ struct SetupView: View {
                     #endif
                     showFormalOptions = false
                     let style: PrompterDisplayStyle = !formalUsesDualDevice ? .standard : dualMethod == 1 ? .floatingAnswer : .hiddenCompanion
-                    let concise = formalUsesDualDevice && dualMethod == 1 && dualAnswerOnly
+                    let concise = formalUsesDualDevice && dualMethod != 2 && dualAnswerOnly
                     #if os(macOS)
                     let previewPosition = style == .floatingAnswer ? dualPreviewScreenPosition : nil
                     Task { await startInterview(displayStyle: style, concise: concise, textOpacity: dualTextOpacity, floatingHideSeconds: floatingHideSeconds, floatingTextFontSize: floatingTextFontSize, floatingPreviewPosition: previewPosition, directorServer: directorServer) }
@@ -347,9 +399,16 @@ struct SetupView: View {
     }
 
     private var scanConnectionPanel: some View {
-        HStack(spacing: 22) {
-            SetupQRCodeView(text: "http://\(LocalNetworkInfo.preferredIPAddress()):9999/?companion=1").frame(width: 150, height: 150).padding(8).background(Color.white).clipShape(RoundedRectangle(cornerRadius: 14))
-            VStack(alignment: .leading, spacing: 10) { Text(L.t("Scan with a phone or another device")).font(.appBodyMedium); Text("http://\(LocalNetworkInfo.preferredIPAddress()):9999").font(.system(.caption, design: .monospaced)).foregroundStyle(Color.appPrimary); Text(L.t("After continuing, the computer prompt board stays hidden. Answers and audio controls appear on the companion device.")).font(.appCaption).foregroundStyle(Color.appMuted) }
+        let address = "http://\(LocalNetworkInfo.preferredIPAddress()):9999"
+        let url = "\(address)/?companion=1"
+        return HStack(spacing: 22) {
+            SetupQRCodeView(text: url).frame(width: 150, height: 150).padding(8).background(Color.white).clipShape(RoundedRectangle(cornerRadius: 14))
+            VStack(alignment: .leading, spacing: 10) {
+                Text(L.t("Scan with a phone or another device")).font(.appBodyMedium)
+                SetupLinkCopyButton(url: url, displayText: address)
+                Toggle(L.t("Answer only (no explanation)"), isOn: $dualAnswerOnly)
+                Text(L.t("After continuing, the computer prompt board stays hidden. Answers and audio controls appear on the companion device.")).font(.appCaption).foregroundStyle(Color.appMuted)
+            }
         }
     }
 
@@ -366,22 +425,7 @@ struct SetupView: View {
                 VStack(alignment: .leading, spacing: 9) {
                     Text(L.t("Control this Mac from another device"))
                         .font(.appBodyMedium)
-                    Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(formalRemoteURL, forType: .string)
-                        remoteURLCopied = true
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text(formalRemoteURL)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Image(systemName: remoteURLCopied ? "checkmark" : "doc.on.doc")
-                        }
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(Color.appPrimary)
-                    }
-                    .buttonStyle(.plain)
-                    .help(L.t("Click to copy"))
+                    SetupLinkCopyButton(url: formalRemoteURL, displayText: formalRemoteURL)
                     Label(L.t("Share without audio"), systemImage: "speaker.slash")
                         .font(.appCaption)
                         .foregroundStyle(Color.appMuted)
@@ -1052,6 +1096,13 @@ struct SetupView: View {
         var hintController: ShortcutHintWindowController?
         var didClose = false
         let isDualDevice = displayStyle != .standard
+        InterviewWindowPresence.activeMode = displayStyle == .hiddenCompanion
+            ? (directorServer?.isRemoteControlEnabled == true
+                ? L.t("Dual-device mode — Remote Control")
+                : L.t("Dual-device mode — Scan to Connect"))
+            : displayStyle == .floatingAnswer
+                ? L.t("Dual-device mode — Floating Text")
+                : L.t("Formal Interview")
         let root = ReceiverContainerView(session: newSession, host: "", audioPolicy: receiverAudioPolicy, displayStyle: displayStyle, floatingTextOpacity: textOpacity, floatingHideSeconds: floatingHideSeconds, floatingTextFontSize: floatingTextFontSize, directorServer: directorServer, closeWindow: {
             // Can be reached twice (hotkey, companion page, close button); clean up only once.
             guard !didClose else { return }

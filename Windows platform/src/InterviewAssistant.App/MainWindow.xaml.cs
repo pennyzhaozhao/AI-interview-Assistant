@@ -5,7 +5,9 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Runtime.InteropServices;
+using System.ComponentModel;
 using InterviewAssistant.Windows;
+using Forms = System.Windows.Forms;
 
 namespace InterviewAssistant;
 
@@ -19,10 +21,29 @@ public partial class MainWindow : Window
     private Services.DirectorHostService? _dualDeviceHost;
     private FloatingAnswerWindow? _floatingAnswerWindow;
     private ShortcutHintWindow? _shortcutHintWindow;
+    private string _activeInterviewMode = "";
+    private readonly Forms.NotifyIcon _trayIcon;
+    private bool _allowApplicationExit;
 
     public MainWindow()
     {
         InitializeComponent();
+
+        _trayIcon = new Forms.NotifyIcon
+        {
+            Icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? System.Drawing.SystemIcons.Application,
+            Text = "Jomi",
+            Visible = true
+        };
+        var trayMenu = new Forms.ContextMenuStrip();
+        trayMenu.Items.Add(Services.LocalizationManager.Text("Show App"), null, (_, _) => Dispatcher.Invoke(ShowFromTray));
+        trayMenu.Items.Add(Services.LocalizationManager.Text("Quit"), null, (_, _) => Dispatcher.Invoke(() =>
+        {
+            _allowApplicationExit = true;
+            Close();
+        }));
+        _trayIcon.ContextMenuStrip = trayMenu;
+        _trayIcon.DoubleClick += (_, _) => Dispatcher.Invoke(ShowFromTray);
 
         var workArea = SystemParameters.WorkArea;
         // Match the macOS shell's 1180pt desktop baseline while still fitting on
@@ -72,6 +93,21 @@ public partial class MainWindow : Window
 
     private async void OpenFormalInterviewOptions(Models.InterviewSessionModel session)
     {
+        if (_activeInterviewWindows > 0)
+        {
+            var end = InterviewAssistant.Windows.AppDialog.Show(
+                this,
+                Services.LocalizationManager.Text("Interview in progress"),
+                string.Format(Services.LocalizationManager.Text("The user is already interviewing ({0}). End the current interview before starting another one."), _activeInterviewMode),
+                InterviewAssistant.Windows.DialogTone.Warning,
+                Services.LocalizationManager.Text("End Interview"),
+                Services.LocalizationManager.Text("Cancel"),
+                destructive: true);
+            if (end) _prompterWindow?.Close();
+            Services.AppServices.Current.DataStore.Data.Sessions.Remove(session);
+            Services.AppServices.Current.DataStore.ScheduleSave();
+            return;
+        }
         // Start the companion page before showing the QR code. Previously the listener
         // only started after Continue, so scanning from the mode dialog could not open it.
         Services.DirectorHostService? previewHost = new();
@@ -139,25 +175,96 @@ public partial class MainWindow : Window
                     prompter.Close();
                     return;
                 }
+                if (packet.Text?.StartsWith("translation:", StringComparison.Ordinal) == true)
+                {
+                    var fields = packet.Text.Split(':');
+                    if (fields.Length == 3 && Services.AppServices.Current.DataStore.Data.Preferences.TranslateEnglishQuestions)
+                        prompter.SetQuestionTranslationLanguages(fields[1], fields[2]);
+                    return;
+                }
                 prompter.SetCompanionAudioMode(packet.Text switch
                 {
                     "audio:microphone" => PrompterAudioMode.Microphone,
-                    "audio:systemAudio" => PrompterAudioMode.SystemAudio,
+                    "audio:system" or "audio:systemAudio" => PrompterAudioMode.SystemAudio,
                     _ => PrompterAudioMode.Muted
                 });
             });
             await _dualDeviceHost.StartAsync(10001);
-            prompter.AnswerUpdated += answer => _dualDeviceHost?.Publish(new Services.DirectorPacket { Kind = "answer", Question = prompter.CurrentQuestionText, Text = answer });
-            prompter.AudioInputChanged += mode => _dualDeviceHost?.Publish(new Services.DirectorPacket { Kind = "state", AudioMode = mode == PrompterAudioMode.SystemAudio ? "systemAudio" : mode.ToString().ToLowerInvariant() });
+            prompter.CompanionScreenshotsCaptured += paths =>
+            {
+                var groupId = Guid.NewGuid().ToString("N");
+                foreach (var path in paths)
+                {
+                    try
+                    {
+                        var id = Guid.NewGuid().ToString("N");
+                        _dualDeviceHost?.Publish(new Services.DirectorPacket
+                        {
+                            Kind = "question",
+                            QuestionID = id,
+                            ImageGroupID = groupId,
+                            IsThinking = true,
+                            ImageBase64 = Convert.ToBase64String(System.IO.File.ReadAllBytes(path)),
+                            ImageMimeType = "image/png",
+                            ImageURL = $"/api/image?id={id}"
+                        });
+                    }
+                    catch (System.IO.IOException exception) { App.WriteLog(exception.Message); }
+                    catch (UnauthorizedAccessException exception) { App.WriteLog(exception.Message); }
+                }
+            };
+            prompter.CompanionAnswerPreparing += question => _dualDeviceHost?.Publish(new Services.DirectorPacket
+            {
+                Kind = question.StartsWith("[Screenshot 1]", StringComparison.Ordinal) ? "state" : "question",
+                Text = question.StartsWith("[Screenshot 1]", StringComparison.Ordinal) ? null : question,
+                IsThinking = true
+            });
+            prompter.CompanionAnswerFailed += message => _dualDeviceHost?.Publish(new Services.DirectorPacket
+            {
+                Kind = "answer", Text = message, IsThinking = false
+            });
+            prompter.CompanionQuestionTranslated += (question, translation) => _dualDeviceHost?.Publish(new Services.DirectorPacket
+            {
+                Kind = "translation", Question = question, QuestionTranslation = translation
+            });
+            void PublishTranslationSettings()
+            {
+                var preferences = Services.AppServices.Current.DataStore.Data.Preferences;
+                _dualDeviceHost?.Publish(new Services.DirectorPacket
+                {
+                    Kind = "translationSettings",
+                    TranslationSourceLanguage = preferences.TranslateEnglishQuestions
+                        ? Services.QuestionTranslationLanguages.Source(preferences.QuestionTranslationSource).Code : null,
+                    TranslationTargetLanguage = preferences.TranslateEnglishQuestions
+                        ? Services.QuestionTranslationLanguages.Target(preferences.QuestionTranslationTarget).Code : null
+                });
+            }
+            prompter.QuestionTranslationSettingsChanged += PublishTranslationSettings;
+            PublishTranslationSettings();
+            prompter.AnswerUpdated += answer => _dualDeviceHost?.Publish(new Services.DirectorPacket
+            {
+                Kind = "answer",
+                Question = prompter.CurrentQuestionText.StartsWith("[Screenshot 1]", StringComparison.Ordinal)
+                    ? null : prompter.CurrentQuestionText,
+                Text = answer,
+                IsThinking = false
+            });
+            prompter.AudioInputChanged += mode => _dualDeviceHost?.Publish(new Services.DirectorPacket { Kind = "state", AudioMode = CompanionAudioMode(mode) });
             _dualDeviceHost.Publish(new Services.DirectorPacket
             {
                 Kind = "state",
-                AudioMode = prompter.CurrentAudioMode == PrompterAudioMode.SystemAudio
-                    ? "systemAudio"
-                    : prompter.CurrentAudioMode.ToString().ToLowerInvariant()
+                HostBoardOpen = true,
+                AudioMode = CompanionAudioMode(prompter.CurrentAudioMode)
             });
         }
         BeginInterviewWindow();
+        _activeInterviewMode = dialog.LaunchMode switch
+        {
+            FormalInterviewLaunchMode.ScanCompanion => Services.LocalizationManager.Text("Dual-device mode — Scan to Connect"),
+            FormalInterviewLaunchMode.RemoteControl => Services.LocalizationManager.Text("Dual-device mode — Remote Control"),
+            FormalInterviewLaunchMode.FloatingText => Services.LocalizationManager.Text("Dual-device mode — Floating Text"),
+            _ => Services.LocalizationManager.Text("Formal Interview")
+        };
         prompter.Closed += async (_, _) =>
         {
             if (ReferenceEquals(_prompterWindow, prompter)) _prompterWindow = null;
@@ -175,6 +282,9 @@ public partial class MainWindow : Window
         prompter.Hide();
         floating?.Show();
     }
+
+    private static string CompanionAudioMode(PrompterAudioMode mode) =>
+        mode == PrompterAudioMode.SystemAudio ? "system" : mode.ToString().ToLowerInvariant();
 
     private void OpenMockInterviewOptions()
     {
@@ -401,6 +511,7 @@ public partial class MainWindow : Window
     {
         _activeInterviewWindows = Math.Max(0, _activeInterviewWindows - 1);
         if (_activeInterviewWindows > 0) return;
+        _activeInterviewMode = "";
         Services.JomiCenter.Current.InterviewActive = false;
         UpdateScreenshotHotkey();
         PrompterHotkeys.SetBoardOpen(false);
@@ -547,10 +658,39 @@ public partial class MainWindow : Window
 
     private void MinimizeButton_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     private void MaximizeButton_Click(object sender, RoutedEventArgs e) => ToggleMaximize();
-    private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
+    private void CloseButton_Click(object sender, RoutedEventArgs e) => HideToTray();
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!_allowApplicationExit)
+        {
+            e.Cancel = true;
+            HideToTray();
+            return;
+        }
+        base.OnClosing(e);
+    }
+
+    private void HideToTray()
+    {
+        Hide();
+        ShowInTaskbar = false;
+    }
+
+    private void ShowFromTray()
+    {
+        ShowInTaskbar = true;
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    internal void ShowFromExternalActivation() => ShowFromTray();
 
     protected override void OnClosed(EventArgs e)
     {
+        _trayIcon.Visible = false;
+        _trayIcon.Dispose();
         Services.AppServices.Current.DataStore.Changed -= DataStore_Changed;
         ScreenshotHotkey.Pressed -= ScreenshotHotkey_Pressed;
         ScreenshotHotkey.Unregister();

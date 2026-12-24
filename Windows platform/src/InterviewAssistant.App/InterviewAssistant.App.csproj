@@ -3,6 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
     <UseSystemDrawing>true</UseSystemDrawing>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\InterviewAssistant.ico</ApplicationIcon>
@@ -10,11 +11,13 @@
     <RootNamespace>InterviewAssistant</RootNamespace>
     <Product>Jomi</Product>
     <Title>Jomi</Title>
-    <Version>1.4.0</Version>
-    <AssemblyVersion>1.4.0.0</AssemblyVersion>
-    <FileVersion>1.4.0.0</FileVersion>
+    <Version>1.4.2</Version>
+    <AssemblyVersion>1.4.2.0</AssemblyVersion>
+    <FileVersion>1.4.2.0</FileVersion>
   </PropertyGroup>
   <ItemGroup>
+    <Using Remove="System.Drawing" />
+    <Using Remove="System.Windows.Forms" />
     <ProjectReference Include="..\InterviewAssistant.Rag\InterviewAssistant.Rag.csproj" />
   </ItemGroup>
   <!-- Local RAG model (fetched by scripts/fetch-rag-model.*; not in git because of its size). Shipped next to the app. -->
@@ -33,6 +36,9 @@
     <Resource Include="Assets\AppLogo.png" />
     <Resource Include="Assets\InterviewAssistant.ico" />
     <Resource Include="Assets\Jomi\*.png" />
+    <EmbeddedResource Include="..\..\shared\companion\katex.min.js" LogicalName="Companion.KaTeX" />
+    <EmbeddedResource Include="..\..\shared\companion\read-aloud.js" LogicalName="Companion.ReadAloud" />
+    <EmbeddedResource Include="..\..\shared\companion\LICENSE" LogicalName="Companion.KaTeX.License" />
   </ItemGroup>
   <!-- Jomi: help articles and spec shared with the macOS app. The repository's shared/ is the source of truth;
        "Windows platform/shared" is a copy used when only this folder is available (kept in sync by a test). -->

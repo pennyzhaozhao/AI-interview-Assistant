@@ -64,6 +64,9 @@ public static class MarkdownAnswerRenderer
 
     private sealed record Block(bool IsCode, string Text, string Language);
 
+    internal static IEnumerable<string> ReadAloudProse(string markdown) =>
+        SplitCodeFences(markdown).Where(block => !block.IsCode).Select(block => block.Text);
+
     private static IEnumerable<Block> SplitCodeFences(string markdown)
     {
         var lines = markdown.Replace("\r\n", "\n").Split('\n');

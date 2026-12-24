@@ -13,7 +13,12 @@ public enum FormalInterviewLaunchMode { Computer, ScanCompanion, FloatingText, R
 public partial class FormalInterviewOptionsWindow : Window
 {
     public FormalInterviewLaunchMode LaunchMode { get; private set; } = FormalInterviewLaunchMode.ScanCompanion;
-    public bool AnswerOnlySelected => LaunchMode == FormalInterviewLaunchMode.FloatingText && AnswerOnly.IsChecked == true;
+    public bool AnswerOnlySelected => LaunchMode switch
+    {
+        FormalInterviewLaunchMode.ScanCompanion => ScanAnswerOnly.IsChecked == true,
+        FormalInterviewLaunchMode.FloatingText => AnswerOnly.IsChecked == true,
+        _ => false
+    };
     public double TextOpacity => OpacitySlider.Value / 100;
     public double FloatingTextFontSize => Math.Clamp(FontSizeSlider.Value, 12, 48);
     /// <summary>Seconds the floating answer stays visible after it changes; 0 keeps it visible.</summary>
@@ -24,6 +29,7 @@ public partial class FormalInterviewOptionsWindow : Window
     private Point _previewDragStart;
     private double _previewStartX;
     private double _previewStartY;
+    private readonly Dictionary<System.Windows.Controls.Button, object> _originalCopyIcons = new();
 
     public FormalInterviewOptionsWindow()
     {
@@ -168,16 +174,27 @@ public partial class FormalInterviewOptionsWindow : Window
         Top = Owner.Top + Math.Max(0, (Owner.ActualHeight - Height) / 2);
     }
     private void Cancel_Click(object sender, RoutedEventArgs e) { DialogResult = false; }
-    private void RemoteUrl_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private void CompanionUrl_CopyClick(object sender, RoutedEventArgs e) => CopyUrl(CompanionUrl.Text, CompanionCopyButton);
+    private void RemoteUrl_CopyClick(object sender, RoutedEventArgs e) => CopyUrl(RemoteUrl.Text, RemoteCopyButton);
+
+    private async void CopyUrl(string text, System.Windows.Controls.Button button)
     {
-        if (string.IsNullOrWhiteSpace(RemoteUrl.Text)) return;
-        try
+        if (string.IsNullOrWhiteSpace(text)) return;
+        try { Clipboard.SetText(text); }
+        catch (System.Runtime.InteropServices.ExternalException) { return; }
+
+        _originalCopyIcons.TryAdd(button, button.Content);
+        var successIcon = new System.Windows.Controls.TextBlock
         {
-            Clipboard.SetText(RemoteUrl.Text);
-            RemoteUrl.ToolTip = LocalizationManager.Text("Copied");
-        }
-        catch { }
-        e.Handled = true;
+            Text = "\uE73E",
+            FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+            FontSize = 18,
+            Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x20, 0xB2, 0x5A))
+        };
+        button.Content = successIcon;
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        if (ReferenceEquals(button.Content, successIcon) && _originalCopyIcons.Remove(button, out var originalIcon))
+            button.Content = originalIcon;
     }
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) { if (e.ChangedButton == MouseButton.Left) DragMove(); }
 }

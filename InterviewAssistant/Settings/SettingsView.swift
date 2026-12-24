@@ -21,6 +21,9 @@ struct SettingsView: View {
     @AppStorage(AppPreferenceKey.themeMode) private var themeMode = AppThemeMode.dark.rawValue
     @AppStorage(AppPreferenceKey.language) private var language = AppLanguage.english.rawValue
     @AppStorage(AppPreferenceKey.interviewerLanguage) private var interviewerLanguageRaw = MockInterviewLanguage.followApp.rawValue
+    @AppStorage(AppPreferenceKey.translateEnglishQuestions) private var translateEnglishQuestions = false
+    @AppStorage(AppPreferenceKey.questionTranslationSource) private var questionTranslationSource = "en"
+    @AppStorage(AppPreferenceKey.questionTranslationTarget) private var questionTranslationTarget = "zh-Hans"
     @AppStorage(AppPreferenceKey.codeLanguage) private var codeLanguage = "python"
     @AppStorage(AppPreferenceKey.resumeAIProcessing) private var resumeAIProcessingRaw = ResumeAIMode.ask.rawValue
     @AppStorage(AppPreferenceKey.speechTurnEndPauseSeconds) private var speechTurnEndPauseSeconds = SpeechTurnPolicy.defaultEndOfTurnPause
@@ -173,6 +176,41 @@ struct SettingsView: View {
                         )
                         .onAppear { normalizeCodeLanguage() }
                     }
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 14) {
+                            Image("QuestionTranslation")
+                                .resizable().scaledToFit().frame(width: 21, height: 21)
+                                .foregroundStyle(Color.appPrimary)
+                                .frame(width: 42, height: 42)
+                                .background(Color.appPrimary.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(L.t("Question translation")).font(.system(size: 16, weight: .semibold))
+                                Text(L.t("Uses your configured AI to translate completed questions."))
+                                    .font(.system(size: 12)).foregroundStyle(Color.appMuted)
+                            }
+                            Spacer()
+                            Toggle(L.t("Question translation"), isOn: $translateEnglishQuestions)
+                                .labelsHidden().toggleStyle(.switch)
+                        }
+                        if translateEnglishQuestions {
+                            HStack {
+                                Picker(L.t("Source language"), selection: $questionTranslationSource) {
+                                    ForEach(QuestionTranslationLanguage.sources.filter { $0.rawValue != questionTranslationTarget }, id: \.rawValue) {
+                                        Text(L.t($0.name)).tag($0.rawValue)
+                                    }
+                                }
+                                Picker(L.t("Target language"), selection: $questionTranslationTarget) {
+                                    ForEach(QuestionTranslationLanguage.targets.filter { $0.rawValue != questionTranslationSource }, id: \.rawValue) {
+                                        Text(L.t($0.name)).tag($0.rawValue)
+                                    }
+                                }
+                            }
+                            .pickerStyle(.menu)
+                        }
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(cardBackground(radius: 20))
 
                     speechTurnPauseCard
 

@@ -312,6 +312,58 @@ public sealed class SettingsViewModel : PageViewModel
         catch { return fallback; }
     }
 
+    public bool TranslateEnglishQuestions
+    {
+        get => _store.Data.Preferences.TranslateEnglishQuestions;
+        set
+        {
+            if (value == TranslateEnglishQuestions) return;
+            SavePreference(p => p.TranslateEnglishQuestions = value);
+            OnPropertyChanged();
+        }
+    }
+
+    public IReadOnlyList<QuestionTranslationLanguage> QuestionTranslationSources => QuestionTranslationLanguages.Sources;
+    public IReadOnlyList<QuestionTranslationLanguage> QuestionTranslationTargets => QuestionTranslationLanguages.Targets;
+
+    public string QuestionTranslationSource
+    {
+        get => QuestionTranslationLanguages.Source(_store.Data.Preferences.QuestionTranslationSource).Code;
+        set
+        {
+            var next = QuestionTranslationLanguages.Source(value).Code;
+            if (next == QuestionTranslationSource) return;
+            var previous = QuestionTranslationSource;
+            SavePreference(p =>
+            {
+                p.QuestionTranslationSource = next;
+                if (next == p.QuestionTranslationTarget)
+                    p.QuestionTranslationTarget = previous == "auto" ? (next == "en" ? "zh-Hans" : "en") : previous;
+            });
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(QuestionTranslationTarget));
+        }
+    }
+
+    public string QuestionTranslationTarget
+    {
+        get => QuestionTranslationLanguages.Target(_store.Data.Preferences.QuestionTranslationTarget).Code;
+        set
+        {
+            var next = QuestionTranslationLanguages.Target(value).Code;
+            if (next == QuestionTranslationTarget) return;
+            var previous = QuestionTranslationTarget;
+            SavePreference(p =>
+            {
+                p.QuestionTranslationTarget = next;
+                if (next == p.QuestionTranslationSource)
+                    p.QuestionTranslationSource = QuestionTranslationLanguages.Sources.Any(item => item.Code == previous) ? previous : "auto";
+            });
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(QuestionTranslationSource));
+        }
+    }
+
     public string InterviewerLanguage
     {
         get => SpeechLanguageName(_interviewerLanguageCode);

@@ -450,8 +450,14 @@ enum InterviewWindowPresence {
     private static var hiddenWindows: [NSWindow] = []
     private static var minimizedWindows: [NSWindow] = []
     private static var lifecycleGeneration: UInt64 = 0
+    static var activeMode = L.t("Formal Interview")
 
     static var hasOpenBoards: Bool { !boards.isEmpty }
+
+    static func updateDockVisibility() {
+        let hide = hasOpenBoards && UserDefaults.standard.bool(forKey: AppPreferenceKey.hideDockIcon)
+        NSApp.setActivationPolicy(hide ? .accessory : .regular)
+    }
 
     static func track(_ board: NSWindow) {
         let id = ObjectIdentifier(board)
@@ -505,6 +511,7 @@ enum InterviewWindowPresence {
                     isCurrentClose ? "true" : "false"
                 )
                 if isCurrentClose, boards.isEmpty {
+                    activeMode = L.t("Formal Interview")
                     restoreMainWindows()
                     // The screenshot hotkey is only held while a board is open, so the shortcut
                     // (Cmd+Shift+S by default, "Save As" in many apps) goes back to other apps.
@@ -542,17 +549,17 @@ enum InterviewWindowPresence {
                 if !hiddenWindows.contains(where: { $0 === window }) { hiddenWindows.append(window) }
                 window.orderOut(nil)
             }
-            NSApp.setActivationPolicy(.accessory)
         } else {
             for window in mainWindows where window.isVisible && !window.isMiniaturized {
                 if !minimizedWindows.contains(where: { $0 === window }) { minimizedWindows.append(window) }
                 window.miniaturize(nil)
             }
         }
+        updateDockVisibility()
     }
 
     private static func restoreMainWindows() {
-        NSApp.setActivationPolicy(.regular)
+        updateDockVisibility()
         for window in minimizedWindows where window.isMiniaturized { window.deminiaturize(nil) }
         for window in hiddenWindows { window.makeKeyAndOrderFront(nil) }
         minimizedWindows.removeAll()

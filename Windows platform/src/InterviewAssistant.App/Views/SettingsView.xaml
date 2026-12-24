@@ -127,6 +127,40 @@
                 </Border>
 
                 <TextBlock Text="AI" Style="{StaticResource CaptionStyle}" FontWeight="SemiBold" Margin="6,6,0,10"/>
+                <Border Style="{StaticResource CardStyle}" Padding="16">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Viewbox Width="22" Height="22" Margin="0,0,12,0"><Path Fill="{DynamicResource PrimaryBrush}" Data="M213.333 682.667v42.666a85.333 85.333 0 0 0 78.934 85.12l6.4 0.214H384A42.667 42.667 0 0 1 384 896h-85.333A170.667 170.667 0 0 1 128 725.333v-42.666a42.667 42.667 0 0 1 85.333 0z m560.043-242.603l170.667 426.667A21.333 21.333 0 0 1 924.203 896h-45.995a21.333 21.333 0 0 1-19.797-13.397L812.544 768H638.037l-45.781 114.603A21.333 21.333 0 0 1 572.416 896h-45.91a21.333 21.333 0 0 1-19.797-29.27l170.667-426.666a21.333 21.333 0 0 1 19.797-13.397h56.406a21.333 21.333 0 0 1 19.84 13.397zM725.333 549.76l-53.205 132.907h106.325l-53.12-132.907z m-384-443.093v64h149.334A21.333 21.333 0 0 1 512 192v256a21.333 21.333 0 0 1-21.333 21.333H341.333V576A21.333 21.333 0 0 1 320 597.333h-42.667A21.333 21.333 0 0 1 256 576V469.333H106.667A21.333 21.333 0 0 1 85.333 448V192a21.333 21.333 0 0 1 21.334-21.333H256v-64a21.333 21.333 0 0 1 21.333-21.334H320a21.333 21.333 0 0 1 21.333 21.334z m384 21.333A170.667 170.667 0 0 1 896 298.667v42.666a42.667 42.667 0 0 1-85.333 0v-42.666a85.333 85.333 0 0 0-85.334-85.334H640A42.667 42.667 0 0 1 640 128h85.333zM256 256h-85.333v128H256V256z m170.667 0h-85.334v128h85.334V256z"/></Viewbox>
+                            <CheckBox Content="{loc:Loc Key=Question translation}"
+                                      IsChecked="{Binding TranslateEnglishQuestions}"
+                                      VerticalAlignment="Center"
+                                      ToolTip="{loc:Loc Key=Uses your configured AI to translate completed questions.}"/>
+                        </StackPanel>
+                        <Grid Margin="34,10,0,0">
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding TranslateEnglishQuestions}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,12,0">
+                                <TextBlock Text="{loc:Loc Key=Source language}" Margin="0,0,0,4"/>
+                                <ComboBox ItemsSource="{Binding QuestionTranslationSources}" DisplayMemberPath="Label"
+                                          SelectedValuePath="Code" SelectedValue="{Binding QuestionTranslationSource}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="{loc:Loc Key=Target language}" Margin="0,0,0,4"/>
+                                <ComboBox ItemsSource="{Binding QuestionTranslationTargets}" DisplayMemberPath="Label"
+                                          SelectedValuePath="Code" SelectedValue="{Binding QuestionTranslationTarget}"/>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
                 <Border Style="{StaticResource CardStyle}" Padding="16,10">
                     <Grid MinHeight="72"><Grid.ColumnDefinitions><ColumnDefinition Width="56"/><ColumnDefinition/><ColumnDefinition Width="230"/></Grid.ColumnDefinitions><Border Width="42" Height="42" CornerRadius="12" Background="{DynamicResource PrimarySoftBrush}"><TextBlock Text="&#xE720;" Style="{StaticResource FluentIconStyle}" Foreground="{DynamicResource PrimaryBrush}"/></Border><TextBlock Grid.Column="1" Text="{loc:Loc Key=Interviewer Language}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/><ComboBox Grid.Column="2" ItemsSource="{Binding SpeechLanguages}" SelectedItem="{Binding InterviewerLanguage}" Style="{StaticResource ComboBoxStyle}" VerticalAlignment="Center"/></Grid>
                 </Border>

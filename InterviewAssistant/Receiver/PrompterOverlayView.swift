@@ -1,5 +1,7 @@
 import SwiftUI
 import Combine
+import AVFoundation
+import NaturalLanguage
 #if os(macOS)
 import AppKit
 #else
@@ -69,6 +71,10 @@ struct PrompterOverlayView: View {
     @State private var resizeStartMouseX: CGFloat?
     @State private var browsedTurnIndex: Int?
     @State private var modeToast: String?
+    @AppStorage(AppPreferenceKey.translateEnglishQuestions) private var translationEnabled = false
+    @AppStorage(AppPreferenceKey.questionTranslationSource) private var translationSourceLanguage = "en"
+    @AppStorage(AppPreferenceKey.questionTranslationTarget) private var translationTargetLanguage = "zh-Hans"
+    @State private var answerReader = AnswerReadAloud()
     #if os(macOS)
     @AppStorage(AppPreferenceKey.hiddenFromScreenCapture) private var isHiddenFromCapture = true
     @AppStorage(AppPreferenceKey.screenshotHotkey) private var screenshotHotkey = HotkeyManager.screenshotDefaultHotkey
@@ -80,11 +86,15 @@ struct PrompterOverlayView: View {
     private let updateTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        if isCompact {
-            mobileBody
-        } else {
-            desktopBody
+        Group {
+            if isCompact {
+                mobileBody
+            } else {
+                desktopBody
+            }
         }
+        .onChange(of: translationEnabled) { _, _ in coordinator.refreshQuestionTranslation() }
+        .onChange(of: "\(translationSourceLanguage):\(translationTargetLanguage)") { _, _ in coordinator.refreshQuestionTranslation() }
     }
 
     private var desktopBody: some View {
@@ -311,18 +321,23 @@ struct PrompterOverlayView: View {
     private var notchHeader: some View {
         HStack(spacing: 10) {
             historyArrow(direction: -1)
-            Text(currentQuestion.isEmpty ? L.t("Waiting for interview question...") : currentQuestion)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color(hex: prompterFontColor).opacity(0.67))
-                .lineLimit(1)
-                .truncationMode(.tail)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(currentQuestion.isEmpty ? L.t("Waiting for interview question...") : currentQuestion)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color(hex: prompterFontColor).opacity(0.67))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                questionTranslationText
+                    .lineLimit(2)
+            }
             Spacer(minLength: 0)
+            questionTranslationMenu
             WaveformView(level: coordinator.audioLevel, active: coordinator.isVoiceDetected, tint: islandYellow)
                 .frame(width: 120, height: 20)
             historyArrow(direction: 1)
         }
         .padding(.horizontal, 14)
-        .frame(height: 44)
+        .frame(height: coordinator.questionTranslation(for: currentQuestion) == nil ? 44 : 62)
         #if os(macOS)
         .background(PrompterTitleBarDragRegion())
         #endif
@@ -349,7 +364,8 @@ struct PrompterOverlayView: View {
                         fontSize: prompterFontSize,
                         primary: Color(hex: prompterFontColor),
                         secondary: Color(hex: prompterFontColor).opacity(0.67),
-                        isPreparing: false
+                        isPreparing: false,
+                        reader: answerReader
                     )
                 } else {
                     Text(coordinator.mode == .director ? L.t("Waiting for answer") : L.t("Waiting for AI answer..."))
@@ -360,6 +376,9 @@ struct PrompterOverlayView: View {
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 10)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ReadAloudToolbar(reader: answerReader, color: Color(hex: prompterFontColor))
         }
         .frame(maxHeight: .infinity, alignment: .top)
         if let modeToast {
@@ -820,7 +839,9 @@ struct PrompterOverlayView: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     historyArrow(direction: 1)
+                    questionTranslationMenu
                 }
+                questionTranslationText
             }
             .padding(16)
             .frame(minHeight: 112, alignment: .topLeading)
@@ -1058,13 +1079,14 @@ struct PrompterOverlayView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 ScrollView(showsIndicators: true) {
-                    Text(currentQuestion)
-                        .font(.system(size: density.questionSize, weight: .semibold))
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                        .foregroundStyle(hasQuestion ? overlayTextPrimary : overlayTextSecondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(currentQuestion)
+                            .font(.system(size: density.questionSize, weight: .semibold))
+                            .textSelection(.enabled)
+                            .foregroundStyle(hasQuestion ? overlayTextPrimary : overlayTextSecondary)
+                        questionTranslationText
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 #if os(macOS)
                 if coordinator.screenshotImage != nil {
@@ -1093,6 +1115,9 @@ struct PrompterOverlayView: View {
             ZStack(alignment: .bottomTrailing) {
                 ScrollView(showsIndicators: false) {
                     timelineContent(isMobile: false)
+                }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    ReadAloudToolbar(reader: answerReader, color: overlayTextPrimary)
                 }
                 .simultaneousGesture(DragGesture(minimumDistance: 4).onChanged { _ in markUserBrowsingHistory() })
                 jumpToLatestButton(proxy: proxy, bottomID: "bottom")
@@ -1175,10 +1200,11 @@ struct PrompterOverlayView: View {
                     fontSize: coordinator.fontSize,
                     primary: overlayTextPrimary,
                     secondary: overlayTextSecondary,
-                    isPreparing: isPreparingAnswer
+                    isPreparing: isPreparingAnswer,
+                    reader: answerReader
                 )
             } else {
-                AnswerRenderer(text: cleanAnswer, fontSize: answerDisplayFontSize, primary: overlayTextPrimary, secondary: overlayTextSecondary, isPreparing: isPreparingAnswer)
+                AnswerRenderer(text: cleanAnswer, fontSize: answerDisplayFontSize, primary: overlayTextPrimary, secondary: overlayTextSecondary, isPreparing: isPreparingAnswer, reader: answerReader)
             }
         }
         .padding(.vertical, isMobile ? 0 : 14)
@@ -1737,6 +1763,41 @@ struct PrompterOverlayView: View {
         return baseCurrentQuestion
     }
 
+    private var questionTranslationMenu: some View {
+        Menu {
+            Toggle(L.t("Question translation"), isOn: $translationEnabled)
+            if translationEnabled {
+                Picker(L.t("Source language"), selection: $translationSourceLanguage) {
+                    ForEach(QuestionTranslationLanguage.sources.filter { $0.rawValue != translationTargetLanguage }, id: \.rawValue) {
+                        Text(L.t($0.name)).tag($0.rawValue)
+                    }
+                }
+                Picker(L.t("Target language"), selection: $translationTargetLanguage) {
+                    ForEach(QuestionTranslationLanguage.targets.filter { $0.rawValue != translationSourceLanguage }, id: \.rawValue) {
+                        Text(L.t($0.name)).tag($0.rawValue)
+                    }
+                }
+            }
+        } label: {
+            Image("QuestionTranslation").resizable().scaledToFit()
+                .frame(width: 17, height: 17)
+                .foregroundStyle(translationEnabled ? islandYellow : Color(hex: prompterFontColor).opacity(0.67))
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityLabel(L.t("Question translation"))
+    }
+
+    @ViewBuilder
+    private var questionTranslationText: some View {
+        if let translation = coordinator.questionTranslation(for: currentQuestion) {
+            Text(translation)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Color(hex: prompterFontColor).opacity(0.88))
+                .textSelection(.enabled)
+        }
+    }
+
     private var baseCurrentQuestion: String {
         guard hasQuestion else { return L.t("Question") }
         return (coordinator.lastQuestion.isEmpty ? coordinator.prompterText : coordinator.lastQuestion)
@@ -2069,7 +2130,7 @@ struct PrompterOverlayView: View {
     private func finishScreenshotAnalysis() async {
         screenshotSubmissionState = .loading
         let capturedImages = screenshotCapture.capturedImages
-        let previewImage = capturedImages.last
+        coordinator.showCompanionScreenshots(capturedImages)
         let recognizedText = screenshotCapture.finishAndMerge().trimmingCharacters(in: .whitespacesAndNewlines)
         // Every captured image goes to a vision-capable model, which also covers questions
         // whose options are figures (and figure-only questions OCR cannot read at all).
@@ -2087,7 +2148,6 @@ struct PrompterOverlayView: View {
             return
         }
 
-        if let previewImage { coordinator.screenshotImage = previewImage }
         await coordinator.askScreenshotQuestion(rawText: recognizedText, imagesJPEG: imagesForModel)
         screenshotCapture.resetMultiCapture()
         screenshotSubmissionState = .success
@@ -2250,22 +2310,251 @@ private final class ResizeCursorNSView: NSView {
 }
 #endif
 
+struct AnswerSpeechCue: Equatable {
+    struct Word: Equatable {
+        let speech: NSRange
+        let display: NSRange
+    }
+
+    let section: Int
+    let block: Int
+    let spoken: String
+    let words: [Word]
+
+    static func inlineMarkdown(_ text: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+    }
+
+    private static let unspoken = try! NSRegularExpression(pattern:
+        #"\x60+[^\n]+?\x60+|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$\$[\s\S]*?\$\$|(?<![\\$])\$(?![\s$])[^$\n]+?\$(?![\d$])|\\begin\{([^}]+)\}[\s\S]*?\\end\{\1\}"#)
+    private static let wordPattern = try! NSRegularExpression(pattern: #"[\p{L}\p{N}]+(?:[’'-][\p{L}\p{N}]+)*"#)
+
+    static func parse(_ answer: String) -> [Self] {
+        let tokenizer = NLTokenizer(unit: .sentence)
+        tokenizer.setLanguage(.english)
+        var cues: [Self] = []
+        for (section, part) in AnswerBlock.parse(answer).enumerated() {
+            guard case .text(let source) = part else { continue }
+            let prose = MarkdownDisplayBlock.parse(unspokenProse(source))
+            let original = MarkdownDisplayBlock.parse(source)
+            for (index, block) in prose.enumerated() {
+                guard index < original.count, let speechText = block.prose else { continue }
+                let speech = String(inlineMarkdown(speechText).characters)
+                let visible = String(inlineMarkdown(original[index].prose ?? "").characters)
+                let visibleText = visible as NSString
+                let visibleWords = wordPattern.matches(in: visible, range: NSRange(location: 0, length: visibleText.length))
+                var nextWord = 0
+                tokenizer.string = speech
+                tokenizer.enumerateTokens(in: speech.startIndex..<speech.endIndex) { range, _ in
+                    let sentence = String(speech[range])
+                        .replacingOccurrences(of: #"\uFFFC+"#, with: " ", options: .regularExpression)
+                        .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard sentence.range(of: #"[A-Za-z]"#, options: .regularExpression) != nil,
+                          sentence.range(of: #"[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]"#, options: .regularExpression) == nil else { return true }
+                    let sentenceText = sentence as NSString
+                    let words = wordPattern.matches(in: sentence, range: NSRange(location: 0, length: sentenceText.length))
+                        .compactMap { match -> Word? in
+                            let spokenWord = sentenceText.substring(with: match.range)
+                            guard let found = visibleWords[nextWord...].firstIndex(where: {
+                                visibleText.substring(with: $0.range) == spokenWord
+                            }) else { return nil }
+                            nextWord = found + 1
+                            return Word(speech: match.range, display: visibleWords[found].range)
+                        }
+                    cues.append(Self(section: section, block: index, spoken: sentence, words: words))
+                    return true
+                }
+            }
+        }
+        return cues
+    }
+
+    private static func unspokenProse(_ source: String) -> String {
+        let working = NSMutableString(string: source)
+        let range = NSRange(location: 0, length: working.length)
+        for match in unspoken.matches(in: source, range: range).reversed() {
+            let masked = working.substring(with: match.range)
+                .replacingOccurrences(of: #"[^\r\n]+"#, with: "\u{FFFC}", options: .regularExpression)
+            working.replaceCharacters(in: match.range, with: masked)
+        }
+        return working as String
+    }
+}
+
+@MainActor
+@Observable
+final class AnswerReadAloud: NSObject, AVSpeechSynthesizerDelegate {
+    private let synthesizer = AVSpeechSynthesizer()
+    private var activeUtterance: ObjectIdentifier?
+    private(set) var cues: [AnswerSpeechCue] = []
+    private(set) var index = 0
+    var slow = true
+    private(set) var voiceUnavailable = false
+    private var utteranceOffset = 0
+    private var offset = 0
+    private var readThrough = 0
+    private var started = false
+    private var paused = false
+    private var finished = false
+    var isSpeaking: Bool { activeUtterance != nil && !paused }
+
+    override init() {
+        super.init()
+        synthesizer.delegate = self
+    }
+
+    func update(_ text: String) {
+        let next = AnswerSpeechCue.parse(text)
+        voiceUnavailable = false
+        if started && (!next.indices.contains(index) || next[index] != cues[index]) {
+            stop()
+            index = 0
+            started = false
+        }
+        cues = next
+    }
+
+    func start(at passage: Int = 0, offset position: Int = 0) {
+        guard cues.indices.contains(passage) else { return }
+        stop()
+        index = passage
+        offset = position
+        readThrough = position
+        started = true
+        finished = false
+        speak()
+    }
+
+    func seek(section: Int, block: Int, character: Int) -> Bool {
+        for (passage, cue) in cues.enumerated() where cue.section == section && cue.block == block {
+            if let word = cue.words.first(where: { NSLocationInRange(character, $0.display) }) {
+                start(at: passage, offset: word.speech.location)
+                return true
+            }
+        }
+        return false
+    }
+
+    func togglePlayback() {
+        if !started || finished {
+            start()
+        } else if isSpeaking {
+            if synthesizer.pauseSpeaking(at: .immediate) { paused = true }
+        } else if paused {
+            paused = false
+            if !synthesizer.continueSpeaking() {
+                stop()
+                speak()
+            }
+        } else {
+            speak()
+        }
+    }
+
+    func changeSpeed() {
+        slow.toggle()
+        guard activeUtterance != nil else { return }
+        let wasPlaying = isSpeaking
+        stop()
+        if wasPlaying { speak() }
+    }
+
+    func highlight(section: Int, block: Int) -> [NSRange] {
+        guard started, cues.indices.contains(index) else { return [] }
+        return (0...index).flatMap { position -> [NSRange] in
+            let cue = cues[position]
+            guard cue.section == section && cue.block == block else { return [] }
+            let end = position == index ? readThrough : (cue.spoken as NSString).length
+            return cue.words.filter { NSMaxRange($0.speech) <= end }
+                .map(\.display)
+        }
+    }
+
+    func following(section: Int, block: Int) -> NSRange? {
+        guard started, isSpeaking, cues.indices.contains(index) else { return nil }
+        let cue = cues[index]
+        guard cue.section == section && cue.block == block else { return nil }
+        return cue.words.first(where: { NSMaxRange($0.speech) > offset })?.display
+    }
+
+    private func speak() {
+        guard cues.indices.contains(index) else { return }
+        guard let voice = AVSpeechSynthesisVoice(language: "en-US")
+            ?? AVSpeechSynthesisVoice.speechVoices().first(where: { $0.language.hasPrefix("en-") }) else {
+            voiceUnavailable = true
+            return
+        }
+        voiceUnavailable = false
+        let utterance = AVSpeechUtterance(string: (cues[index].spoken as NSString).substring(from: offset))
+        utterance.voice = voice
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * (slow ? 0.76 : 1)
+        utteranceOffset = offset
+        activeUtterance = ObjectIdentifier(utterance)
+        synthesizer.speak(utterance)
+    }
+
+    func stop() {
+        activeUtterance = nil
+        paused = false
+        if synthesizer.isSpeaking || synthesizer.isPaused { synthesizer.stopSpeaking(at: .immediate) }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange, utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor [weak self] in
+            guard let self, self.activeUtterance == id, !self.paused else { return }
+            self.offset = self.utteranceOffset + range.location
+            self.readThrough = self.utteranceOffset + NSMaxRange(range)
+        }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        finish(ObjectIdentifier(utterance), advance: true)
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        finish(ObjectIdentifier(utterance), advance: false)
+    }
+
+    private nonisolated func finish(_ id: ObjectIdentifier, advance: Bool) {
+        Task { @MainActor [weak self] in
+            guard let self, self.activeUtterance == id else { return }
+            self.activeUtterance = nil
+            guard advance else { return }
+            self.readThrough = (self.cues[self.index].spoken as NSString).length
+            if self.cues.indices.contains(self.index + 1) {
+                self.index += 1
+                self.offset = 0
+                self.readThrough = 0
+                if !self.paused { self.speak() }
+            } else {
+                self.finished = true
+            }
+        }
+    }
+}
+
 private struct AnswerRenderer: View {
     let text: String
     let fontSize: CGFloat
     let primary: Color
     let secondary: Color
     let isPreparing: Bool
+    var reader: AnswerReadAloud? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+            ForEach(Array(blocks.enumerated()), id: \.offset) { section, block in
                 switch block {
                 case .text(let value):
                     MarkdownTextView(
                         markdown: value,
                         fontSize: fontSize,
-                        color: isPreparing ? secondary : primary
+                        color: isPreparing ? secondary : primary,
+                        reader: reader,
+                        section: section
                     )
                 case .code(let value, let language):
                     CodeBlockView(code: value.trimmingCharacters(in: .whitespacesAndNewlines), language: language)
@@ -2273,6 +2562,13 @@ private struct AnswerRenderer: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onChange(of: isPreparing ? "" : text, initial: true) { _, value in
+            reader?.update(value)
+        }
+        .onDisappear {
+            reader?.stop()
+            reader?.update("")
+        }
     }
 
     private var blocks: [AnswerBlock] {
@@ -2280,21 +2576,62 @@ private struct AnswerRenderer: View {
     }
 }
 
+private struct ReadAloudToolbar: View {
+    let reader: AnswerReadAloud
+    let color: Color
+
+    var body: some View {
+        if !reader.cues.isEmpty {
+            HStack(spacing: 12) {
+                Button { reader.start() } label: {
+                    icon("ReadAloud")
+                }
+                .accessibilityLabel(L.t("Read from the beginning"))
+                Button(L.t(reader.slow ? "Slow speed" : "Normal speed")) { reader.changeSpeed() }
+                Button { reader.togglePlayback() } label: {
+                    icon(reader.isSpeaking ? "ReadAloudPause" : "ReadAloudPlay")
+                }
+                .accessibilityLabel(L.t(reader.isSpeaking ? "Pause reading" : "Start or resume reading"))
+                if reader.voiceUnavailable {
+                    Text(L.t("English voice unavailable"))
+                }
+                Spacer(minLength: 0)
+            }
+            .buttonStyle(.borderless)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(color)
+            #if os(macOS)
+            .onHover { hovering in
+                if hovering { NSCursor.arrow.set() }
+            }
+            #endif
+            .padding(.horizontal, 20)
+            .padding(.vertical, 3)
+        }
+    }
+
+    private func icon(_ name: String) -> some View {
+        Image(name).resizable().scaledToFit().frame(width: 22, height: 22)
+    }
+}
+
 struct MarkdownTextView: View {
     let markdown: String
     let fontSize: CGFloat
     let color: Color
+    var reader: AnswerReadAloud? = nil
+    var section = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: fontSize * 0.52) {
-            ForEach(Array(MarkdownDisplayBlock.parse(markdown).enumerated()), id: \.offset) { _, block in
+            ForEach(Array(MarkdownDisplayBlock.parse(markdown).enumerated()), id: \.offset) { index, block in
                 switch block {
                 case .heading(let level, let value):
-                    markdownText(value)
+                    markdownText(value, at: index, size: headingSize(level), weight: .bold, spacing: fontSize * 0.2)
                         .font(.system(size: headingSize(level), weight: .bold))
                         .lineSpacing(fontSize * 0.2)
                 case .paragraph(let value):
-                    markdownText(value)
+                    markdownText(value, at: index, spacing: fontSize * 0.38)
                         .font(.system(size: fontSize, weight: .semibold))
                         .lineSpacing(fontSize * 0.38)
                 case .listItem(let marker, let value):
@@ -2303,7 +2640,7 @@ struct MarkdownTextView: View {
                             .font(.system(size: fontSize, weight: .bold))
                             .foregroundStyle(color.opacity(0.82))
                             .frame(minWidth: fontSize, alignment: .trailing)
-                        markdownText(value)
+                        markdownText(value, at: index, spacing: fontSize * 0.32)
                             .font(.system(size: fontSize, weight: .semibold))
                             .lineSpacing(fontSize * 0.32)
                     }
@@ -2312,7 +2649,7 @@ struct MarkdownTextView: View {
                         RoundedRectangle(cornerRadius: 1.5)
                             .fill(color.opacity(0.45))
                             .frame(width: 3)
-                        markdownText(value)
+                        markdownText(value, at: index, weight: .medium, italic: true)
                             .font(.system(size: fontSize, weight: .medium))
                             .italic()
                             .foregroundStyle(color.opacity(0.82))
@@ -2327,13 +2664,26 @@ struct MarkdownTextView: View {
         .textSelection(.enabled)
     }
 
-    private func markdownText(_ source: String) -> Text {
-        let options = AttributedString.MarkdownParsingOptions(
-            interpretedSyntax: .inlineOnlyPreservingWhitespace
-        )
-        let attributed = (try? AttributedString(markdown: source, options: options)) ?? AttributedString(source)
-        return Text(attributed)
-            .foregroundColor(color)
+    @ViewBuilder
+    private func markdownText(_ source: String, at index: Int, size: CGFloat? = nil,
+                              weight: Font.Weight = .semibold, spacing: CGFloat = 0, italic: Bool = false) -> some View {
+        let attributed = AnswerSpeechCue.inlineMarkdown(source)
+        #if os(macOS)
+        if let reader {
+            ReadAloudParagraph(markdown: attributed, color: NSColor(color), size: size ?? fontSize,
+                               weight: weight == .bold ? .bold : weight == .medium ? .medium : .semibold,
+                               spacing: spacing, italic: italic,
+                               highlights: reader.highlight(section: section, block: index),
+                               following: reader.following(section: section, block: index)) { character in
+                reader.seek(section: section, block: index, character: character)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            Text(attributed).foregroundColor(color).italic(italic)
+        }
+        #else
+        Text(attributed).foregroundColor(color).italic(italic)
+        #endif
     }
 
     private func headingSize(_ level: Int) -> CGFloat {
@@ -2346,12 +2696,111 @@ struct MarkdownTextView: View {
     }
 }
 
+#if os(macOS)
+private struct ReadAloudParagraph: NSViewRepresentable {
+    let markdown: AttributedString
+    let color: NSColor
+    let size: CGFloat
+    let weight: NSFont.Weight
+    let spacing: CGFloat
+    let italic: Bool
+    let highlights: [NSRange]
+    let following: NSRange?
+    let seek: (Int) -> Bool
+
+    func makeNSView(context: Context) -> ReadAloudTextView {
+        let view = ReadAloudTextView()
+        view.drawsBackground = false
+        view.isEditable = false
+        view.isSelectable = true
+        view.textContainerInset = .zero
+        view.textContainer?.lineFragmentPadding = 0
+        view.textContainer?.widthTracksTextView = false
+        return view
+    }
+
+    func updateNSView(_ view: ReadAloudTextView, context: Context) {
+        view.seek = seek
+        let base = NSMutableAttributedString(attributedString: NSAttributedString(markdown))
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = spacing
+        let whole = NSRange(location: 0, length: base.length)
+        base.addAttributes([.font: NSFont.systemFont(ofSize: size, weight: weight),
+                            .foregroundColor: color, .paragraphStyle: paragraph], range: whole)
+        let plain = String(markdown.characters)
+        for run in markdown.runs {
+            guard let start = String.Index(run.range.lowerBound, within: plain),
+                  let end = String.Index(run.range.upperBound, within: plain) else { continue }
+            let range = NSRange(start..<end, in: plain)
+            let intent = run.inlinePresentationIntent ?? []
+            let runWeight: NSFont.Weight = intent.contains(.stronglyEmphasized) ? .bold : weight
+            var font = intent.contains(.code)
+                ? NSFont.monospacedSystemFont(ofSize: size, weight: runWeight)
+                : NSFont.systemFont(ofSize: size, weight: runWeight)
+            if italic || intent.contains(.emphasized) { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
+            base.addAttribute(.font, value: font, range: range)
+        }
+        if view.baseText != base {
+            view.baseText = base
+            view.textStorage?.setAttributedString(base)
+            view.invalidateIntrinsicContentSize()
+        }
+        guard let layout = view.layoutManager else { return }
+        layout.removeTemporaryAttribute(.foregroundColor, forCharacterRange: whole)
+        for range in highlights where NSMaxRange(range) <= whole.length {
+            layout.addTemporaryAttribute(.foregroundColor, value: NSColor.systemYellow, forCharacterRange: range)
+        }
+        if view.following != following {
+            view.following = following
+            if let following, NSMaxRange(following) <= whole.length, let container = view.textContainer {
+                layout.ensureLayout(for: container)
+                let glyphs = layout.glyphRange(forCharacterRange: following, actualCharacterRange: nil)
+                let bounds = layout.boundingRect(forGlyphRange: glyphs, in: container)
+                view.scrollToVisible(bounds.insetBy(dx: 0, dy: -12))
+            }
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView view: ReadAloudTextView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width > 0, let container = view.textContainer,
+              let layout = view.layoutManager else { return nil }
+        container.containerSize = CGSize(width: width, height: .greatestFiniteMagnitude)
+        layout.ensureLayout(for: container)
+        return CGSize(width: width, height: max(size, ceil(layout.usedRect(for: container).height)))
+    }
+}
+
+private final class ReadAloudTextView: NSTextView {
+    var seek: ((Int) -> Bool)?
+    var baseText: NSAttributedString?
+    var following: NSRange?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2, let layout = layoutManager, let container = textContainer {
+            let point = convert(event.locationInWindow, from: nil)
+            let character = layout.characterIndex(for: point, in: container, fractionOfDistanceBetweenInsertionPoints: nil)
+            if character < (string as NSString).length, seek?(character) == true { return }
+        }
+        super.mouseDown(with: event)
+    }
+}
+#endif
+
 private enum MarkdownDisplayBlock {
     case heading(Int, String)
     case paragraph(String)
     case listItem(String, String)
     case quote(String)
     case divider
+
+    var prose: String? {
+        switch self {
+        case .heading(_, let value), .listItem(_, let value), .paragraph(let value), .quote(let value): value
+        case .divider: nil
+        }
+    }
 
     static func parse(_ markdown: String) -> [MarkdownDisplayBlock] {
         var result: [MarkdownDisplayBlock] = []
@@ -2595,23 +3044,44 @@ private enum AnswerBlock {
     case code(String, String)
 
     static func parse(_ text: String) -> [AnswerBlock] {
-        let parts = text.components(separatedBy: "```")
-        guard parts.count > 1 else { return [.text(text)] }
+        var blocks: [AnswerBlock] = []
+        var lines: [String] = []
+        var fence: String?
+        var language = "code"
 
-        return parts.enumerated().compactMap { index, part in
-            let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { return nil }
-            if index.isMultiple(of: 2) {
-                return .text(trimmed)
-            }
-            let lines = trimmed.components(separatedBy: .newlines)
-            let hasLanguage = lines.first?.range(of: #"^[A-Za-z0-9_+#.-]+$"#, options: .regularExpression) != nil
-            let language = hasLanguage ? (lines.first ?? "code") : "code"
-            let code = hasLanguage
-                ? lines.dropFirst().joined(separator: "\n")
-                : trimmed
-            return .code(code, language)
+        func flush() {
+            let value = lines.joined(separator: "\n")
+            lines.removeAll(keepingCapacity: true)
+            guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            blocks.append(fence == nil ? .text(value) : .code(value, language))
         }
+
+        let normalized = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        for line in normalized.components(separatedBy: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard let marker = trimmed.first, marker == "`" || marker == "~" else {
+                lines.append(line)
+                continue
+            }
+            let opening = String(trimmed.prefix { $0 == marker })
+            let info = trimmed.dropFirst(opening.count).trimmingCharacters(in: .whitespaces)
+            if let current = fence {
+                if current.first == marker, opening.count >= current.count, info.isEmpty {
+                    flush()
+                    fence = nil
+                } else {
+                    lines.append(line)
+                }
+            } else if opening.count >= 3 {
+                flush()
+                fence = opening
+                language = info.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? "code"
+            } else {
+                lines.append(line)
+            }
+        }
+        flush()
+        return blocks
     }
 }
 

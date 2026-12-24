@@ -9,6 +9,11 @@ namespace InterviewAssistant;
 public partial class App : Application
 {
     private int _fatalErrorReported;
+    private const string InstanceMutexName = "Local\\Jomi.InterviewAssistant.SingleInstance";
+    private const string ActivateEventName = "Local\\Jomi.InterviewAssistant.Activate";
+    private Mutex? _instanceMutex;
+    private EventWaitHandle? _activateEvent;
+    private RegisteredWaitHandle? _activateRegistration;
 
     private static readonly string LogDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -19,6 +24,13 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _activateRegistration?.Unregister(null);
+        _activateEvent?.Dispose();
+        if (_instanceMutex is not null)
+        {
+            try { _instanceMutex.ReleaseMutex(); } catch { }
+            _instanceMutex.Dispose();
+        }
         // Stop background indexing and close the local index (a half-finished batch is simply redone next launch).
         try { AppServices.Current.KnowledgeIndex?.Dispose(); } catch (Exception) { }
         base.OnExit(e);
@@ -27,6 +39,26 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        _instanceMutex = new Mutex(initiallyOwned: true, InstanceMutexName, out var isFirstInstance);
+        _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateEventName);
+        if (!isFirstInstance)
+        {
+            _activateEvent.Set();
+            _activateEvent.Dispose();
+            _activateEvent = null;
+            _instanceMutex.Dispose();
+            _instanceMutex = null;
+            Shutdown();
+            return;
+        }
+        _activateRegistration = ThreadPool.RegisterWaitForSingleObject(
+            _activateEvent,
+            (_, _) => Dispatcher.BeginInvoke(new Action(() =>
+                (Application.Current.MainWindow as global::InterviewAssistant.MainWindow)?.ShowFromExternalActivation())),
+            null,
+            Timeout.Infinite,
+            executeOnlyOnce: false);
 
         // Keep hover text from appearing above screen shares and avoid a visual
         // style the app does not use. Registering once at the application level

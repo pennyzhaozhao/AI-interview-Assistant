@@ -56,6 +56,7 @@ struct InterviewAssistantApp: App {
                 Self.showAppWindow()
             }
             Toggle(L.t("Hide Dock During Interview"), isOn: $hideDockIcon)
+                .onChange(of: hideDockIcon) { _, _ in InterviewWindowPresence.updateDockVisibility() }
             Divider()
             Button(L.t("Check for Updates...")) {
                 Self.showAppWindow()
@@ -88,7 +89,7 @@ struct InterviewAssistantApp: App {
             #endif
             .onAppear {
                 #if os(macOS)
-                Self.applyActivationPolicy(hideDockIcon: false)
+                InterviewWindowPresence.updateDockVisibility()
                 #else
                 Task { await updateChecker.checkAtLaunchIfNeeded() }
                 #endif
@@ -128,10 +129,6 @@ struct InterviewAssistantApp: App {
     }
 
     #if os(macOS)
-    private static func applyActivationPolicy(hideDockIcon: Bool) {
-        NSApp.setActivationPolicy(hideDockIcon ? .accessory : .regular)
-    }
-
     private static func showAppWindow() {
         NSApp.windows.forEach { window in
             guard !(window is PrompterPanel) else { return }
