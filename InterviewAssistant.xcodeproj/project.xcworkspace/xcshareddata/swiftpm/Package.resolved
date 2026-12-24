@@ -1,5 +1,5 @@
 {
-  "originHash" : "32be34a9d9fc2a05ac6cddf8d4fe800a1288d7cedb90c599d607c1617f7a67b4",
+  "originHash" : "a75a74186af280b31785281dacb59cd8a21603fcd7b9f5789d93dbb251260275",
   "pins" : [
     {
       "identity" : "onnxruntime-libs",
@@ -8,15 +8,6 @@
       "state" : {
         "revision" : "1fbef5f2a1b5c2691fe9411243f3a8afe9a0b169",
         "version" : "1.27.1"
-      }
-    },
-    {
-      "identity" : "sherpa-onnx",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/k2-fsa/sherpa-onnx",
-      "state" : {
-        "revision" : "1cb484af5e69d3c7803c1eb0b3b5ab8041e0e911",
-        "version" : "1.13.6"
       }
     },
     {

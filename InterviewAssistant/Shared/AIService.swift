@@ -360,6 +360,17 @@ enum AIService {
         )
     }
 
+    // Probe the provider directly. Screenshot fallback would mask an image rejection.
+    @MainActor
+    static func testImage(config: APIConfig, jpeg: Data) async throws -> String {
+        var reply = ""
+        try await dispatchStream(config: config, systemPrompt: "Read the supplied image.",
+                                 question: "Reply with only the single digit shown in the image.",
+                                 maxTokens: 64, imagesBase64: [jpeg.base64EncodedString()],
+                                 onToken: { _ in }, onComplete: { reply = $0 })
+        return reply.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private static func dispatchStream(
         config: APIConfig,
         systemPrompt: String,

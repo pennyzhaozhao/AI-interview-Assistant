@@ -12,7 +12,7 @@ retrieval stay on the user's computer; only the final prompt goes to the LLM the
 | Mutations | `KnowledgeBaseManagerView` (import, resume, GitHub projects, notes, edit, enable/disable, copy, delete) → `modelContext.save()` | `KnowledgeViewModel` / `KnowledgeView` → `AppDataStore.ScheduleSave()` (`Changed` event) |
 | Prompt construction | `KnowledgeContextBuilder.buildSystemPrompt` / `buildStructuredTechnicalSystemPrompt` → `KnowledgeFormatter.build` (whole KB, cut at 24,000 chars); mock: `MockInterviewView.buildContext` (14,000 chars) | `InterviewPromptBuilder.BuildSystemPrompt` / `BuildStructuredTechnicalSystemPrompt` → `KnowledgeContextFormatter.Build` (same); mock: `MockInterviewWindow.BuildContext` |
 | LLM requests | `ReceiverCoordinator.askAI` (voice), `askScreenshotQuestion`, `generatePendingCode` → `AIService.streamResponse`; mock `generateQuestions`/`evaluate` → `AIService.callAIModel`; resume/project/website processing (unchanged) | `PrompterWindow.SubmitQuestionAsync` (voice + screenshot) → `AIService.StreamAsync`; screenshot transcription `AnalyzeImageAsync` (no KB); mock → `CompleteAsync`; resume/project/website processing (unchanged) |
-| Packaging | Xcode project, Sparkle DMG (`scripts/build-dmg.sh`); sherpa-onnx SPM package already ships ONNX Runtime 1.27.1 (`onnxruntime.framework`) | GitHub Actions `windows-release.yml`: self-contained single-file exe + Inno Setup; sherpa-onnx NuGet ships ONNX Runtime 1.28.2 |
+| Packaging | Xcode project, Sparkle DMG (`scripts/build-dmg.sh`); onnxruntime-libs SPM package already ships ONNX Runtime 1.27.1 (`onnxruntime.framework`) | GitHub Actions `windows-release.yml`: self-contained single-file exe + Inno Setup; onnxruntime-libs NuGet ships ONNX Runtime 1.28.2 |
 
 ## 2. Design
 
@@ -31,9 +31,9 @@ reading `tokenizer.json`: NFKC + whitespace/control normalization (approximating
 map), Metaspace pre-tokenization, Viterbi segmentation. Identical to the Hugging Face tokenizer on 1,054 of 1,055
 mixed Chinese/English lines (the one difference is a zero-width space). No Python or tokenizer library needed.
 
-**Runtime — ONNX Runtime CPU**, the same runtime each app already ships for speaker verification:
-Windows uses `Microsoft.ML.OnnxRuntime` 1.28.0 (the build keeps one `onnxruntime.dll` for both features);
-macOS reaches sherpa-onnx's `onnxruntime.framework` through the stable C API (`OrtGetApiBase`, API version 17).
+**Runtime — ONNX Runtime CPU**, the same runtime each app already ships:
+Windows uses `Microsoft.ML.OnnxRuntime` 1.28.0;
+macOS reaches onnxruntime-libs's `onnxruntime.framework` through the stable C API (`OrtGetApiBase`, API version 17).
 Embeddings are computed one text per run: the int8 model quantizes activations over the whole input tensor, so
 batching would make a vector depend on its neighbours. With the same runtime version the C# vectors match the
 Python reference exactly (cosine 1.000000); across runtime versions (1.27/1.28/1.31) they agree to ≈0.998 cosine.
@@ -103,7 +103,7 @@ The model (135 MB) is not in git. `scripts/fetch-rag-model.sh` / `.ps1` download
 * **Windows:** the release workflow runs the fetch script and the RAG tests, then publishes with
   `IncludeAllContentForSelfExtract=true`, so the model travels inside the single exe (181 MB) and the installer.
 * **macOS:** `scripts/build-dmg.sh` runs the fetch script; the "Bundle Local RAG Model" build phase copies the
-  files into `Contents/Resources/LocalRAG/model`. ONNX Runtime is the copy already shipped by sherpa-onnx.
+  files into `Contents/Resources/LocalRAG/model`. ONNX Runtime is the copy already shipped by onnxruntime-libs.
   Builds without the model still work (keyword search).
 
 ## 5. Tests and benchmarks
@@ -136,7 +136,7 @@ Initial indexing of that corpus: 125 s in the background; an unchanged re-sync: 
 
 * The Swift code could not be compiled in the environment where it was written; build and run the tests in Xcode.
 * Token budgets use an estimator, not each provider's tokenizer.
-* macOS uses the `onnxruntime.framework` that sherpa-onnx's Swift package provides; whether it contains an Intel
+* macOS uses the `onnxruntime.framework` that onnxruntime-libs's Swift package provides; whether it contains an Intel
   (x86_64) slice was not verified here. Without a loadable runtime the app falls back to keyword search.
 * Embeddings from different ONNX Runtime versions agree to ≈0.998, not bit-for-bit; each app keeps its own index.
 * Image-only PDFs have no text to index (as before).

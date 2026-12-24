@@ -1371,6 +1371,7 @@ struct KnowledgeBaseManagerView: View {
         var types: [UTType] = [.pdf, .plainText, .text, .rtf, .html, .json]
         if let markdown = UTType(filenameExtension: "md") { types.append(markdown) }
         #if os(macOS)
+        types.append(.image)
         if let doc = UTType(filenameExtension: "doc") { types.append(doc) }
         if let docx = UTType(filenameExtension: "docx") { types.append(docx) }
         #endif
@@ -1399,7 +1400,9 @@ struct KnowledgeBaseManagerView: View {
 
             Task {
                 do {
-                    let text = try DocumentTextImporter.extractText(from: tempURL, maxCharacters: 20_000)
+                    let text = try await Task.detached(priority: .userInitiated) {
+                        try DocumentTextImporter.extractText(from: tempURL, maxCharacters: 20_000)
+                    }.value
                     await MainActor.run {
                         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !trimmed.isEmpty else {

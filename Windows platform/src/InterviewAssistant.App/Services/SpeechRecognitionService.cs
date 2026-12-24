@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.IO;
 using System.Speech.Recognition;
-using NAudio.Wave;
 
 namespace InterviewAssistant.Services;
 
@@ -17,13 +16,8 @@ public sealed class SpeechRecognitionService : IDisposable
     public event Action<string>? Recognized;
     public event Action<string>? PartialRecognized;
     public event Action<string>? StatusChanged;
-    /// <summary>Raised instead of <see cref="Recognized"/> when speaker verification says the candidate is talking.</summary>
-    public event Action<string>? CandidateSpeechDetected;
 
-    /// <summary>
-    /// When on (live prompter only), final results are checked against the selected voice in
-    /// Settings › Voices, and the candidate's own speech is not treated as an interviewer question.
-    /// </summary>
+    /// <summary>Filter likely self-speech by transcript content in live microphone mode.</summary>
     public bool FilterCandidateVoice { get; set; }
 
     /// <summary>Raised instead of <see cref="Recognized"/> when the transcript's wording reads like the candidate answering.</summary>
@@ -52,7 +46,7 @@ public sealed class SpeechRecognitionService : IDisposable
                 _doubao = doubao;
             }
             string? doubaoStatus = null;
-            doubao.Recognized += text => Deliver(text, () => doubao.TakeUtteranceAudio());
+            doubao.Recognized += Route;
             doubao.PartialRecognized += text => PartialRecognized?.Invoke(text);
             // Hold connection errors until we know whether the transparent local fallback is needed.
             // Otherwise a transient Doubao timeout covers the prompter even though Windows speech
@@ -158,8 +152,7 @@ public sealed class SpeechRecognitionService : IDisposable
     {
         var text = e.Result.Text.Trim();
         if (text.Length == 0 || e.Result.Confidence < 0.30) return;
-        var audio = e.Result.Audio;
-        Deliver(text, () => ReadRecognizedAudio(audio));
+        Route(text);
     }
 
     private void OnSpeechHypothesized(object? sender, SpeechHypothesizedEventArgs e)
@@ -174,28 +167,7 @@ public sealed class SpeechRecognitionService : IDisposable
         _isListening = false;
     }
 
-    private void Deliver(string text, Func<float[]> takeAudio)
-    {
-        if (!FilterCandidateVoice || !SpeakerVerificationService.IsActive)
-        {
-            if (FilterCandidateVoice) takeAudio();
-            Route(text, SpeakerLabel.Unknown);
-            return;
-        }
-        var audio = takeAudio();
-        _ = Task.Run(() =>
-        {
-            var result = SpeakerVerificationService.Classify(audio);
-            if (result?.Label == SpeakerLabel.Candidate) CandidateSpeechDetected?.Invoke(text);
-            else Route(text, result?.Label ?? SpeakerLabel.Unknown);
-        });
-    }
-
-    /// <summary>
-    /// Voiceprints can miss the candidate on some microphones, so in microphone mode also drop
-    /// text whose wording reads like the candidate answering rather than an interviewer question.
-    /// </summary>
-    private void Route(string text, SpeakerLabel label)
+    private void Route(string text)
     {
         if (UtteranceIntentClassifier.IsFillerOnly(text)) return;
         if (FilterCandidateVoice)
@@ -203,49 +175,13 @@ public sealed class SpeechRecognitionService : IDisposable
             string answer;
             try { answer = AnswerTextProvider?.Invoke() ?? ""; }
             catch { answer = ""; }
-            if (UtteranceIntentClassifier.ShouldDrop(text, answer, label, SpeechContentFilterLevels.Current))
+            if (UtteranceIntentClassifier.ShouldDrop(text, answer, SpeechContentFilterLevels.Current))
             {
                 SelfSpeechFiltered?.Invoke(text);
                 return;
             }
         }
         Recognized?.Invoke(text);
-    }
-
-    private static float[] ReadRecognizedAudio(RecognizedAudio? audio)
-    {
-        if (audio is null) return [];
-        try
-        {
-            using var wav = new MemoryStream();
-            audio.WriteToWaveStream(wav);
-            wav.Position = 0;
-            using var reader = new WaveFileReader(wav);
-            var provider = reader.ToSampleProvider();
-            if (provider.WaveFormat.Channels > 1) provider = provider.ToMono();
-            var rate = provider.WaveFormat.SampleRate;
-            var source = new List<float>();
-            var buffer = new float[4096];
-            int read;
-            while ((read = provider.Read(buffer, 0, buffer.Length)) > 0) source.AddRange(buffer.AsSpan(0, read).ToArray());
-            if (rate == 16_000) return source.ToArray();
-            // Linear resample to 16 kHz.
-            var ratio = rate / 16_000d;
-            var output = new float[(int)(source.Count / ratio)];
-            for (var index = 0; index < output.Length; index++)
-            {
-                var position = index * ratio;
-                var left = (int)position;
-                var right = Math.Min(source.Count - 1, left + 1);
-                var fraction = (float)(position - left);
-                output[index] = source[left] * (1 - fraction) + source[right] * fraction;
-            }
-            return output;
-        }
-        catch
-        {
-            return [];
-        }
     }
 
     private static CultureInfo ResolveCulture(string value)

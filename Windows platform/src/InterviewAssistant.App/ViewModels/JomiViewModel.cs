@@ -443,7 +443,7 @@ public sealed class JomiViewModel : ObservableObject
         var dialog = new OpenFileDialog
         {
             Title = T("kb.planTitle"), Multiselect = true,
-            Filter = "Supported documents|*.pdf;*.txt;*.md;*.json;*.csv;*.html;*.htm;*.rtf;*.docx|All files|*.*"
+            Filter = "Supported documents|*.pdf;*.txt;*.md;*.json;*.csv;*.html;*.htm;*.rtf;*.docx;*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.tif;*.tiff|All files|*.*"
         };
         if (dialog.ShowDialog(System.Windows.Application.Current.MainWindow) != true) return;
         if (!_store.Data.Preferences.JomiAIFilePrivacyShown)

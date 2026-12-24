@@ -41,7 +41,7 @@ Do not select the legacy `.NET Framework` WPF toolchain. This project targets mo
 2. Implement the Director Host TCP/HTTP listener and browser controller.
 3. Implement WASAPI loopback and microphone capture.
 4. Implement region selection, `Windows.Graphics.Capture` and OCR.
-5. Port AI response streaming, Volcano ASR and speaker verification.
+5. Port AI response streaming and Volcano ASR.
 6. Add mock interviews, document import and JSON import/export compatibility.
 
 Keep Windows-only code in this directory. The existing Swift and SwiftUI application remains the Apple client.

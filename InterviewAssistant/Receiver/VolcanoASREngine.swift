@@ -77,10 +77,6 @@ final class VolcanoASREngine {
     }
     var onRecognizedText: ((String) -> Void)?
     var onRecognizedUtterance: ((RecognizedUtterance) -> Void)?
-    var answerTextProvider: (() -> String)?
-    /// Used by the separate microphone-only session-context channel. Its results are
-    /// recorded as candidate context and never submitted to the answer generator directly.
-    var capturesCandidateAnswers = false
     var canForceTrigger: Bool { isSpeaking || hasSentAudio }
     private(set) var lastErrorText = ""
 
@@ -966,51 +962,23 @@ final class VolcanoASREngine {
 
         let rangedData = pcmData(for: metadata)
         let pcm = rangedData.isEmpty ? currentVADSegment : rangedData
-        let samples = Self.floatSamples(fromPCM16: pcm)
         let meanRMS: Float
         if currentVADRMSValues.isEmpty {
             meanRMS = Self.rmsInt16(pcm)
         } else {
             meanRMS = currentVADRMSValues.reduce(0, +) / Float(currentVADRMSValues.count)
         }
-        let duration = Double(samples.count) / 16_000
+        let duration = Double(pcm.count / MemoryLayout<Int16>.size) / 16_000
         let peakRMS = currentVADRMSValues.max() ?? meanRMS
         currentVADSegment = Data()
         currentVADRMSValues = []
 
         Task { @MainActor in
-            if self.capturesCandidateAnswers {
-                let utterance = RecognizedUtterance(
-                    text: clean,
-                    meanVoiceRMS: meanRMS,
-                    peakVoiceRMS: peakRMS,
-                    durationSeconds: duration
-                )
-                self.onRecognizedUtterance?(utterance)
-                self.onRecognizedText?(clean)
-                return
-            }
-            var label: SpeakerLabel = .unknown
-            var score: Float?
-            if let result = await SpeakerVerificationService.shared.classify(
-                samples16kMono: samples,
-                meanRMS: meanRMS,
-                answerOverlap: Float(SpeechProtectionPolicy.answerOverlap(clean, self.answerTextProvider?() ?? ""))
-            ) {
-                label = result.0
-                score = result.1
-            }
-            if label == .candidate {
-                self.statusText = L.t("🙋 You are answering")
-                return
-            }
             let utterance = RecognizedUtterance(
                 text: clean,
                 meanVoiceRMS: meanRMS,
                 peakVoiceRMS: peakRMS,
-                durationSeconds: duration,
-                speaker: label,
-                speakerScore: score
+                durationSeconds: duration
             )
             self.onRecognizedUtterance?(utterance)
             self.onRecognizedText?(clean)
@@ -1034,13 +1002,6 @@ final class VolcanoASREngine {
             }
         }
         return result
-    }
-
-    private nonisolated static func floatSamples(fromPCM16 data: Data) -> [Float] {
-        data.withUnsafeBytes { raw in
-            let values = raw.bindMemory(to: Int16.self)
-            return values.map { Float($0) / Float(Int16.max) }
-        }
     }
 
     private nonisolated static func doubleValue(_ value: Any?) -> Double? {

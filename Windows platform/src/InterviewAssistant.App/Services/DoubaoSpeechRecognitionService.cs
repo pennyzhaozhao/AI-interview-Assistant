@@ -22,10 +22,6 @@ internal sealed class DoubaoSpeechRecognitionService : IDisposable
     private readonly object _lifecycleGate = new();
     private int _lifecycleGeneration;
     private readonly SemaphoreSlim _sendGate = new(1, 1);
-    // Audio of the utterance currently being recognized (16 kHz mono), used for speaker verification.
-    private readonly List<float> _utteranceAudio = [];
-    private readonly object _utteranceGate = new();
-    private const int MaxUtteranceSamples = 16_000 * 20;
     /// WASAPI loopback delivers no data while Windows is silent, and Doubao closes a stream that receives no audio
     /// for a while (the interviewer is quiet while the candidate answers). Gaps are filled with silence packets.
     private Timer? _silenceKeepAlive;
@@ -174,35 +170,12 @@ internal sealed class DoubaoSpeechRecognitionService : IDisposable
                 pcm = e.Buffer.AsSpan(0, e.BytesRecorded).ToArray();
             }
             if (pcm.Length == 0) return;
-            AppendUtteranceAudio(pcm);
             Interlocked.Exchange(ref _lastPacketTicks, Environment.TickCount64);
             await SendFrameAsync(0x02, 0x01, 0x00, 0x01, null, Gzip(pcm), cancellation.Token);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             StatusChanged?.Invoke($"Doubao audio upload failed: {exception.Message}");
-        }
-    }
-
-    private void AppendUtteranceAudio(byte[] pcm16)
-    {
-        lock (_utteranceGate)
-        {
-            for (var offset = 0; offset + 1 < pcm16.Length; offset += 2)
-                _utteranceAudio.Add(BitConverter.ToInt16(pcm16, offset) / 32768f);
-            var overflow = _utteranceAudio.Count - MaxUtteranceSamples;
-            if (overflow > 0) _utteranceAudio.RemoveRange(0, overflow);
-        }
-    }
-
-    /// <summary>Returns the audio captured since the previous final result and starts a new utterance.</summary>
-    public float[] TakeUtteranceAudio()
-    {
-        lock (_utteranceGate)
-        {
-            var samples = _utteranceAudio.ToArray();
-            _utteranceAudio.Clear();
-            return samples;
         }
     }
 
@@ -511,7 +484,6 @@ internal sealed class DoubaoSpeechRecognitionService : IDisposable
             _sequence = 0;
             _resamplePosition = 0;
             lock (_loopbackPending) _loopbackPending.Clear();
-            lock (_utteranceGate) _utteranceAudio.Clear();
             _lastEmittedUtteranceEndMs = -1;
             _recentlyEmittedTexts.Clear();
         }

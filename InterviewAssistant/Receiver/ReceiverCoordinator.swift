@@ -187,8 +187,6 @@ final class ReceiverCoordinator {
     init(directorServer: TCPLineServer? = nil) {
         self.directorServer = directorServer ?? TCPLineServer()
         self.ownsDirectorServer = directorServer == nil
-        speech.answerTextProvider = { [weak self] in self?.aiText ?? "" }
-        volcanoSpeech.answerTextProvider = { [weak self] in self?.aiText ?? "" }
         speech.onRecognizedUtterance = { [weak self] utterance in
             Task { @MainActor in
                 self?.enqueueSpeechQuestion(utterance)
@@ -199,8 +197,6 @@ final class ReceiverCoordinator {
                 self?.enqueueSpeechQuestion(utterance)
             }
         }
-        candidateContextSpeech.capturesCandidateAnswers = true
-        candidateContextVolcanoSpeech.capturesCandidateAnswers = true
         candidateContextSpeech.onRecognizedUtterance = { [weak self] utterance in
             Task { @MainActor in self?.rememberCandidateAnswer(utterance.text) }
         }
@@ -470,16 +466,8 @@ final class ReceiverCoordinator {
         if isMicrophoneHeuristicEnabled,
            utterance.speaker == .unknown,
            SpeechProtectionPolicy.isLikelyAnswerRepetition(transcript: clean, answer: aiText) {
-            #if DEBUG
-            if UserDefaults.standard.bool(forKey: AppPreferenceKey.speakerRecognitionDebugLogging) {
-                let overlap = SpeechProtectionPolicy.answerOverlap(clean, aiText)
-                print("[SpeechProtection] dropped answer repetition overlap=\(String(format: "%.3f", overlap))")
-            }
-            #endif
             return
         }
-        // Voiceprints can miss the candidate on some microphones; also drop text
-        // whose wording reads like the candidate answering rather than a question.
         if audioSource == .microphone,
            UtteranceIntentClassifier.shouldDrop(
                clean,
@@ -487,17 +475,6 @@ final class ReceiverCoordinator {
                speaker: utterance.speaker,
                level: .current
            ) {
-            #if DEBUG
-            if UserDefaults.standard.bool(forKey: AppPreferenceKey.speakerRecognitionDebugLogging) {
-                let assessment = UtteranceIntentClassifier.assess(clean, currentAnswer: aiText)
-                print(
-                    "[SpeechProtection] dropped self-speech by content " +
-                    "question=\(String(format: "%.2f", assessment.questionScore)) " +
-                    "answer=\(String(format: "%.2f", assessment.answerScore)) " +
-                    "speaker=\(utterance.speaker.rawValue)"
-                )
-            }
-            #endif
             let status = L.t("🙋 Sounds like your answer — ignored")
             speech.statusText = status
             volcanoSpeech.statusText = status
@@ -1298,7 +1275,7 @@ final class ReceiverCoordinator {
         Candidate mock interview memory:
         \(mockMemory)
 
-        When answering in a formal interview, prefer the candidate's practiced examples, wording style, and revised answers from mock interviews. Avoid inventing experience that is not supported by the memory or knowledge base.
+        Use mock interviews for wording and practice feedback. Only the candidate’s own statements can substantiate personal facts. Suggested answers are not evidence.
         """
         return (prompt, preparedAnswers)
     }

@@ -194,7 +194,6 @@ public partial class PrompterWindow : Window
             _speechRecognition.StatusChanged += SpeechRecognition_StatusChanged;
             // Like macOS: when a voice is selected in Settings › Voices, the candidate's own speech is ignored.
             _speechRecognition.FilterCandidateVoice = _audioMode == PrompterAudioMode.Microphone;
-            _speechRecognition.CandidateSpeechDetected += SpeechRecognition_CandidateSpeechDetected;
             // Content filter: also ignore microphone transcripts that read like the candidate's own answer.
             _speechRecognition.SelfSpeechFiltered += SpeechRecognition_SelfSpeechFiltered;
             _speechRecognition.AnswerTextProvider = CurrentAnswerForSpeechFilter;
@@ -256,7 +255,6 @@ public partial class PrompterWindow : Window
         _speechRecognition.Recognized -= SpeechRecognition_Recognized;
         _speechRecognition.PartialRecognized -= SpeechRecognition_PartialRecognized;
         _speechRecognition.StatusChanged -= SpeechRecognition_StatusChanged;
-        _speechRecognition.CandidateSpeechDetected -= SpeechRecognition_CandidateSpeechDetected;
         _speechRecognition.SelfSpeechFiltered -= SpeechRecognition_SelfSpeechFiltered;
         _speechRecognition.AnswerTextProvider = null;
         _speechRecognition.Dispose();
@@ -1511,13 +1509,6 @@ public partial class PrompterWindow : Window
 
             Use this only to resolve follow-up references such as “he”, “it”, “that approach”, or “how did they do it”. The current system-audio transcript is always the interviewer's question. Do not answer the candidate transcript itself and do not invent details beyond it.
             """;
-    }
-
-    private void SpeechRecognition_CandidateSpeechDetected(string text)
-    {
-        if (_audioMode == PrompterAudioMode.Muted) return;
-        _lastRecognizedSpeechAt = DateTimeOffset.UtcNow;
-        Dispatcher.BeginInvoke(new Action(() => QuestionText.Text = Localized("🙋 You are answering", "🙋 你在作答")));
     }
 
     private void SpeechRecognition_SelfSpeechFiltered(string text)

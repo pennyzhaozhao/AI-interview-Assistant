@@ -818,17 +818,18 @@ public sealed class SettingsViewModel : PageViewModel
         {
             PersistFields();
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var target = $"{SelectedProvider.DisplayName} / {SelectedModel}";
             var answer = await AppServices.Current.AI.TestImageAsync(
                 CurrentConfig(),
                 Services.VisionTestImage.CreatePng(),
                 $"Read the single large digit in this image and reply with only that digit. Do not explain.",
                 timeout.Token);
-            var normalized = new string(answer.Where(character => char.IsDigit(character)).ToArray());
+            var normalized = answer.Trim();
             if (normalized == Services.VisionTestImage.ExpectedDigit)
             {
                 SetVisionStatus(chinese
-                    ? $"{SelectedProvider.DisplayName} 可以理解图片：模型正确识别了测试图片中的数字 {Services.VisionTestImage.ExpectedDigit}。"
-                    : $"{SelectedProvider.DisplayName} understands images: the model read the test digit {Services.VisionTestImage.ExpectedDigit} correctly.", StatusKind.Success);
+                    ? $"{target} 可以理解图片：模型正确识别了测试图片中的数字 {Services.VisionTestImage.ExpectedDigit}。"
+                    : $"{target} understands images: the model read the test digit {Services.VisionTestImage.ExpectedDigit} correctly.", StatusKind.Success);
             }
             else
             {

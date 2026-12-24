@@ -67,8 +67,6 @@ public sealed class AppPreferences
     public List<string> PrompterRecentBackgroundColors { get; set; } = [];
     public List<string> PrompterRecentFontColors { get; set; } = [];
     public string SpeechResourceId { get; set; } = "volc.seedasr.sauc.duration";
-    /// <summary>0…1, higher is stricter when deciding whether a speaker is the candidate (macOS default 0.5).</summary>
-    public double SpeakerRecognitionSensitivity { get; set; } = 0.5;
     /// <summary>Resume upload: "ask" each time, always "ai" (Markdown + summary + skills + projects) or "raw" (original text only).</summary>
     public string ResumeAIProcessing { get; set; } = ResumeAIModes.Ask;
     /// <summary>Microphone mode: drop transcripts that read like the candidate's own answer. off / relaxed / standard / strict.</summary>

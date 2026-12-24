@@ -45,6 +45,18 @@ internal sealed class RecordingHandler : HttpMessageHandler
 
 public sealed class PromptConstructionTests(IndexedKnowledgeFixture knowledge) : IClassFixture<IndexedKnowledgeFixture>
 {
+    [Fact]
+    public void RoleDescriptionIsNotCandidateEvidence()
+    {
+        var prompt = InterviewPromptBuilder.BuildSystemPrompt("Travel required", KnowledgePromptContext.Empty, []);
+        Assert.Contains("No candidate profile or retrieved materials", prompt);
+        Assert.Contains("Do not turn requirements into personal claims", prompt);
+        var profile = KnowledgePromptContext.Empty with { CoreProfile = "Designed a survey" };
+        var grounded = InterviewPromptBuilder.BuildSystemPrompt("", profile, []);
+        Assert.DoesNotContain("No candidate profile or retrieved materials", grounded);
+        Assert.Contains("Designed a survey", grounded);
+    }
+
     private const string Role = "Backend Engineer";
     private static readonly string JobContext = "Target role: Backend Engineer\n\nJob description:\nBuild observability tooling in Python and Go.";
 

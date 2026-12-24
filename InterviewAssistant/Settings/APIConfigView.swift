@@ -9,6 +9,8 @@ struct APIConfigView: View {
     @State private var apiURL = ""
     @State private var model = AIProvider.productionDefault.defaultModel
     @State private var apiKey = ""
+    @State private var testingImage = false
+    @State private var imageResult: String?
     @State private var connectionTestResult: String?
     @State private var asrProviderRaw = ASRProvider.volcano.rawValue
     @State private var asrAppID = ""
@@ -124,6 +126,14 @@ struct APIConfigView: View {
                     .buttonStyle(AppButtonStyle())
                     .disabled(isTestingASR)
 
+                    #if os(macOS)
+                    Button(testingImage ? L.t("Testing...") : L.t("Test Image Understanding")) {
+                        Task { await testImage() }
+                    }
+                    .buttonStyle(AppButtonStyle())
+                    .disabled(testingImage)
+                    #endif
+
                     Spacer()
 
                     Button(L.t("Save")) { saveASRConfiguration() }
@@ -235,6 +245,9 @@ struct APIConfigView: View {
                 if let connectionTestResult {
                     connectionStatus(connectionTestResult)
                 }
+                if let imageResult {
+                    connectionStatus(imageResult, success: imageResult.hasPrefix("✅"))
+                }
 
                 #if os(iOS)
                 if provider == .ollama {
@@ -287,8 +300,8 @@ struct APIConfigView: View {
         }
     }
 
-    private func connectionStatus(_ value: String) -> some View {
-        let isSuccess = value.contains("success") || value.contains("✅")
+    private func connectionStatus(_ value: String, success: Bool? = nil) -> some View {
+        let isSuccess = success ?? (value.contains("success") || value.contains("✅"))
         return HStack(spacing: 10) {
             Image(systemName: isSuccess ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                 .foregroundStyle(isSuccess ? Color.appGreen : Color.appDanger)
@@ -458,6 +471,38 @@ struct APIConfigView: View {
             if showResult { modelListMessage = error.localizedDescription }
         }
     }
+
+    #if os(macOS)
+    @MainActor
+    private func testImage() async {
+        guard !testingImage else { return }
+        testingImage = true
+        imageResult = nil
+        defer { testingImage = false }
+        let config = APIConfig(provider: provider, apiURL: apiURL.isEmpty ? provider.defaultURL : apiURL,
+                               apiKey: apiKey.trimmingCharacters(in: .whitespacesAndNewlines), model: model)
+        let label = "\(provider.label) / \(model)"
+        let digit = String(Int.random(in: 1...9))
+        let image = NSImage(size: NSSize(width: 160, height: 120))
+        image.lockFocus()
+        NSColor.white.setFill()
+        NSRect(origin: .zero, size: image.size).fill()
+        (digit as NSString).draw(at: NSPoint(x: 55, y: 12), withAttributes: [
+            .font: NSFont.boldSystemFont(ofSize: 80), .foregroundColor: NSColor.black
+        ])
+        image.unlockFocus()
+        do {
+            guard let data = image.tiffRepresentation,
+                  let jpeg = NSBitmapImageRep(data: data)?.representation(using: .jpeg, properties: [:])
+            else { throw CocoaError(.fileWriteUnknown) }
+            let reply = try await AIService.testImage(config: config, jpeg: jpeg)
+            imageResult = reply == digit ? "✅ \(label) · \(L.t("Test digit recognized")) (\(digit))"
+                : "\(label) · \(L.t("Incorrect test digit")) (\(digit))"
+        } catch {
+            imageResult = "\(label) · \(L.t("Image request failed")) · \(error.localizedDescription)"
+        }
+    }
+    #endif
 
     private func testConnection() async {
         guard save() else { return }

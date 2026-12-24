@@ -19,6 +19,14 @@ enum DocumentTextImporter {
             return String(text.prefix(maxCharacters)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         #if os(macOS) || os(iOS)
+        #if os(macOS)
+        if UTType(filenameExtension: ext)?.conforms(to: .image) == true {
+            return String(try DocumentOCR.recognize(url: url).prefix(maxCharacters))
+        }
+        #endif
+        guard ["rtf", "rtfd", "doc", "docx", "html", "htm"].contains(ext) else {
+            throw NSError(domain: "InterviewAssistant", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unsupported file type"])
+        }
         let data = try Data(contentsOf: url)
         let documentType = attributedDocumentType(for: ext)
         let attributed = try NSAttributedString(

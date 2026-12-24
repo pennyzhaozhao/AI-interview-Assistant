@@ -133,8 +133,7 @@ enum SpeechTurnPolicy {
 // MARK: - Content-based self-speech filter
 
 /// How aggressively microphone transcripts that read like the candidate's own
-/// answer are discarded. This complements voiceprint recognition, which can
-/// misclassify the candidate on some microphones or rooms.
+/// answer are discarded.
 enum SpeechContentFilterLevel: String, CaseIterable, Identifiable, Sendable {
     case off
     case relaxed
@@ -185,8 +184,7 @@ enum UtteranceIntentClassifier {
         var margin: Double { answerScore - questionScore }
     }
 
-    /// Extra margin required when the voiceprint already labelled the speaker
-    /// as the interviewer, so content only overrides it on strong evidence.
+    /// Require stronger evidence for an explicitly labelled interviewer.
     static let interviewerLabelBonus = 1.5
 
     static func shouldDrop(

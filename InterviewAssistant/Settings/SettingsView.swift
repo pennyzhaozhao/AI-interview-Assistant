@@ -988,7 +988,7 @@ private struct FeedbackComposerView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(L.t("Attach Diagnostic Logs"))
                         .font(.system(size: 14, weight: .semibold))
-                    Text(L.t("Logs are redacted before upload. API keys, voiceprints, resumes, screenshots, and interview history are not included."))
+                    Text(L.t("Logs are redacted before upload. API keys, resumes, screenshots, and interview history are not included."))
                         .font(.system(size: 12))
                         .foregroundStyle(Color.appMuted)
                 }
@@ -1673,7 +1673,7 @@ struct SimplePolicyView: View {
         if title == "Privacy Policy" {
             return [
                 (L.t("Local storage"), L.t("Jomi stores interview history, knowledge bases, API configuration, and preferences locally on your device.")),
-                (L.t("Credentials"), L.t("API keys and speech-service credentials are stored in Apple Keychain. They are used only to connect directly to the provider you configure. Voiceprints are encrypted in Keychain and never uploaded.")),
+                (L.t("Credentials"), L.t("API keys and speech-service credentials are stored in Apple Keychain. They are used only to connect directly to the provider you configure.")),
                 (L.t("Third-party services"), L.t("When you use an external AI or speech provider, the question, relevant context, screenshot, or audio required for that request may be sent directly to that provider under its own privacy terms.")),
                 (L.t("Your choices"), L.t("You can use Ollama and Apple on-device speech recognition for a more local workflow. You can delete locally stored interview and knowledge content from the app."))
             ]

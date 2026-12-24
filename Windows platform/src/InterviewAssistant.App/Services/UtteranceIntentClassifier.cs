@@ -2,8 +2,7 @@ namespace InterviewAssistant.Services;
 
 /// <summary>
 /// How aggressively microphone transcripts that read like the candidate's own answer are
-/// discarded. Complements voiceprint recognition, which can miss the candidate on some
-/// microphones or rooms. Mirrors the macOS <c>SpeechContentFilterLevel</c>.
+/// discarded. Mirrors the macOS SpeechContentFilterLevel.
 /// </summary>
 public static class SpeechContentFilterLevels
 {
@@ -47,9 +46,6 @@ public static class UtteranceIntentClassifier
         public double Margin => AnswerScore - QuestionScore;
     }
 
-    /// <summary>Extra margin required when the voiceprint labelled the speaker as the interviewer.</summary>
-    public const double InterviewerLabelBonus = 1.5;
-
     public static bool IsFillerOnly(string text)
     {
         var core = new string(text.Trim().ToLowerInvariant().Where(c => !char.IsWhiteSpace(c) && !char.IsPunctuation(c)).ToArray());
@@ -58,11 +54,10 @@ public static class UtteranceIntentClassifier
         return core is "好" or "好的" or "对" or "是" or "行" or "ok" or "okay" or "um" or "uh" or "hmm" or "mm" or "yeah" or "yep";
     }
 
-    public static bool ShouldDrop(string text, string currentAnswer, SpeakerLabel speaker, string level)
+    public static bool ShouldDrop(string text, string currentAnswer, string level)
     {
         if (IsFillerOnly(text)) return true;
-        if (speaker == SpeakerLabel.Candidate || SpeechContentFilterLevels.DropMargin(level) is not { } margin) return false;
-        if (speaker == SpeakerLabel.Interviewer) margin += InterviewerLabelBonus;
+        if (SpeechContentFilterLevels.DropMargin(level) is not { } margin) return false;
         return Assess(text, currentAnswer).Margin >= margin;
     }
 

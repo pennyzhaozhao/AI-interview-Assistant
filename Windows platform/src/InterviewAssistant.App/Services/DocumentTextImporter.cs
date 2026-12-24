@@ -18,11 +18,13 @@ public static class DocumentTextImporter
         var extension = Path.GetExtension(path).ToLowerInvariant();
         string text = extension switch
         {
-            ".pdf" => ExtractPdf(path),
+            ".pdf" => await ExtractPdfAsync(path, maxCharacters),
+            ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp" or ".tif" or ".tiff" => await WindowsOcrService.RecognizeAsync(path),
             ".docx" => ExtractDocx(path),
             ".rtf" => ExtractRtf(path),
             ".html" or ".htm" => ExtractHtml(await File.ReadAllTextAsync(path)),
-            _ => await File.ReadAllTextAsync(path)
+            ".txt" or ".md" or ".markdown" or ".json" or ".csv" => await File.ReadAllTextAsync(path),
+            _ => throw new NotSupportedException($"Unsupported document format: {extension}")
         };
 
         text = text.Replace("\0", "").Trim();
@@ -63,21 +65,39 @@ public static class DocumentTextImporter
         return AppendLinks(text, links);
     }
 
-    private static string ExtractPdf(string path)
+    private static async Task<string> ExtractPdfAsync(string path, int maxCharacters)
     {
         using var document = PdfDocument.Open(path);
         var builder = new StringBuilder();
         var links = new List<(string Text, string Url)>();
+        global::Windows.Data.Pdf.PdfDocument? renderer = null;
+        uint index = 0;
         foreach (var page in document.GetPages())
         {
             if (builder.Length > 0) builder.AppendLine().AppendLine();
-            builder.Append(page.Text);
+            var text = page.Text;
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                renderer ??= await global::Windows.Data.Pdf.PdfDocument.LoadFromFileAsync(
+                    await global::Windows.Storage.StorageFile.GetFileFromPathAsync(Path.GetFullPath(path)));
+                using var scan = renderer.GetPage(index);
+                using var stream = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
+                var scale = Math.Min(3, 2600 / Math.Max(scan.Size.Width, scan.Size.Height));
+                await scan.RenderToStreamAsync(stream, new global::Windows.Data.Pdf.PdfPageRenderOptions
+                {
+                    DestinationWidth = (uint)Math.Max(1, scan.Size.Width * scale),
+                    DestinationHeight = (uint)Math.Max(1, scan.Size.Height * scale)
+                });
+                text = await WindowsOcrService.RecognizeAsync(stream);
+            }
+            index++;
+            builder.Append(text);
             try
             {
                 foreach (var link in page.GetHyperlinks()) links.Add((link.Text ?? "", link.Uri ?? ""));
             }
             catch { /* links are optional */ }
-            if (builder.Length >= 20_000) break;
+            if (builder.Length >= maxCharacters) break;
         }
         return AppendLinks(builder.ToString(), links);
     }

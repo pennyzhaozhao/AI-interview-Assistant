@@ -85,13 +85,6 @@ The panel can be minimized to cover less of the screen.
 - Switch between AI and Director modes while synchronizing whether the Host prompt panel is open;
 - Use either macOS or Windows as the controller or Host.
 
-### On-device Speaker Recognition
-
-- Use the local 3D-Speaker CAMPPlus model to distinguish the candidate from the interviewer and reduce false question triggers from the candidate's own answers;
-- Save multiple voices, rename them, and freely switch the active voice;
-- Select **None** to disable recognition without deleting enrolled voiceprints;
-- Keep recording, embedding extraction, and comparison on device without retaining or uploading enrollment audio.
-
 ### Screenshot Q&A
 
 - Set a fixed capture region before the interview;
@@ -104,7 +97,7 @@ The panel can be minimized to cover less of the screen.
 
 - Create multiple independent knowledge bases;
 - Manually add, edit, enable, or disable knowledge entries;
-- Import PDF, TXT, Markdown, RTF, HTML, JSON, DOC, and DOCX files;
+- Import images and scanned PDFs with local OCR, as well as text PDFs, TXT, Markdown, RTF, HTML, JSON, DOC, and DOCX files;
 - Import public webpages or GitHub links;
 - Review text extracted from imported sources, and preview the original pages of PDFs;
 - Enable different knowledge bases for different interviews;
@@ -132,7 +125,6 @@ The panel can be minimized to cover less of the screen.
 | On-device system speech recognition | ✅ Apple Speech | ✅ Windows speech |
 | Doubao streaming speech recognition | ✅ | ✅ |
 | System-audio capture | ✅ | ✅ (with Doubao Speech) |
-| On-device speaker recognition and multiple voices | ✅ | ✅ |
 | Director Mode local-network control | ✅ | ✅ |
 | Preset screenshot region and global shortcut | ✅ | ✅ |
 | Hide the panel from screenshots / screen sharing | ✅ | ✅ |
@@ -465,8 +457,6 @@ On Windows, the equivalent locations are:
 | Interview history, knowledge bases, preferences | `%LOCALAPPDATA%\InterviewAssistant\Data` (movable from Settings) |
 | Imported PDF preview copies | `ImportedPDFs` inside the data directory |
 | Startup and crash diagnostics | `%LOCALAPPDATA%\InterviewAssistant\Logs` |
-| Voiceprints | `%LOCALAPPDATA%\InterviewAssistant\voiceprints.dat`, encrypted with Windows Data Protection (DPAPI) |
-| Speaker model | `%LOCALAPPDATA%\InterviewAssistant\SpeakerModels` |
 
 The project maintainer does not operate a server that receives this data. How third-party model and speech providers process data depends on the provider selected by the user and its privacy policy.
 
@@ -533,18 +523,6 @@ The Windows build is not code-signed yet, so SmartScreen warns about newly downl
 - Reopen the app and check **Settings → Data Storage** again;
 - Do not manually move `.store`, `-wal`, or `-shm` files while the app is running.
 
-## On-device Speaker Recognition and Privacy
-
-Open **Settings → Speaker Recognition → Set Up Voices** to download the 28.3 MB 3D-Speaker CAMPPlus model, then read for about 15 seconds using the microphone you will use in interviews. Enrollment creates a voice embedding and RMS baseline. The biometric embedding is encrypted in Apple Keychain; enrollment audio is not retained, and speaker inference or comparison never uploads audio. A model-version change requires re-enrollment.
-
-Voice management follows a Touch ID-style flow: use **Add Voice…** to enroll multiple voices, rename each entry, and freely select the active voice. Selecting **None** disables speaker recognition without deleting enrolled voices; selecting a saved voice enables it again. A voiceprint saved by an older version is automatically migrated into the new list.
-
-Audio shorter than 1.2 seconds is conservatively classified as unknown. Similar voices, background noise, microphone distance, and room changes can reduce accuracy, so enroll each voice with the microphone and environment intended for the interview.
-
-The Windows app uses the same model, enrollment flow, and thresholds (via the `org.k2fsa.sherpa.onnx 1.13.8` NuGet package). Voiceprints are encrypted on the device with Windows Data Protection (DPAPI), and enrollment audio is likewise neither kept nor uploaded.
-
-The macOS implementation pins `sherpa-onnx 1.13.6` (Apache-2.0) and its `onnxruntime-libs 1.27.1` dependency (ONNX Runtime is MIT). The current upstream 1.13.8 macOS binary archive fails framework-symlink validation with some Xcode versions, so 1.13.6 is pinned for now. The recommended `3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx` model comes from the Apache-2.0 3D-Speaker project and is verified with SHA-256 after download.
-
 ## Technology Stack
 
 | Area | Technology |
@@ -553,7 +531,6 @@ The macOS implementation pins `sherpa-onnx 1.13.6` (Apache-2.0) and its `onnxrun
 | Windows client | .NET 10, WPF, NAudio, WebView2, Windows.Data.Pdf / Windows.Media.Ocr |
 | macOS audio | AVFoundation, ScreenCaptureKit |
 | Local speech | Apple Speech framework |
-| Local voiceprint | sherpa-onnx, 3D-Speaker CAMPPlus |
 | Optional external speech | Doubao / Volcengine streaming ASR over WebSocket |
 | Credentials | Apple Keychain / Windows Credential Manager |
 | Document processing | PDFKit and system document import capabilities |

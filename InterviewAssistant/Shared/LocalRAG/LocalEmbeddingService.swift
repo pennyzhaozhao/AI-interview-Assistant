@@ -7,7 +7,7 @@ import Darwin
 /// 384 dimensions, MIT license; mean pooling over the attention mask + L2 normalization. Same model, tokenizer and
 /// pooling as the Windows app (LocalEmbeddingService.cs). No network access.
 ///
-/// ONNX Runtime is the copy that already ships inside the app for speaker verification (sherpa-onnx's
+/// ONNX Runtime is the copy that already ships inside the app (onnxruntime-libs's
 /// onnxruntime.framework). It is reached through its stable C API: `OrtGetApiBase` is looked up at run time and
 /// API version 17 is requested, which every runtime from 1.17 on provides (the API table only ever grows).
 final class LocalEmbeddingService: @unchecked Sendable {

@@ -27,10 +27,6 @@ final class SpeechEngine {
     #endif
     var onRecognizedText: ((String) -> Void)?
     var onRecognizedUtterance: ((RecognizedUtterance) -> Void)?
-    var answerTextProvider: (() -> String)?
-    /// Candidate-context capture transcribes the microphone without routing it through
-    /// the normal interviewer/candidate rejection path. Its owner never submits these results as questions.
-    var capturesCandidateAnswers = false
     var canForceTrigger: Bool { !speechBuffer.isEmpty }
 
     /// Recreated on every start so it picks up the current input device. A long-lived engine keeps
@@ -463,59 +459,14 @@ final class SpeechEngine {
         resetVAD()
         statusText = L.t("🔍 Transcribing...")
         Task { @MainActor in
-            var speaker: SpeakerLabel = .unknown
-            var speakerScore: Float?
-            var interviewerSamples: [Float]?
-            if self.audioSource == .microphone && !self.capturesCandidateAnswers {
-                let overlap = Float(SpeechProtectionPolicy.answerOverlap("", self.answerTextProvider?() ?? ""))
-                if let result = await SpeakerVerificationService.shared.analyze(
-                    buffers: buffers.map(SendablePCMBuffer.init),
-                    meanRMS: meanVoiceRMS,
-                    answerOverlap: overlap
-                ) {
-                    speaker = result.label
-                    speakerScore = result.score
-                    interviewerSamples = result.interviewerSamples
-                    if speaker == .candidate {
-                        self.statusText = L.t("🙋 You are answering")
-                        return
-                    }
-                }
-            }
-            let text: String?
-            if let interviewerSamples {
-                text = await Self.recognize(samples16kMono: interviewerSamples, languageCode: lang)
-            } else {
-                text = await Self.recognize(buffers: buffers, languageCode: lang)
-            }
+            let text = await Self.recognize(buffers: buffers, languageCode: lang)
             if let text, text.trimmingCharacters(in: .whitespacesAndNewlines).count > 1 {
-                if self.audioSource == .microphone,
-                   !self.capturesCandidateAnswers,
-                   interviewerSamples == nil,
-                   speaker != .interviewer {
-                    let overlap = Float(SpeechProtectionPolicy.answerOverlap(text, self.answerTextProvider?() ?? ""))
-                    if overlap > 0,
-                       let refined = await SpeakerVerificationService.shared.classify(
-                        buffers: buffers.map(SendablePCMBuffer.init),
-                        meanRMS: meanVoiceRMS,
-                        answerOverlap: overlap
-                       ) {
-                        speaker = refined.0
-                        speakerScore = refined.1
-                        if speaker == .candidate {
-                            self.statusText = L.t("🙋 You are answering")
-                            return
-                        }
-                    }
-                }
                 self.statusText = "💬 \(String(text.prefix(30)))..."
                 self.onRecognizedUtterance?(RecognizedUtterance(
                     text: text,
                     meanVoiceRMS: meanVoiceRMS,
                     peakVoiceRMS: peakVoiceRMS,
                     durationSeconds: durationSeconds,
-                    speaker: speaker,
-                    speakerScore: speakerScore,
                     endedAt: endedAt
                 ))
                 self.onRecognizedText?(text)
@@ -576,19 +527,6 @@ final class SpeechEngine {
                 }
             }
         }
-    }
-
-    @MainActor
-    private static func recognize(samples16kMono: [Float], languageCode: String) async -> String? {
-        guard !samples16kMono.isEmpty,
-              let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false),
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples16kMono.count)),
-              let channel = buffer.floatChannelData?[0] else { return nil }
-        buffer.frameLength = AVAudioFrameCount(samples16kMono.count)
-        samples16kMono.withUnsafeBufferPointer { source in
-            channel.update(from: source.baseAddress!, count: samples16kMono.count)
-        }
-        return await recognize(buffers: [buffer], languageCode: languageCode)
     }
 
 }

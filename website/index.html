@@ -553,7 +553,7 @@
               </div>
               <div class="answer"><span class="js-hero-a"></span><span class="cursor"></span></div>
             </div>
-            <div class="dev-foot"><span>voiceprint: <em>candidate muted</em></span><span class="js-latency">first token 0.9s</span></div>
+            <div class="dev-foot"><span>transcript filter: <em>on</em></span><span class="js-latency">first token 0.9s</span></div>
           </div>
         </div>
       </div>
@@ -865,7 +865,7 @@
           <span class="eyebrow" style="font-size:11px">computer mode</span>
           <h3 data-i18n="fd0.t">电脑模式 · 原有提示板</h3>
           <p data-i18n="fd0.p">一台电脑就够。像灵动岛一样的悬浮提示板停靠在屏幕顶部，听到问题几秒内给出回答。</p>
-          <ul class="ticks"><li data-i18n="fd0.a">Markdown 渲染，代码框带行号与复制按钮</li><li data-i18n="fd0.b">可在截图与屏幕共享时隐藏（取决于系统与会议软件）</li><li data-i18n="fd0.c">声纹识别区分你与面试官，不把自己的回答当新问题</li></ul>
+          <ul class="ticks"><li data-i18n="fd0.a">Markdown 渲染，代码框带行号与复制按钮</li><li data-i18n="fd0.b">可在截图与屏幕共享时隐藏（取决于系统与会议软件）</li><li data-i18n="fd0.c">可按转写内容过滤疑似本人回答，减少误触发</li></ul>
         </div>
         <div class="d" data-desc="1">
           <span class="eyebrow" style="font-size:11px">dual-device · scan</span>
@@ -998,7 +998,7 @@
     <div class="fgrid">
       <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div><h3 data-i18n="f1.t">实时提示板</h3><p data-i18n="f1.d">听到面试官提问，几秒内给出第一人称的口语化回答。支持麦克风和会议软件声音，可最小化，并可在屏幕共享时隐藏。</p></div>
       <div class="card reveal d1"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="m9 10-2 2 2 2M15 10l2 2-2 2"/></svg></div><h3 data-i18n="f2.t">截图解题</h3><p data-i18n="f2.d">算法题、笔试题一键截图，按「思路 · 步骤 · 代码 · 复杂度」作答，代码框带行号与高亮，语言随你选。</p></div>
-      <div class="card reveal d2"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h2M6 8v8M10 5v14M14 8v8M18 10v4M22 12h-2"/></svg></div><h3 data-i18n="f5.t">声纹识别</h3><p data-i18n="f5.d">本地区分你和面试官的声音，你自己回答时不会被误当成新问题。声纹加密保存在本机，绝不上传。</p></div>
+      <div class="card reveal d2"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h2M6 8v8M10 5v14M14 8v8M18 10v4M22 12h-2"/></svg></div><h3 data-i18n="f5.t">回答过滤</h3><p data-i18n="f5.d">麦克风模式下，可根据转写内容忽略疑似本人回答，减少误触发。</p></div>
       <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></div><h3 data-i18n="f6.t">导演模式</h3><p data-i18n="f6.d">同一局域网内，让信任的朋友在另一台设备上实时把问题和 Markdown 回答推送到你的提示板，网页端扫码即可发送。</p></div>
       <div class="card reveal d1"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4A5.6 5.6 0 0 0 22 9.8C22 5.5 17.5 2 12 2Z"/></svg></div><h3 data-i18n="f7.t">可定制提示板主题</h3><p data-i18n="f7.d">浅色、深色与自定义配色，字号、透明度随心调，设置变化立即反映到悬浮提示板。</p></div>
       <div class="card reveal d2"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><h3 data-i18n="f8.t">历史与复盘</h3><p data-i18n="f8.d">正式面试与模拟面试统一归档在本机：搜索、重命名、查看截图与回答，模拟面试评估可导出 PDF。</p></div>
@@ -1174,7 +1174,7 @@
       "sc.scanning": "Scanning…", "sc.connected": "● Connected", "sc.mic": "Mic", "sc.mute": "Muted", "sc.ft1": "A. Track indices in a hash map", "sc.drag": "⠿ draggable",
       "sc.vis": "Text visibility", "sc.hide": "Auto-hide", "sc.ctrl": "Companion device · just a browser", "sc.single": "Single cursor · low latency",
       "fd0.t": "Computer mode · the prompt board", "fd0.p": "One computer is enough. A Dynamic Island–style panel docks at the top of the screen and answers within seconds of the question.",
-      "fd0.a": "Markdown with line-numbered, copyable code blocks", "fd0.b": "Can hide from screenshots and screen sharing (depends on OS and meeting app)", "fd0.c": "Voiceprints tell you apart from the interviewer",
+      "fd0.a": "Markdown with line-numbered, copyable code blocks", "fd0.b": "Can hide from screenshots and screen sharing (depends on OS and meeting app)", "fd0.c": "Filter likely answers using transcript content",
       "fd1.t": "Scan to connect · dual device", "fd1.p": "Scan with a phone or tablet to connect — no app needed. After you continue, the computer shows no prompt board; answers and audio controls appear on the companion device.",
       "fd1.a": "LAN only — keep both devices on the same network", "fd1.b": "Dual-device modes start muted; switch mic / speaker from the companion", "fd1.c": "Both macOS and Windows can host",
       "fd2.t": "Floating text · barely there", "fd2.p": "No window at all: the answer floats as draggable, low-contrast text that adapts to what's behind it.",
@@ -1194,7 +1194,7 @@
       "features.title": "Before, during and after the interview", "features.sub": "From preparing materials to live suggestions to practice and review — all in one app.",
       "f1.t": "Live prompt panel", "f1.d": "Get a natural, first-person answer seconds after the question. Works with your microphone or meeting-app audio, collapses out of the way, and can hide from screen sharing.",
       "f2.t": "Screenshot solving", "f2.d": "Capture a coding or written question and get Approach · Steps · Code · Complexity, with line-numbered, highlighted code in the language you choose.",
-      "f5.t": "Voice recognition", "f5.d": "Tells your voice apart from the interviewer's on-device, so your own answer is never mistaken for a new question. Voiceprints stay encrypted on your computer.",
+      "f5.t": "Answer filtering", "f5.d": "In microphone mode, filter transcripts that sound like your own answer to reduce accidental prompts.",
       "f6.t": "Director mode", "f6.d": "On the same local network, a trusted friend can push questions and Markdown answers to your panel from another device — even from a web page via QR code.",
       "f7.t": "Customizable prompter themes", "f7.d": "Light, dark and custom colors, font size and opacity — changes show up on the floating panel immediately.",
       "f8.t": "History & review", "f8.d": "Formal and mock interviews are archived together on your computer: search, rename, view screenshots and answers, export mock evaluations as PDF.",

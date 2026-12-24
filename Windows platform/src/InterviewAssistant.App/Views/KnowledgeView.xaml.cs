@@ -229,7 +229,7 @@ public partial class KnowledgeView : UserControl
         var dialog = new OpenFileDialog
         {
             Title = LocalizationManager.Text("Upload File"),
-            Filter = "Supported documents|*.pdf;*.txt;*.md;*.json;*.csv;*.html;*.htm;*.rtf;*.docx|Text files|*.txt;*.md;*.json;*.csv|All files|*.*",
+            Filter = "Supported documents|*.pdf;*.txt;*.md;*.json;*.csv;*.html;*.htm;*.rtf;*.docx;*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.tif;*.tiff|Text files|*.txt;*.md;*.json;*.csv|All files|*.*",
             Multiselect = true
         };
         if (dialog.ShowDialog(Owner) != true) return;

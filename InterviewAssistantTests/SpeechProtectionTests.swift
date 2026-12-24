@@ -2,6 +2,17 @@ import XCTest
 @testable import InterviewAssistant
 
 final class SpeechProtectionTests: XCTestCase {
+    func testRoleDescriptionIsNotCandidateEvidence() {
+        let prompt = KnowledgeContextBuilder.buildSystemPrompt(context: "Travel required", knowledge: .empty)
+        XCTAssertTrue(prompt.contains("No candidate profile or retrieved materials"))
+        XCTAssertTrue(prompt.contains("Do not turn requirements into personal claims"))
+        var knowledge = KnowledgePromptContext.empty
+        knowledge.coreProfile = "Designed a survey"
+        let grounded = KnowledgeContextBuilder.buildSystemPrompt(context: "", knowledge: knowledge)
+        XCTAssertFalse(grounded.contains("No candidate profile or retrieved materials"))
+        XCTAssertTrue(grounded.contains("Designed a survey"))
+    }
+
     func testFillerOnlyUtterancesAreIgnored() {
         for filler in ["嗯", "哦。", "嗯嗯", "啊", "好的", "um", "uh...", "yeah"] {
             XCTAssertTrue(SpeechProtectionPolicy.isFillerOnly(filler), filler)
@@ -62,11 +73,11 @@ final class SpeechProtectionTests: XCTestCase {
         }
     }
 
-    func testContentFilterRespectsLevelAndVoiceprint() {
+    func testContentFilterRespectsLevelAndSpeakerLabel() {
         let text = "我负责用户研究和设计系统"
         XCTAssertFalse(UtteranceIntentClassifier.shouldDrop(text, currentAnswer: "", speaker: .unknown, level: .off))
         XCTAssertFalse(UtteranceIntentClassifier.shouldDrop(text, currentAnswer: "", speaker: .unknown, level: .relaxed))
-        // A confident interviewer voiceprint needs stronger content evidence.
+        // An explicit interviewer label needs stronger content evidence.
         XCTAssertFalse(UtteranceIntentClassifier.shouldDrop(text, currentAnswer: "", speaker: .interviewer, level: .standard))
         // Repeating the on-screen suggestion is strong evidence.
         XCTAssertTrue(UtteranceIntentClassifier.shouldDrop(
@@ -233,28 +244,6 @@ final class SpeechProtectionTests: XCTestCase {
         XCTAssertEqual(ReceiverCoordinator.strippingHiddenReasoning("<analysis>check B</analysis>答案：B. Linux"), "答案：B. Linux")
         XCTAssertEqual(ReceiverCoordinator.strippingHiddenReasoning("<analysis>still thinking"), "")
         XCTAssertEqual(ReceiverCoordinator.strippingHiddenReasoning("<think>x</think>答案：进程"), "答案：进程")
-    }
-
-    func testFusionWeights() {
-        let value = SpeakerVerifier.fusedScore(similarity: 0.8, rmsCloseness: 0.6, answerOverlap: 0.4)
-        XCTAssertEqual(value, 0.69, accuracy: 0.0001)
-    }
-
-    func testDoubleThresholdClassification() {
-        XCTAssertEqual(SpeakerVerifier.classify(score: 0.72, high: 0.72, low: 0.48), .candidate)
-        XCTAssertEqual(SpeakerVerifier.classify(score: 0.48, high: 0.72, low: 0.48), .interviewer)
-        XCTAssertEqual(SpeakerVerifier.classify(score: 0.60, high: 0.72, low: 0.48), .unknown)
-    }
-
-    func testSyntheticEmbeddingChangePoint() {
-        let embeddings: [[Float]] = [[1, 0], [0.98, 0.02], [0, 1], [0.02, 0.98]]
-        let ranges = SpeakerVerifier.changePointRanges(
-            embeddings: embeddings,
-            windowStarts: [0, 0.75, 1.5, 2.25]
-        )
-        XCTAssertEqual(ranges.count, 1)
-        XCTAssertEqual(ranges[0].lowerBound, 1.875, accuracy: 0.001)
-        XCTAssertEqual(ranges[0].upperBound, 2.625, accuracy: 0.001)
     }
 
     @MainActor
