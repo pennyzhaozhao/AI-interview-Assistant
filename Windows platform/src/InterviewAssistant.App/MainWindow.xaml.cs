@@ -46,15 +46,16 @@ public partial class MainWindow : Window
         _trayIcon.DoubleClick += (_, _) => Dispatcher.Invoke(ShowFromTray);
 
         var workArea = SystemParameters.WorkArea;
-        // Match the macOS shell's 1180pt desktop baseline while still fitting on
-        // smaller Windows work areas. The initial window uses more horizontal
-        // space than before, without forcing the app to launch maximized.
-        var minWidth = Math.Min(1180, workArea.Width);
-        var minHeight = Math.Min(760, workArea.Height);
+        // Match the macOS shell's 1180x760 baseline, but SystemParameters.WorkArea is
+        // in DPI-scaled DIPs: a 1920x1200 display at 150% scaling only reports about
+        // 1280x752, so an uncapped 1180x760 minimum fills nearly the whole screen.
+        // Keep the minimums within 80% of the work area and the initial height at 85%.
+        var minWidth = Math.Min(1180, workArea.Width * 0.8);
+        var minHeight = Math.Min(760, workArea.Height * 0.8);
         MinWidth = minWidth;
         MinHeight = minHeight;
         Width = Math.Min(workArea.Width, Math.Max(minWidth, workArea.Width * 0.7));
-        Height = Math.Min(workArea.Height, Math.Max(minHeight, workArea.Height * 0.92));
+        Height = Math.Min(workArea.Height, Math.Max(minHeight, workArea.Height * 0.85));
 
         if (DataContext is ViewModels.MainViewModel viewModel)
         {
