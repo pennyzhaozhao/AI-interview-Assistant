@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.ML.OnnxRuntime;
 
 namespace InterviewAssistant.Rag;
@@ -16,6 +17,28 @@ public sealed class LocalEmbeddingService : IDisposable
     public const int MaxSequenceLength = 512;
     public const string ModelFileName = "model_quantized.onnx";
     public const string TokenizerFileName = "tokenizer.json";
+
+    static LocalEmbeddingService()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        // Windows also ships onnxruntime.dll. Binding the NuGet wrapper to that copy
+        // can crash the process before SessionOptions throws a managed exception.
+        OrtEnv.DisableDllImportResolver = true;
+        NativeLibrary.SetDllImportResolver(typeof(OrtEnv).Assembly, (name, _, _) =>
+        {
+            if (!name.Equals("onnxruntime", StringComparison.OrdinalIgnoreCase) &&
+                !name.Equals("onnxruntime.dll", StringComparison.OrdinalIgnoreCase)) return IntPtr.Zero;
+
+            const string file = "onnxruntime.dll";
+            var rid = "win-" + RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
+            var native = Path.Combine(AppContext.BaseDirectory, "runtimes", rid, "native", file);
+            // RID-specific builds and the self-extracting release put native assets at the root.
+            var path = File.Exists(native) ? native : Path.Combine(AppContext.BaseDirectory, file);
+            // Never fall back to the system copy. The index can use keyword search if loading fails.
+            return NativeLibrary.Load(path);
+        });
+    }
 
     private readonly XlmRobertaTokenizer _tokenizer;
     private readonly InferenceSession _session;

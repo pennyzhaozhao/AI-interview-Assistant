@@ -60,6 +60,7 @@ struct PrompterOverlayView: View {
     @AppStorage(AppPreferenceKey.prompterFontSize) private var prompterFontSize = 17.0
     @AppStorage(AppPreferenceKey.prompterWidth) private var savedPrompterWidth = 600.0
     @AppStorage(AppPreferenceKey.prompterHeight) private var savedPrompterHeight = 240.0
+    @State private var progressExpanded = false
     @State private var screenshotSubmissionState: ScreenshotSubmissionState = .idle
     @State private var islandExpansion: CGFloat = 0
     @State private var islandContentVisible = false
@@ -343,11 +344,42 @@ struct PrompterOverlayView: View {
         #endif
     }
 
+    private var thinkingProgress: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.16)) { progressExpanded.toggle() }
+            } label: {
+                HStack(spacing: 9) {
+                    ProgressView().controlSize(.small).tint(islandYellow)
+                    Text(AppLanguage.current == .chinese ? "正在思考" : "Thinking")
+                        .font(.system(size: 15, weight: .semibold))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .rotationEffect(.degrees(progressExpanded ? 180 : 0))
+                }
+                .foregroundStyle(Color(hex: prompterFontColor))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if progressExpanded {
+                Text(coordinator.verificationProgress)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(Color(hex: prompterFontColor).opacity(0.64))
+                    .lineSpacing(5)
+                    .padding(.leading, 26)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private var compactAnswerArea: some View {
         ZStack {
         ScrollView(.vertical, showsIndicators: true) {
             Group {
-                if isPreparingAnswer || coordinator.isCodeGenerationRunning {
+                if isPreparingAnswer && !coordinator.verificationProgress.isEmpty {
+                    thinkingProgress
+                } else if isPreparingAnswer || coordinator.isCodeGenerationRunning {
                     HStack(spacing: 10) {
                         ProgressView()
                             .progressViewStyle(.circular)
@@ -1165,7 +1197,9 @@ struct PrompterOverlayView: View {
     @ViewBuilder
     private func currentAnswerBlock(isMobile: Bool) -> some View {
         #if os(macOS)
-        if screenshotCapture.captureMode == .segmentDone && !screenshotCapture.capturedSegments.isEmpty {
+        if isPreparingAnswer && !coordinator.verificationProgress.isEmpty {
+            thinkingProgress
+        } else if screenshotCapture.captureMode == .segmentDone && !screenshotCapture.capturedSegments.isEmpty {
             capturedSegmentsPreview
                 .padding(.vertical, 14)
         } else if isSenderPrompt && hasVisibleAnswer {
@@ -1467,8 +1501,8 @@ struct PrompterOverlayView: View {
     private func codeLanguageControl(showText: Bool) -> some View {
         HStack(spacing: 3) {
             Menu {
-                ForEach(["python", "cpp", "java", "swift", "javascript", "typescript", "go", "rust"], id: \.self) { language in
-                    Button(language) {
+                ForEach(["python", "c", "c++", "java", "swift", "javascript", "typescript", "go", "rust"], id: \.self) { language in
+                    Button(language == "c" || language == "c++" ? language.uppercased() : language) {
                         coordinator.codeLanguageDraft = language
                         if coordinator.canGeneratePendingCode {
                             Task { await coordinator.generatePendingCode(language: language) }
@@ -1607,8 +1641,8 @@ struct PrompterOverlayView: View {
                 .buttonStyle(.borderedProminent)
             }
             FlexibleTagLayout(spacing: 6, rowSpacing: 6) {
-                ForEach(["python", "cpp", "java", "swift", "javascript", "go"], id: \.self) { language in
-                    Button(language) {
+                ForEach(["python", "c", "c++", "java", "swift", "javascript", "go"], id: \.self) { language in
+                    Button(language == "c" || language == "c++" ? language.uppercased() : language) {
                         coordinator.codeLanguageDraft = language
                         showCodeLanguageEditor = false
                         if coordinator.canGeneratePendingCode {
@@ -2128,6 +2162,7 @@ struct PrompterOverlayView: View {
 
     @MainActor
     private func finishScreenshotAnalysis() async {
+        progressExpanded = false
         screenshotSubmissionState = .loading
         let capturedImages = screenshotCapture.capturedImages
         coordinator.showCompanionScreenshots(capturedImages)

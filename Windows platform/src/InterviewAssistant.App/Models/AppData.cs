@@ -40,6 +40,7 @@ public sealed class AppPreferences
     public string QuestionTranslationSource { get; set; } = "en";
     public string QuestionTranslationTarget { get; set; } = "zh-Hans";
     /// <summary>Default language used for coding questions. Shared with the prompt-board picker.</summary>
+    public int CodeVerificationMode { get; set; }
     public string CodeLanguage { get; set; } = "python";
     public bool HidePrompterFromCapture { get; set; } = true;
     public bool HideTaskbarIconDuringInterview { get; set; }

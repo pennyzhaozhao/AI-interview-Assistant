@@ -6,6 +6,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <UseSystemDrawing>true</UseSystemDrawing>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- WPF owns startup and needs manifest DPI before the first HWND. WinForms is only used for the tray. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <ApplicationIcon>Assets\InterviewAssistant.ico</ApplicationIcon>
     <AssemblyName>InterviewAssistant</AssemblyName>
     <RootNamespace>InterviewAssistant</RootNamespace>
@@ -31,6 +33,7 @@
     <PackageReference Include="NAudio" Version="2.2.1" />
     <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4258.31" />
+    <EmbeddedResource Include="..\..\shared\verification\*" Exclude="..\..\shared\verification\*.py" LogicalName="Verification.%(Filename)%(Extension)" />
     <Resource Include="Assets\*.svg" />
     <Resource Include="Assets\AppLogo.png" />
     <Resource Include="Assets\InterviewAssistant.ico" />

@@ -83,9 +83,15 @@
                                 <StackPanel x:Name="AnswerContent" Margin="0,2,6,0"/>
                             </ScrollViewer>
                         </DockPanel>
-                        <StackPanel x:Name="PreparingPanel" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,4,0,0" Visibility="Collapsed">
-                            <infra:ActivitySpinner Width="20" Height="20" SpokeCount="8" SpokeThickness="2" InnerRadiusRatio="0.42" SpokeBrush="{StaticResource IslandYellow}" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="PreparingText" Text="Preparing answer suggestion..." Foreground="{DynamicResource IslandSecondary}" FontSize="15" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                        <StackPanel x:Name="PreparingPanel" VerticalAlignment="Top" Margin="0,4,0,0" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal">
+                                <infra:ActivitySpinner Width="20" Height="20" SpokeCount="8" SpokeThickness="2" InnerRadiusRatio="0.42" SpokeBrush="{StaticResource IslandYellow}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="PreparingText" Text="Preparing answer suggestion..." Foreground="{DynamicResource IslandSecondary}" FontSize="15" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                <Button x:Name="ProgressArrow" Style="{StaticResource IslandButton}" Visibility="Collapsed" Width="28" Height="26" Click="ToggleProgress_Click" AutomationProperties.Name="Progress">
+                                    <TextBlock x:Name="ProgressIcon" Text="⌄" FontSize="16" Foreground="{DynamicResource IslandSecondary}"/>
+                                </Button>
+                            </StackPanel>
+                            <ScrollViewer MaxHeight="250" VerticalScrollBarVisibility="Auto"><TextBlock FontFamily="Consolas" x:Name="ProgressDetail" Margin="30,6,0,0" FontSize="12" Foreground="{DynamicResource IslandSecondary}" Opacity="0.65" TextWrapping="Wrap" Visibility="Collapsed"/></ScrollViewer>
                         </StackPanel>
                     </Grid>
                     <Button x:Name="NextButton" Grid.Column="2" Style="{StaticResource IslandButton}" Width="30" Height="30" Background="#14FFFFFF" Click="NextButton_Click" IsEnabled="False" VerticalAlignment="Center"><TextBlock Text="&#xE76C;" Style="{StaticResource IslandIcon}" Foreground="{StaticResource IslandYellow}"/></Button>
@@ -143,7 +149,7 @@
                         <Button Content="{loc:Loc Key=Save}" Width="76" Height="34" Margin="10,0,0,0" Foreground="#152138" Background="#D3D4D8" BorderThickness="0" Click="CodeLanguageSave_Click"/>
                     </StackPanel>
                     <WrapPanel>
-                        <Button Content="python" Tag="python" Margin="0,0,6,6" Padding="12,6" Click="CodeLanguage_Click"/><Button Content="cpp" Tag="cpp" Margin="0,0,6,6" Padding="12,6" Click="CodeLanguage_Click"/><Button Content="java" Tag="java" Margin="0,0,6,6" Padding="12,6" Click="CodeLanguage_Click"/><Button Content="swift" Tag="swift" Margin="0,0,6,6" Padding="12,6" Click="CodeLanguage_Click"/><Button Content="javascript" Tag="javascript" Margin="0,0,6,6" Padding="12,6" Click="CodeLanguage_Click"/><Button Content="go" Tag="go" Margin="0,0,6,6" Padding="12,6" Click="CodeLanguage_Click"/>
+                        <Button Content="python" Tag="python" Margin="0,0,6,6" Padding="12,6" Click="CodeLanguage_Click"/><Button Content="C" Tag="c" Margin="0,0,6,6" Padding="12,6" Click="CodeLanguage_Click"/><Button Content="C++" Tag="c++" Margin="0,0,6,6" Padding="12,6" Click="CodeLanguage_Click"/><Button Content="java" Tag="java" Margin="0,0,6,6" Padding="12,6" Click="CodeLanguage_Click"/><Button Content="swift" Tag="swift" Margin="0,0,6,6" Padding="12,6" Click="CodeLanguage_Click"/><Button Content="javascript" Tag="javascript" Margin="0,0,6,6" Padding="12,6" Click="CodeLanguage_Click"/><Button Content="go" Tag="go" Margin="0,0,6,6" Padding="12,6" Click="CodeLanguage_Click"/>
                     </WrapPanel>
                 </StackPanel>
             </Border>

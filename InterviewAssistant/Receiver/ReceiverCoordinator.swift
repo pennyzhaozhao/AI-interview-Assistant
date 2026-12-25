@@ -20,6 +20,9 @@ final class ReceiverCoordinator {
 
     var prompterText = "Waiting for interview question..."
     var aiText = ""
+    var verificationProgress = ""
+    private var verificationID = UUID()
+    private var pendingVerificationImages: [Data] = []
     var statusText = ""
     var aiEnabled = false
     var isStartingAI = false
@@ -141,7 +144,7 @@ final class ReceiverCoordinator {
     private var pendingInterruptSpeaker: SpeakerLabel = .unknown
     private let speechContinuationMergeWindow: TimeInterval = 10.0
     private let suspiciousQuestionProtectionWindow: TimeInterval = 10.0
-    var canGeneratePendingCode: Bool { !pendingCodeRawQuestion.isEmpty && !isGeneratingCode }
+    var canGeneratePendingCode: Bool { !pendingCodeRawQuestion.isEmpty && !isGeneratingCode && aiText != Self.preparingAnswer }
     var isCodeGenerationRunning: Bool { isGeneratingCode }
     var isSpeechListening: Bool {
         activeOrPreferredASRProvider == .volcano ? volcanoSpeech.isListening : speech.isListening
@@ -221,6 +224,7 @@ final class ReceiverCoordinator {
         #if os(macOS)
         screenshotImage = nil
         #endif
+        pendingVerificationImages = []
         pendingCodeRawQuestion = ""
         isAwaitingCodeLanguage = false
         isGeneratingCode = false
@@ -260,6 +264,7 @@ final class ReceiverCoordinator {
         #endif
         isAwaitingCodeLanguage = false
         isGeneratingCode = false
+        pendingVerificationImages = []
         pendingCodeRawQuestion = ""
         answerLanguageState = KnowledgeContextBuilder.AnswerLanguageState()
         lastAnswerLanguageCode = nil
@@ -290,6 +295,9 @@ final class ReceiverCoordinator {
     }
 
     func stop() {
+        pendingVerificationImages = []
+        verificationID = UUID()
+        verificationProgress = ""
         questionTranslationTask?.cancel()
         latestQuestionForTranslation = ""
         appliedTranslationPair = nil
@@ -870,7 +878,8 @@ final class ReceiverCoordinator {
                 hostBoardOpen: true,
                 audioMode: aiEnabled ? (audioSource == .microphone ? "microphone" : "system") : "muted",
                 audioSwitching: isStartingAI,
-                isThinking: aiText == Self.preparingAnswer
+                isThinking: aiText == Self.preparingAnswer,
+                verificationProgress: aiText == Self.preparingAnswer ? verificationProgress : nil
             )
         }
         return DirectorPacket(
@@ -935,6 +944,7 @@ final class ReceiverCoordinator {
         )
         let answerLanguageCode = resolvedLanguage.languageCode
         let screenshotData = currentScreenshotPNGData()
+        pendingVerificationImages = (1...2).contains(UserDefaults.standard.integer(forKey: "codeVerificationMode")) ? images : []
         pendingCodeRawQuestion = trimmed
         isAwaitingCodeLanguage = false
         isGeneratingCode = false
@@ -959,6 +969,9 @@ final class ReceiverCoordinator {
             If the new screenshot shows an error, failing test, or follow-up on this code, patch the previous code in place. Keep its language, algorithm, function signatures, variable names, structure, and I/O unless the fix specifically requires changing them. Return the complete corrected code with the smallest necessary edits. If the screenshot is a different problem, answer it independently.
             """
         }
+        verificationID = UUID()
+        let requestID = verificationID
+        verificationProgress = AppLanguage.current == .chinese ? "已读取截图 · 正在整理题目" : "Screenshot read · Preparing question"
         aiText = Self.preparingAnswer
         // Local retrieval first (core profile + passages for this question), then the cloud request.
         let knowledge = await LocalRAGService.shared.knowledgeContext(
@@ -968,7 +981,7 @@ final class ReceiverCoordinator {
             recentTurns: session?.turns ?? [],
             role: session?.role ?? ""
         )
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, verificationID == requestID else { return }
         var systemPrompt = KnowledgeContextBuilder.buildStructuredTechnicalSystemPrompt(
             context: session?.context ?? "",
             knowledge: knowledge
@@ -993,6 +1006,7 @@ final class ReceiverCoordinator {
             maxTokens: hasPreviousCode ? 4096 : 1800,
             answerLanguage: resolvedLanguage,
             imagesJPEG: images,
+            screenshotText: trimmed,
             turnConfigurator: { turn in
                 turn.screenshotData = screenshotData
                 turn.category = "Screenshot OCR"
@@ -1004,6 +1018,14 @@ final class ReceiverCoordinator {
         guard !pendingCodeRawQuestion.isEmpty, let session, let modelContext else { return }
         let selectedLanguage = language.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "python" : language.trimmingCharacters(in: .whitespacesAndNewlines)
         codeLanguageDraft = selectedLanguage
+        #if os(macOS)
+        if (1...2).contains(UserDefaults.standard.integer(forKey: "codeVerificationMode")) {
+            isGeneratingCode = true
+            defer { isGeneratingCode = false }
+            await askScreenshotQuestion(rawText: pendingCodeRawQuestion, imagesJPEG: pendingVerificationImages)
+            return
+        }
+        #endif
         isAwaitingCodeLanguage = false
         isGeneratingCode = true
         let existingAnswer = aiText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1046,6 +1068,7 @@ final class ReceiverCoordinator {
                     session.turns.append(turn)
                     modelContext.insert(turn)
                     try? modelContext.save()
+                    self.pendingVerificationImages = []
                     self.pendingCodeRawQuestion = ""
                     self.isGeneratingCode = false
                 }
@@ -1069,12 +1092,16 @@ final class ReceiverCoordinator {
         onProgress: ((String) -> Void)? = nil,
         onComplete: (() -> Void)? = nil,
         imagesJPEG: [Data] = [],
+        screenshotText: String? = nil,
         turnConfigurator: ((ConversationTurn) -> Void)? = nil
     ) async {
         guard !Task.isCancelled else { return }
         guard (!requiresListeningAI || aiEnabled), let session, let modelContext else { return }
         let cleanQuestion = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanQuestion.isEmpty else { return }
+        verificationID = UUID()
+        let requestID = verificationID
+        verificationProgress = screenshotText == nil ? "" : (AppLanguage.current == .chinese ? "已读取截图 · 正在生成回答" : "Screenshot read · Generating answer")
         let visibleQuestion = displayQuestion ?? cleanQuestion
         _ = appendControllerQuestion(visibleQuestion)
         lastQuestion = visibleQuestion
@@ -1127,6 +1154,56 @@ final class ReceiverCoordinator {
             var streamingAnswer = ""
             var lastUIUpdate = Date.distantPast
             let uiUpdateInterval: TimeInterval = 0.025
+            let finish: @MainActor (String) -> Void = { fullText in
+                    guard self.verificationID == requestID, !Task.isCancelled else { return }
+                if isApproachForPendingCode && self.isGeneratingCode { return }
+                let answer = self.displayableAnswer(from: fullText)
+                let turn = ConversationTurn(question: historyQuestion ?? visibleQuestion, answer: answer, session: session)
+                if self.activeSpeechQuestion == cleanQuestion {
+                    turn.speakerLabel = self.activeSpeechSpeaker
+                }
+                turnConfigurator?(turn)
+                session.turns.append(turn)
+                modelContext.insert(turn)
+                try? modelContext.save()
+                self.aiText = answer
+                self.confidence = self.estimatedConfidence(for: answer)
+                self.lastUpdatedAt = .now
+                onProgress?(answer)
+                onComplete?()
+            }
+            #if os(macOS)
+            let mode = UserDefaults.standard.integer(forKey: "codeVerificationMode")
+            if let screenshotText, mode == 1 || mode == 2 {
+                let config = AIService.config(from: modelContext)
+                prompt += "\nVerification protocol: the private <checks> payload requested for code is mandatory metadata outside the displayed answer. Append it after the full answer even in answer-only mode. Omit it for non-code answers."
+                let answer = try await CodeVerification.solve(
+                    question: cleanQuestion, raw: screenshotText, deep: mode == 2,
+                    progress: { if self.verificationID == requestID { self.verificationProgress = $0 } },
+                    generate: { input in
+                        guard self.verificationID == requestID else { throw CancellationError() }
+                        var result = ""
+                        let stage = self.verificationProgress
+                        var partial = ""
+                        var updated = Date.distantPast
+                        try await AIService.streamResponse(config: config, systemPrompt: prompt, question: input,
+                            maxTokens: 6000, imagesJPEG: imagesJPEG, onToken: { token in
+                                partial += token
+                                let length = partial.count
+                                guard self.verificationID == requestID, Date().timeIntervalSince(updated) > 0.25 else { return }
+                                updated = .now
+                                self.verificationProgress = stage + (AppLanguage.current == .chinese
+                                    ? "\n已接收 \(length) 个字符" : "\n\(length) characters received")
+                                    + CodeVerification.preview(self.displayableAnswer(from: partial), zh: AppLanguage.current == .chinese)
+                            },
+                            onComplete: { result = $0 })
+                        guard self.verificationID == requestID else { throw CancellationError() }
+                        return self.displayableAnswer(from: result)
+                    })
+                finish(answer)
+                return
+            }
+            #endif
             try await AIService.streamResponse(
                 config: AIService.config(from: modelContext),
                 systemPrompt: prompt,
@@ -1134,6 +1211,7 @@ final class ReceiverCoordinator {
                 maxTokens: effectiveMaxTokens,
                 imagesJPEG: imagesJPEG,
                 onToken: { token in
+                    guard self.verificationID == requestID else { return }
                     if isApproachForPendingCode && self.isGeneratingCode { return }
                     streamingAnswer += token
                     if self.activeSpeechQuestion == cleanQuestion, !token.isEmpty {
@@ -1154,25 +1232,17 @@ final class ReceiverCoordinator {
                         }
                     }
                 },
-                onComplete: { fullText in
-                    if isApproachForPendingCode && self.isGeneratingCode { return }
-                    let answer = self.displayableAnswer(from: fullText)
-                    let turn = ConversationTurn(question: historyQuestion ?? visibleQuestion, answer: answer, session: session)
-                    if self.activeSpeechQuestion == cleanQuestion {
-                        turn.speakerLabel = self.activeSpeechSpeaker
-                    }
-                    turnConfigurator?(turn)
-                    session.turns.append(turn)
-                    modelContext.insert(turn)
-                    try? modelContext.save()
-                    self.aiText = answer
-                    self.confidence = self.estimatedConfidence(for: answer)
-                    self.lastUpdatedAt = .now
-                    onProgress?(answer)
-                    onComplete?()
-                }
+                onComplete: finish
             )
         } catch {
+            guard verificationID == requestID else { return }
+            #if os(macOS)
+            if let failure = error as? CodeVerification.Failure {
+                aiText = failure.message
+                confidence = 0
+                return
+            }
+            #endif
             if Task.isCancelled { return }
             aiText = (lastAnswerLanguageCode ?? appAnswerLanguageCode) == "zh-CN"
                 ? L.t("A suggestion could not be generated. Try again later or capture a clearer question region.")

@@ -29,6 +29,8 @@ public sealed class KnowledgeIndexHost
 
     public void Attach(AppDataStore store)
     {
+        if (ModelDirectories(store.DataDirectory).Any(LocalEmbeddingService.FilesExist))
+            DesktopRuntime.EnsureAvailable();
         _store = store;
         _debounce = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(1200) };
         _debounce.Tick += (_, _) => { _debounce.Stop(); SyncNow(); };

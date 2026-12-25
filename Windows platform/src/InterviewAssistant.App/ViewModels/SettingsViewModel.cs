@@ -141,6 +141,12 @@ public sealed class SettingsViewModel : PageViewModel
     public ICommand TestSpeechConnectionCommand { get; }
     public ICommand SaveSpeechCommand { get; }
     public IReadOnlyList<string> Languages { get; } = ["English", "简体中文"];
+    public int CodeVerificationMode
+    {
+        get => _store.Data.Preferences.CodeVerificationMode;
+        set { if (value is >= 0 and <= 2) SavePreference(p => p.CodeVerificationMode = value); }
+    }
+
     public IReadOnlyList<string> CodeLanguages { get; } =
     [
         "C++", "Java", "Python3", "Python", "JavaScript", "TypeScript", "C#", "C",

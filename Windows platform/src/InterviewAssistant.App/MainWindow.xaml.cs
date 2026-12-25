@@ -220,6 +220,10 @@ public partial class MainWindow : Window
                 Text = question.StartsWith("[Screenshot 1]", StringComparison.Ordinal) ? null : question,
                 IsThinking = true
             });
+            prompter.CompanionProgress += line =>
+            {
+                if (_dualDeviceHost is { } host) host.VerificationProgress = line;
+            };
             prompter.CompanionAnswerFailed += message => _dualDeviceHost?.Publish(new Services.DirectorPacket
             {
                 Kind = "answer", Text = message, IsThinking = false

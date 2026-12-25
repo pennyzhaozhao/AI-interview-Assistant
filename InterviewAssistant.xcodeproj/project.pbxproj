@@ -21,6 +21,7 @@
 		AA000000000000000000000B /* SpeechEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000010B /* SpeechEngine.swift */; };
 		AA000000000000000000000C /* SystemAudioCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000010C /* SystemAudioCapture.swift */; };
 		AA000000000000000000000D /* ReceiverCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000010D /* ReceiverCoordinator.swift */; };
+		A30000000000000000000083 /* CodeVerification.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000084 /* CodeVerification.swift */; };
 		AA000000000000000000000E /* PrompterOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000010E /* PrompterOverlayView.swift */; };
 		AA000000000000000000000F /* ReceiverContainerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000010F /* ReceiverContainerView.swift */; };
 		AA0000000000000000000010 /* FloatingWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000110 /* FloatingWindowController.swift */; };
@@ -73,6 +74,7 @@
 		AA00000000000000000000A3 /* help in Resources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000001A3 /* help */; };
 		AA00000000000000000000A4 /* jomi in Resources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000001A4 /* jomi */; };
 		A30000000000000000000071 /* companion in Resources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000072 /* companion */; };
+		A30000000000000000000081 /* verification in Resources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000082 /* verification */; };
 		AA0000000000000000000038 /* ScheduleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000138 /* ScheduleView.swift */; };
 		AA0000000000000000000039 /* CalendarSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000139 /* CalendarSyncService.swift */; };
 /* End PBXBuildFile section */
@@ -102,6 +104,7 @@
 		AA000000000000000000010B /* SpeechEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechEngine.swift; sourceTree = "<group>"; };
 		AA000000000000000000010C /* SystemAudioCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemAudioCapture.swift; sourceTree = "<group>"; };
 		AA000000000000000000010D /* ReceiverCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiverCoordinator.swift; sourceTree = "<group>"; };
+		A30000000000000000000084 /* CodeVerification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeVerification.swift; sourceTree = "<group>"; };
 		AA000000000000000000010E /* PrompterOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrompterOverlayView.swift; sourceTree = "<group>"; };
 		AA000000000000000000010F /* ReceiverContainerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiverContainerView.swift; sourceTree = "<group>"; };
 		AA0000000000000000000110 /* FloatingWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingWindowController.swift; sourceTree = "<group>"; };
@@ -157,6 +160,7 @@
 		AA00000000000000000001A3 /* help */ = {isa = PBXFileReference; lastKnownFileType = folder; name = help; path = shared/help; sourceTree = SOURCE_ROOT; };
 		AA00000000000000000001A4 /* jomi */ = {isa = PBXFileReference; lastKnownFileType = folder; name = jomi; path = shared/jomi; sourceTree = SOURCE_ROOT; };
 		A30000000000000000000072 /* companion */ = {isa = PBXFileReference; lastKnownFileType = folder; name = companion; path = "Windows platform/shared/companion"; sourceTree = SOURCE_ROOT; };
+		A30000000000000000000082 /* verification */ = {isa = PBXFileReference; lastKnownFileType = folder; name = verification; path = "Windows platform/shared/verification"; sourceTree = SOURCE_ROOT; };
 		AA0000000000000000000138 /* ScheduleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleView.swift; sourceTree = "<group>"; };
 		AA0000000000000000000139 /* CalendarSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarSyncService.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -259,6 +263,7 @@
 				AA0000000000000000000127 /* VolcanoASREngine.swift */,
 				AA000000000000000000010C /* SystemAudioCapture.swift */,
 				AA000000000000000000010D /* ReceiverCoordinator.swift */,
+				A30000000000000000000084 /* CodeVerification.swift */,
 				AA000000000000000000010E /* PrompterOverlayView.swift */,
 				AA000000000000000000010F /* ReceiverContainerView.swift */,
 				AA0000000000000000000130 /* FloatingAnswerView.swift */,
@@ -352,6 +357,7 @@
 				AA00000000000000000001A3 /* help */,
 				AA00000000000000000001A4 /* jomi */,
 				A30000000000000000000072 /* companion */,
+				A30000000000000000000082 /* verification */,
 			);
 			path = Jomi;
 			sourceTree = "<group>";
@@ -473,6 +479,7 @@
 				AA00000000000000000000A3 /* help in Resources */,
 				AA00000000000000000000A4 /* jomi in Resources */,
 				A30000000000000000000071 /* companion in Resources */,
+				A30000000000000000000081 /* verification in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -552,6 +559,7 @@
 				AA0000000000000000000029 /* VolcanoASREngine.swift in Sources */,
 				AA000000000000000000000C /* SystemAudioCapture.swift in Sources */,
 				AA000000000000000000000D /* ReceiverCoordinator.swift in Sources */,
+				A30000000000000000000083 /* CodeVerification.swift in Sources */,
 				AA000000000000000000000E /* PrompterOverlayView.swift in Sources */,
 				AA000000000000000000000F /* ReceiverContainerView.swift in Sources */,
 				AA0000000000000000000032 /* FloatingAnswerView.swift in Sources */,

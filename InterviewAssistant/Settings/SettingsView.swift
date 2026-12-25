@@ -40,6 +40,7 @@ struct SettingsView: View {
     @State private var showingFeedbackCenter = false
     @State private var feedbackRecords: [SupportFeedbackRecord] = []
     @AppStorage(AppPreferenceKey.screenshotHotkey) private var screenshotHotkey = HotkeyManager.screenshotDefaultHotkey
+    @AppStorage("codeVerificationMode") private var verificationMode = 0
     @AppStorage(AppPreferenceKey.screenshotMode) private var screenshotModeRaw = ScreenshotMode.presetRegion.rawValue
     @AppStorage(AppPreferenceKey.hiddenFromScreenCapture) private var hiddenFromScreenCapture = true
     @AppStorage(AppPreferenceKey.hideDockIcon) private var hideDockIcon = false
@@ -542,6 +543,17 @@ struct SettingsView: View {
                 }
                 Spacer()
             }
+
+            Picker(AppLanguage.current == .chinese ? "代码题验证" : "Code verification", selection: $verificationMode) {
+                Text(AppLanguage.current == .chinese ? "极速模式" : "Instant").tag(0)
+                Text(AppLanguage.current == .chinese ? "标准验证" : "Standard").tag(1)
+                Text(AppLanguage.current == .chinese ? "深度验证" : "Deep").tag(2)
+            }
+            .pickerStyle(.segmented)
+            Text(AppLanguage.current == .chinese
+                 ? "极速直接输出。标准运行样例和边界用例，深度增加随机对拍。支持 Python、JavaScript、C 和 C++，验证失败最多修复五次。"
+                 : "Instant streams directly. Standard runs examples and edge cases. Deep adds randomized comparisons. Python, JavaScript, C and C++ only, with up to five repairs.")
+                .font(.system(size: 12)).foregroundStyle(Color.appMuted)
 
             HStack(spacing: 10) {
                 Label(

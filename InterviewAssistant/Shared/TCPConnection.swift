@@ -44,6 +44,7 @@ struct DirectorPacket: Codable, Sendable {
     var audioMode: String? = nil
     var audioSwitching: Bool? = nil
     var isThinking: Bool? = nil
+    var verificationProgress: String? = nil
     var createdAt: Date = .now
 
     static func answer(_ text: String, questionID: String?) -> DirectorPacket {
@@ -729,7 +730,12 @@ final class TCPLineServer {
         dialog::backdrop{background:#000b}
         dialog img{display:block;max-width:90vw;max-height:85vh;object-fit:contain}
         .math-display{display:block;overflow-x:auto;padding:4px 0}
-        #thinking{width:28px;height:28px;color:#2e3036;animation:spin 1s steps(8) infinite}
+        #thinking summary{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:16px;font-weight:600;list-style:none}
+        #thinking summary::-webkit-details-marker{display:none}
+        #thinking summary:after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+        #thinking[open] summary:after{transform:rotate(225deg)}
+        #thinking .wheel{width:18px;height:18px;color:#526782;animation:spin 1s steps(8) infinite}
+        #thinking-progress{white-space:pre-wrap;overflow-wrap:anywhere;max-height:46vh;overflow:auto;font-family:ui-monospace,monospace;font-size:13px;font-weight:400;line-height:1.65;color:#71809a;margin:6px 0 0 26px}
         #thinking svg{display:block;width:100%;height:100%}
         .read-aloud-controls{position:sticky;top:0;z-index:4;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:6px 0;margin:4px 0 12px;background:#fff;border-bottom:1px solid #e1e7f1}
         .read-aloud-controls button{min-height:36px;padding:5px 10px;border:1px solid #e1e7f1;border-radius:9px;background:#f4f7fc;color:#2e3036;font:inherit;font-size:13px;cursor:default}
@@ -747,7 +753,7 @@ final class TCPLineServer {
         ::highlight(spoken-answer-sentence){background:#fff0ad;color:#805000}
         #answer{touch-action:manipulation}
         @keyframes spin{to{transform:rotate(360deg)}}
-        @media(prefers-reduced-motion:reduce){#thinking{animation:none}}
+        @media(prefers-reduced-motion:reduce){#thinking .wheel{animation:none}}
         .code-card{position:relative;margin:14px 0;border:1px solid #e4e4e4;border-radius:22px;background:white;overflow:hidden}
         .code-scroll{overflow-x:auto;padding:48px 18px 18px}
         .code-scroll pre{margin:0;width:max-content;min-width:100%;font:13px/21px ui-monospace,SFMono-Regular,Menlo,monospace;color:#222;white-space:pre;tab-size:4}
@@ -775,7 +781,7 @@ final class TCPLineServer {
         <button id="translation-apply" type="button"></button><small id="translation-status" role="status"></small>
         </div></details>
         </section>
-        <section class="card"><div class="label">\#(chinese ? "回答" : "ANSWER")</div><div id="thinking" role="status" aria-label="\#(chinese ? "正在生成答案" : "Generating answer")" hidden><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.25L12 2"/><path opacity=".87" d="M16.066 7.934L19.071 4.929"/><path opacity=".75" d="M17.75 12L22 12"/><path opacity=".63" d="M16.066 16.066L19.071 19.071"/><path opacity=".51" d="M12 17.75L12 22"/><path opacity=".39" d="M7.934 16.066L4.929 19.071"/><path opacity=".27" d="M6.25 12L2 12"/><path opacity=".15" d="M7.934 7.934L4.929 4.929"/></svg></div><div id="answer"></div></section>
+        <section class="card"><div class="label">\#(chinese ? "回答" : "ANSWER")</div><details id="thinking" hidden open><summary><span class="wheel"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.25L12 2"/><path opacity=".87" d="M16.066 7.934L19.071 4.929"/><path opacity=".75" d="M17.75 12L22 12"/><path opacity=".63" d="M16.066 16.066L19.071 19.071"/><path opacity=".51" d="M12 17.75L12 22"/><path opacity=".39" d="M7.934 16.066L4.929 19.071"/><path opacity=".27" d="M6.25 12L2 12"/><path opacity=".15" d="M7.934 7.934L4.929 4.929"/></svg></span><span>\#(chinese ? "正在思考" : "Thinking")</span></summary><div id="thinking-progress" role="status"></div></details><div id="answer"></div></section>
         <section class="card modes">
         <button id="muted">\#(chinese ? "静音" : "Muted")</button>
         <button id="system">\#(chinese ? "系统声音" : "System Audio")</button>
@@ -1013,7 +1019,17 @@ final class TCPLineServer {
             active = state.hostBoardOpen === true;
             showQuestion(state);
             updateTranslationOptions(state);
-            get('thinking').hidden = !state.isThinking;
+            const thinking = get('thinking');
+            if (state.isThinking && thinking.hidden) {
+              thinking.open = true;
+              thinking.dataset.started = Date.now();
+            }
+            thinking.hidden = !state.isThinking;
+            if (state.isThinking) {
+              const seconds = Math.floor((Date.now() - Number(thinking.dataset.started)) / 1000);
+              const line = state.verificationProgress || (zh ? '正在准备回答' : 'Preparing answer');
+              get('thinking-progress').textContent = line + ' · ' + seconds + (zh ? ' 秒' : 's');
+            }
             renderAnswer(state.isThinking ? '' : (state.text || (zh ? '等待 AI 回答…' : 'Waiting for the AI answer…')), active && !state.isThinking && !!state.text);
             const mode = state.audioMode || 'muted';
             if (pending === mode && !state.audioSwitching) { pending = null; noticeUntil = 0; }

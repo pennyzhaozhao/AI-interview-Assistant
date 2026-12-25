@@ -2,6 +2,127 @@ import XCTest
 @testable import InterviewAssistant
 
 final class SpeechProtectionTests: XCTestCase {
+    #if os(macOS)
+    @MainActor
+    func testTypedScreenshotChecks() async throws {
+        let code = """
+        ```python3
+        class Solution:
+            def isMatch(self, s: str, p: str) -> bool:
+                m, n = len(s), len(p)
+                dp = [[False]*(n+1) for _ in range(m+1)]
+                dp[0][0] = True
+                for i in range(m+1):
+                    for j in range(1,n+1):
+                        if p[j-1] == '*':
+                            dp[i][j] = dp[i][j-2] or (i > 0 and p[j-2] in ('.',s[i-1]) and dp[i-1][j])
+                        elif i and p[j-1] in ('.',s[i-1]):
+                            dp[i][j] = dp[i-1][j-1]
+                return dp[m][n]
+        ```
+        """
+        let checks = #"""
+        <checks>{"adapter":"import json\nfor _ in range(2): print(json.dumps(Solution().isMatch(*json.loads(_case_input))))","samples":[{"input":["aa","a"],"expected":false},{"input":["aa","a*"],"expected":true},{"input":["ab",".*"],"expected":true}],"edges":[{"args":["","a*"],"output":true},[["aab","c*a*b"],true],[["mississippi","mis*is*p*."],false]],"oracle":"import json,re\ncases=[]\nfor i in range(1,13):\n    s='a'*i+'b'\n    p=['a*b','a*c','.*b','a.b'][(_seed+i)%4]\n    cases.append([[s,p],bool(re.fullmatch(p,s))])\nprint(json.dumps(cases))"}</checks>
+        """#
+        for deep in [false,true] {
+            var attempts = 0
+            let result = try await CodeVerification.solve(question: "match", raw: "LeetCode", deep: deep, progress: { line in
+                XCTAssertFalse(line.contains("<checks>"))
+            }) { prompt in
+                attempts += 1
+                if attempts < (deep ? 6 : 2) { return code + #"<checks>{"adapter":"","samples":[{"input":0}]}</checks>"# }
+                XCTAssertTrue(prompt.contains("Only return a corrected"))
+                return checks
+            }
+            XCTAssertEqual(attempts, deep ? 6 : 2)
+            XCTAssertTrue(result.contains(code))
+            XCTAssertFalse(result.contains("<checks>"))
+        }
+
+        let wrong = code.replacingOccurrences(of: "return dp[m][n]", with: "return True")
+        var sawDraft = false
+        var generations = 0
+        do {
+            _ = try await CodeVerification.solve(question: "match", raw: "LeetCode", deep: false, progress: { line in
+                if line.contains("return True") { sawDraft = true }
+                XCTAssertFalse(line.contains("<checks>"))
+            }) { _ in
+                generations += 1
+                return wrong + checks
+            }
+            XCTAssertTrue(false)
+        } catch let failure as CodeVerification.Failure {
+            XCTAssertEqual(generations, 6)
+            XCTAssertTrue(sawDraft)
+            XCTAssertTrue(failure.message.contains(wrong))
+            XCTAssertTrue(failure.message.contains("expected false"))
+            XCTAssertFalse(failure.message.contains("<checks>"))
+        }
+    }
+
+    @MainActor
+    func testCompiledScreenshotSandbox() async throws {
+        let cases = [
+            ["input":"2", "expected":"4"], ["input":"0", "expected":"0"], ["input":"-1", "expected":"-2"]
+        ]
+        let oracle = #"""
+        #include <stdio.h>
+        int main(void) {
+            printf("[");
+            for (int i=0; i<12; i++) {
+                int x = 10 + _seed % 100 + i;
+                printf("%s{\"input\":\"%d\",\"expected\":\"%d\"}", i?",":"", x, x+x);
+            }
+            puts("]");
+            return 0;
+        }
+        """#
+        for tag in ["c", "cpp"] {
+            let c = tag == "c"
+            let source = c
+                ? "#include <stdio.h>\nint main(void){ int x; scanf(\"%d\",&x); printf(\"%d\",x*2); return 0; }"
+                : "#include <bits/stdc++.h>\nclass Solution { public: int solve(int x){std::vector<int> v{x,x}; return std::accumulate(v.begin(),v.end(),0);} };"
+            let plan: [String: Any] = [
+                "samples": [cases[0]], "edges": Array(cases.dropFirst()), "oracle": oracle,
+                "adapter": c ? "" : "int main(){int x;std::cin>>x;std::cout<<Solution().solve(x);}"
+            ]
+            let json = String(decoding: try JSONSerialization.data(withJSONObject: plan), as: UTF8.self)
+            var attempts = 0
+            var progress = [String]()
+            let result = try await CodeVerification.solve(question: "double", raw: "sample input", deep: true,
+                progress: { progress.append($0) }, generate: { prompt in
+                    attempts += 1
+                    if attempts == 2 { XCTAssertTrue(prompt.contains("clang:")) }
+                    let code = c && attempts == 1 ? "int main( {" : source
+                    let fence = String(repeating: "\u{60}", count: 3)
+                    return "\(fence)\(tag)\n\(code)\n\(fence)\n<checks>\(json)</checks>"
+                })
+            XCTAssertEqual(attempts, c ? 2 : 1)
+            XCTAssertTrue(result.contains("15 "))
+            XCTAssertTrue(result.contains(source))
+            XCTAssertFalse(result.contains("<checks>"))
+            XCTAssertFalse(progress.isEmpty)
+        }
+    }
+
+    @MainActor
+    func testScreenshotSandbox() async throws {
+        let root = try XCTUnwrap(Bundle.main.url(forResource: "verification", withExtension: nil))
+        let cases = #"<checks>{"adapter":"","samples":[{"input":"2","expected":"4"}],"edges":[{"input":"0","expected":"0"},{"input":"1","expected":"2"}],"oracle":"import json;print(json.dumps([dict(input=str(i),expected=str(i*2)) for i in range(_seed+10,_seed+22)]))"}</checks>"#
+        for (language, code, count) in [("python", "print(int(input())*2)", 15), ("javascript", "console.log(2*Number(_case_input))", 3), ("python", "print(0)", 0)] {
+            let reply = "\u{60}\u{60}\u{60}\(language)\n\(code)\n\u{60}\u{60}\u{60}\n\(cases)"
+            let result = try await CodeVerification.run(root: root, input: ["answer":reply, "required":true, "deep":count == 15]) { _, _ in }
+            if count == 0 {
+                XCTAssertNil(result["answer"])
+                XCTAssertTrue((result["error"] as? String)?.contains("expected") == true)
+            } else {
+                XCTAssertEqual(result["passed"] as? Int, count, String(describing: result))
+                XCTAssertFalse((result["answer"] as? String)?.contains("<checks>") ?? true)
+            }
+        }
+    }
+    #endif
+
     func testRoleDescriptionIsNotCandidateEvidence() {
         let prompt = KnowledgeContextBuilder.buildSystemPrompt(context: "Travel required", knowledge: .empty)
         XCTAssertTrue(prompt.contains("No candidate profile or retrieved materials"))

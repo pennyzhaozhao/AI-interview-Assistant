@@ -3,19 +3,42 @@
 
   [简体中文](./README.md) | [English](./README_EN.md)
 
-  # InterviewAssistant
+  # Jomi · InterviewAssistant
 
-  **A local-first, open-source desktop (macOS / Windows) AI interview preparation and assistance tool**
+  **Practice with your own résumé, solve coding problems from screenshots, and review each session on your desktop.**
 
-  Speech recognition · Real-time answers · Personal knowledge bases · Screenshot Q&A · Mock interviews · Local review
+  macOS · Windows · Open source
 
-  🌐 **Website: [pennyzhaozhao.github.io/AI-interview-Assistant](https://pennyzhaozhao.github.io/AI-interview-Assistant/?lang=en)** · [Download the latest release](https://github.com/pennyzhaozhao/AI-interview-Assistant/releases/latest)
-
-  [Features](#features) · [Quick Start](#quick-start) · [Model Setup](#choosing-an-ai-model) · [User Guide](#user-guide) · [Data & Privacy](#data-storage-and-privacy) · [FAQ](#faq)
+  [Download](https://github.com/pennyzhaozhao/AI-interview-Assistant/releases/latest) · [Website](https://pennyzhaozhao.github.io/AI-interview-Assistant/?lang=en) · [Quick start](#quick-start) · [Code verification](#code-verification) · [Models](#choosing-an-ai-model) · [Privacy](#data-storage-and-privacy)
 </div>
 
 > [!IMPORTANT]
 > This project is intended for interview practice, knowledge organization, and assistance in situations where such use is permitted. Before using real-time prompts, recording, system audio, or screen capture, make sure you comply with the interviewer's rules, local laws, and third-party service terms. Do not use it for deception, impersonation, or unauthorized recording.
+
+## Code verification
+
+Capture a problem and expand **Thinking** to follow the draft as it runs through local checks. In **Dual-device Mode**, scan the QR code from a phone on the same trusted network to follow along in your browser.
+
+![Companion Display showing a Python palindrome solution during verification and after 18 checks](./docs/images/verification-en.png)
+
+*Companion Display with sample data. The left panel shows a draft. The right panel shows the result and the number of checks passed.*
+
+### Choose how to check an answer
+
+Open **Settings → Screenshot Mode → Code verification**. Both desktop apps support **Python, JavaScript, C and C++**.
+
+| Mode | What happens | When to use it |
+| --- | --- | --- |
+| Instant (default) | Streams the answer without running code | Explore an approach quickly |
+| Standard | Runs examples and boundary cases in a local WebAssembly sandbox | Check a first solution |
+| Deep | Also compares randomized inputs against a separate reference solution | Investigate tricky edge cases |
+
+1. In **API Configuration**, select a provider and use **Test Image Understanding** beside the connection test if you plan to send images to the model.
+2. Capture the prompt, examples and function signature together with `⌘⇧S` on macOS or `Ctrl+Shift+S` on Windows. Submit the screenshots from the prompt panel.
+3. Expand **Thinking** for the draft, elapsed time on the phone and progress. A failed check can trigger up to **five repairs** after the first generation. If checks still fail, inspect the draft and error before using it.
+
+> [!NOTE]
+> These features are on `main`. Check the release notes for packaged builds. A pass covers only the cases run. Generated tests and reference solutions can be wrong. Execution is local, but a cloud model can receive the prompt, images, code and failure details. Retries may use more tokens.
 
 ## About the Project
 
@@ -90,7 +113,7 @@ The panel can be minimized to cover less of the screen.
 - Set a fixed capture region before the interview;
 - Manually select an area for every screenshot instead;
 - Default shortcut: `⌘ Command + ⇧ Shift + S` on macOS, `Ctrl + Shift + S` on Windows;
-- Capture multiple regions before analyzing them together (macOS);
+- Capture multiple regions before analyzing them together;
 - Store screenshots, questions, and answers in local history.
 
 ### Local Knowledge Bases
@@ -125,6 +148,7 @@ The panel can be minimized to cover less of the screen.
 | On-device system speech recognition | ✅ Apple Speech | ✅ Windows speech |
 | Doubao streaming speech recognition | ✅ | ✅ |
 | System-audio capture | ✅ | ✅ (with Doubao Speech) |
+| Screenshot code verification and mobile progress | ✅ | ✅ |
 | Director Mode local-network control | ✅ | ✅ |
 | Preset screenshot region and global shortcut | ✅ | ✅ |
 | Hide the panel from screenshots / screen sharing | ✅ | ✅ |
@@ -134,7 +158,7 @@ The panel can be minimized to cover less of the screen.
 ## Requirements
 
 - **macOS**: macOS 14.0 or later (universal: Apple Silicon and Intel); the full feature set needs microphone, speech recognition, and screen/system-audio recording permissions;
-- **Windows**: Windows 10 or Windows 11 (64-bit); the .NET runtime is bundled, so nothing else needs to be installed; PDF export uses the Microsoft Edge WebView2 Runtime, which is normally preinstalled on Windows 10/11;
+- **Windows**: Windows 10 or Windows 11 (64-bit); the .NET runtime is bundled, so nothing else needs to be installed; local code verification and PDF export use the Microsoft Edge WebView2 Runtime, which is normally preinstalled on Windows 10/11;
 - Building from source: Xcode 16 or a later Swift 6–compatible version for macOS; the .NET 10 SDK for Windows;
 - Ollama and at least one downloaded local model when using Ollama;
 - Your own credentials and a network connection when using an external model or Doubao Speech.

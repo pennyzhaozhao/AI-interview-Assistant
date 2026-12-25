@@ -65,7 +65,6 @@ public partial class PrompterWindow : Window
     private DateTimeOffset _lastStreamPaint = DateTimeOffset.MinValue;
     private readonly List<(string Path, string Text)> _screenshotSegments = [];
     private bool _screenshotBusy;
-    private bool _autoScroll;
     private bool _aiEnabled = true;
     private bool _captureWarningShown;
     private bool _useRegionFallback;
@@ -213,6 +212,13 @@ public partial class PrompterWindow : Window
     public event Action<string>? DirectorScreenshotCaptured;
     public event Action<IReadOnlyList<string>>? CompanionScreenshotsCaptured;
     public event Action<string>? CompanionAnswerPreparing;
+    public event Action<string>? CompanionProgress;
+
+    private void UpdateProgress(string line)
+    {
+        ProgressDetail.Text = line;
+        CompanionProgress?.Invoke(line);
+    }
     public event Action<string, string>? CompanionQuestionTranslated;
     public event Action? QuestionTranslationSettingsChanged;
     private string _latestQuestionForTranslation = "";
@@ -299,7 +305,7 @@ public partial class PrompterWindow : Window
         var turnIndex = _turnIndex;
         _answerVisibleSince = null;
         ClearPendingInterrupt();
-        ShowPreparing(question);
+        ShowPreparing(question, fromScreenshot);
         if (!fromScreenshot) _ = TranslateQuestionAsync(question);
         _store.ScheduleSave();
         _answerCancellation?.Cancel();
@@ -309,26 +315,60 @@ public partial class PrompterWindow : Window
         var answerToken = requestCancellation.Token;
         try
         {
-            var answer = await AppServices.Current.AI.StreamAsync(CurrentAIConfig(), systemPrompt, userPrompt, partial =>
+            var mode = _store.Data.Preferences.CodeVerificationMode;
+            string answer;
+            if (fromScreenshot && mode is 1 or 2)
             {
-                if (DateTimeOffset.UtcNow - _lastStreamPaint < TimeSpan.FromMilliseconds(55)) return;
-                _lastStreamPaint = DateTimeOffset.UtcNow;
-                Dispatcher.BeginInvoke(new Action(() =>
+                var config = CurrentAIConfig();
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(answerToken);
+                deadline.CancelAfter(TimeSpan.FromSeconds(150));
+                systemPrompt += "\nVerification protocol: the private <checks> payload requested for code is mandatory metadata outside the displayed answer. Append it after the full answer even in answer-only mode. Omit it for non-code answers.";
+                answer = await CodeVerification.SolveAsync(question, userPrompt, mode == 2,
+                    LocalizationManager.Instance.IsChinese,
+                    line => { if (_turnIndex == turnIndex && !answerToken.IsCancellationRequested) UpdateProgress(line); },
+                    async input =>
+                    {
+                        var stage = ProgressDetail.Text;
+                        var updated = DateTimeOffset.MinValue;
+                        var raw = await AppServices.Current.AI.StreamAsync(config, systemPrompt, input, partial =>
+                        {
+                            if (DateTimeOffset.UtcNow - updated < TimeSpan.FromMilliseconds(250)) return;
+                            updated = DateTimeOffset.UtcNow;
+                            var length = partial.Length;
+                            Dispatcher.BeginInvoke(new Action(() =>
+                            {
+                                if (!answerToken.IsCancellationRequested && _turnIndex == turnIndex && ProgressDetail.Text.StartsWith(stage, StringComparison.Ordinal))
+                                    UpdateProgress(stage + Localized($"\n{length} characters received", $"\n已接收 {length} 个字符")
+                                        + CodeVerification.Preview(InterviewPromptBuilder.DisplayableAnswer(partial, _codeLanguage), LocalizationManager.Instance.IsChinese));
+                            }));
+                        }, 6000, deadline.Token);
+                        return InterviewPromptBuilder.DisplayableAnswer(raw, _codeLanguage, InterviewPromptBuilder.IsAnswerOnly(_session.Context));
+                    }, deadline.Token);
+                answerToken.ThrowIfCancellationRequested();
+                _answerVisibleSince = DateTimeOffset.UtcNow;
+            }
+            else
+            {
+                answer = await AppServices.Current.AI.StreamAsync(CurrentAIConfig(), systemPrompt, userPrompt, partial =>
                 {
-                    if (_turnIndex != turnIndex) return;
-                    var display = InterviewPromptBuilder.DisplayableAnswer(partial, _codeLanguage, InterviewPromptBuilder.IsAnswerOnly(_session.Context));
-                    // Still inside the hidden <analysis> block: keep showing "Preparing…".
-                    if (string.IsNullOrWhiteSpace(display)) return;
-                    turn.Answer = display;
-                    _answerVisibleSince ??= DateTimeOffset.UtcNow;
-                    QuestionText.Text = turn.Question;
-                    PreparingPanel.Visibility = Visibility.Collapsed;
-                    AnswerScroller.Visibility = Visibility.Visible;
-                    RenderAnswerMarkdown(turn.Answer);
-                    AnswerUpdated?.Invoke(turn.Answer);
-                    if (_autoScroll && !AnswerReader.IsSpeaking) AnswerScroller.ScrollToEnd();
-                }));
-            }, maxTokens, answerToken);
+                    if (DateTimeOffset.UtcNow - _lastStreamPaint < TimeSpan.FromMilliseconds(55)) return;
+                    _lastStreamPaint = DateTimeOffset.UtcNow;
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (_turnIndex != turnIndex) return;
+                        var display = InterviewPromptBuilder.DisplayableAnswer(partial, _codeLanguage, InterviewPromptBuilder.IsAnswerOnly(_session.Context));
+                        // Still inside the hidden <analysis> block: keep showing "Preparing…".
+                        if (string.IsNullOrWhiteSpace(display)) return;
+                        turn.Answer = display;
+                        _answerVisibleSince ??= DateTimeOffset.UtcNow;
+                        QuestionText.Text = turn.Question;
+                        PreparingPanel.Visibility = Visibility.Collapsed;
+                        AnswerScroller.Visibility = Visibility.Visible;
+                        RenderAnswerMarkdown(turn.Answer);
+                        AnswerUpdated?.Invoke(turn.Answer);
+                    }));
+                }, maxTokens, answerToken);
+            }
             turn.Answer = InterviewPromptBuilder.DisplayableAnswer(answer, _codeLanguage, InterviewPromptBuilder.IsAnswerOnly(_session.Context));
             turn.SpeakerLabel = "assistant";
             _session.UpdatedAt = DateTimeOffset.Now;
@@ -338,7 +378,13 @@ public partial class PrompterWindow : Window
         catch (OperationCanceledException)
         {
             if (ReferenceEquals(_answerCancellation, requestCancellation))
-                Dispatcher.Invoke(() => ShowMessage(Localized("Answer generation was cancelled.", "回答生成已取消。"), true));
+                Dispatcher.Invoke(() => ShowMessage(answerToken.IsCancellationRequested
+                    ? Localized("Answer generation was cancelled.", "回答生成已取消。")
+                    : Localized("Verification timed out. Please try again.", "验证超时，请重试。"), true));
+        }
+        catch (CodeVerification.Failure failure)
+        {
+            if (_turnIndex == turnIndex && !answerToken.IsCancellationRequested) ShowMessage(failure.Message, true);
         }
         catch (Exception exception)
         {
@@ -673,14 +719,30 @@ public partial class PrompterWindow : Window
         menu.IsOpen = true;
     }
 
-    private void ShowPreparing(string question)
+    private void ToggleProgress_Click(object sender, RoutedEventArgs e)
+    {
+        var open = ProgressDetail.Visibility != Visibility.Visible;
+        ProgressDetail.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        ProgressIcon.Text = open ? "⌃" : "⌄";
+    }
+
+    private void ResetProgress(bool screenshot)
+    {
+        ProgressArrow.Visibility = screenshot ? Visibility.Visible : Visibility.Collapsed;
+        ProgressIcon.Text = "⌄";
+        ProgressDetail.Visibility = Visibility.Collapsed;
+        PreparingText.Text = screenshot ? Localized("Thinking", "正在思考") : Localized("Preparing answer suggestion...", "正在准备回答建议…");
+    }
+
+    private void ShowPreparing(string question, bool screenshot)
     {
         CompanionAnswerPreparing?.Invoke(question);
         Dispatcher.Invoke(() =>
         {
             AnswerReader.Update("", AnswerContent);
             QuestionText.Text = question;
-            PreparingText.Text = Localized("Preparing answer suggestion...", "正在准备回答建议…");
+            if (!screenshot || ProgressArrow.Visibility != Visibility.Visible) ResetProgress(screenshot);
+            UpdateProgress(Localized("Screenshot read · Generating answer", "已读取截图 · 正在生成回答"));
             AnswerScroller.Visibility = Visibility.Collapsed;
             PreparingPanel.Visibility = Visibility.Visible;
             UpdateNavigationButtons();
@@ -890,7 +952,8 @@ public partial class PrompterWindow : Window
         _screenshotBusy = true;
         ScreenshotSessionPanel.Visibility = Visibility.Collapsed;
         QuestionText.Text = Localized("Reading screenshot…", "正在识别截图…");
-        PreparingText.Text = Localized("Extracting the visible question…", "正在提取可见题目…");
+        ResetProgress(true);
+        ProgressDetail.Text = Localized("Extracting the visible question…", "正在提取可见题目…");
         AnswerScroller.Visibility = Visibility.Collapsed;
         PreparingPanel.Visibility = Visibility.Visible;
         var captured = _screenshotSegments.ToArray();
@@ -906,6 +969,7 @@ public partial class PrompterWindow : Window
             DirectorScreenshotCaptured?.Invoke(captured[^1].Path);
             return;
         }
+        UpdateProgress(ProgressDetail.Text);
         var recognized = new List<(string Path, string Text)>();
         try
         {

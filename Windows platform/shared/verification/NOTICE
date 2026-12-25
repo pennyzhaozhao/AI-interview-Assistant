@@ -1,0 +1,13 @@
+Offline verification runtime
+Runno WASI 0.10.3 (MIT, LICENSE.runno) is bundled without its worker host.
+Python 3.11.3 from VMware WebAssembly Language Runtimes (LICENSE.python)
+and WasmEdge QuickJS (LICENSE.wasmedge, LICENSE.quickjs) are distributed
+via https://runno.dev/langs/. Local changes remove DWARF sections, cap
+linear memory at 128 MiB and compress the assets. See pack.py for sources,
+input hashes and the reproducible packaging steps.
+
+C/C++ toolchain from https://github.com/binji/wasm-clang via Runno:
+Clang, LLD, libc++, libc++abi, compiler-rt and the WASI sysroot.
+See LICENSE.wasm-clang, LICENSE.llvm, individual LLVM component licenses
+and LICENSE.wasi-* for attribution and redistribution conditions.
+The compiler and linker are memory-limited and gzip-packed by pack.py.

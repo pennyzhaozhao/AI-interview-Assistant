@@ -133,7 +133,7 @@ internal sealed class ShortcutHintWindow : Window
             });
             var name = new TextBlock
             {
-                Text = LocalizationManager.Text(Title(shortcut)),
+                Text = LocalizationManager.Text(ShortcutTitle(shortcut)),
                 FontSize = 12, FontWeight = FontWeights.Medium,
                 Foreground = new SolidColorBrush(Color.FromRgb(0x25, 0x32, 0x45)),
                 VerticalAlignment = VerticalAlignment.Center
@@ -176,7 +176,7 @@ internal sealed class ShortcutHintWindow : Window
         Top = area.Bottom - Height - 24;
     }
 
-    private static string Title(PrompterShortcut shortcut) => shortcut switch
+    private static string ShortcutTitle(PrompterShortcut shortcut) => shortcut switch
     {
         PrompterShortcut.ScrollUp => "Scroll Text Up",
         PrompterShortcut.ScrollDown => "Scroll Text Down",

@@ -183,6 +183,15 @@
                     <StackPanel>
                         <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="56"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Border Width="42" Height="42" CornerRadius="12" Background="{DynamicResource WarningSoftBrush}" HorizontalAlignment="Left"><TextBlock Text="&#xE722;" Style="{StaticResource FluentIconStyle}" Foreground="{DynamicResource WarningBrush}"/></Border><StackPanel Grid.Column="1"><TextBlock Text="{loc:Loc Key=Screenshot Mode}" FontSize="16" FontWeight="SemiBold"/><TextBlock Text="{loc:Loc Key=ScreenshotModeDescription}" Style="{StaticResource CaptionStyle}" FontSize="12" Margin="0,4,0,0"/></StackPanel></Grid>
                         <StackPanel Orientation="Horizontal" Margin="0,18,0,6"><TextBlock Text="&#xE73E;" Style="{StaticResource FluentIconStyle}" Foreground="{DynamicResource SuccessBrush}" FontSize="15" Margin="0,0,8,0"/><TextBlock Text="{Binding ScreenshotPermissionStatus}" Foreground="{DynamicResource SuccessBrush}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/></StackPanel>
+                        <DockPanel Margin="0,14,0,4">
+                            <TextBlock Text="{loc:Loc Key='Code verification'}" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                            <ComboBox SelectedIndex="{Binding CodeVerificationMode, Mode=TwoWay}">
+                                <ComboBoxItem Content="{loc:Loc Key=Instant}"/>
+                                <ComboBoxItem Content="{loc:Loc Key=Standard checks}"/>
+                                <ComboBoxItem Content="{loc:Loc Key=Deep checks}"/>
+                            </ComboBox>
+                        </DockPanel>
+                        <TextBlock Text="{loc:Loc Key=VerificationHint}" Style="{StaticResource CaptionStyle}" TextWrapping="Wrap"/>
                         <RadioButton GroupName="ScreenshotMode" IsChecked="{Binding IsPresetRegion}" Margin="0,12,0,0" Foreground="{DynamicResource TextPrimaryBrush}">
                             <StackPanel Margin="8,0,0,0"><TextBlock Text="{loc:Loc Key=Preset Region Screenshot}" FontSize="14" FontWeight="SemiBold"/><TextBlock Text="{loc:Loc Key=PresetRegionDescription}" Style="{StaticResource CaptionStyle}" FontSize="12" Margin="0,3,0,0"/></StackPanel>
                         </RadioButton>
